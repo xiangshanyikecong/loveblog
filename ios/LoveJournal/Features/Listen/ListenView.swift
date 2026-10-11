@@ -140,11 +140,37 @@ final class ListenViewModel {
     private var lastLyricSongId: String?
     private var lyricTask: Task<Void, Never>?
 
+    // Direct-URL lifecycle. NetEase hands out signed CDN links that stop
+    // working after a while, so the resolved URL is cached per song with a
+    // 10-minute cap (mirrors web `cottageListenAudio.js` R8.5) and re-fetched
+    // when it ages out, when the socket realigns after a reconnect, or when
+    // the player stalls / its item fails. Without this, seeking into an
+    // unbuffered range of an expired item stalls playback forever with no
+    // retry and no visible error.
+    private var urlCache: [String: CachedSongUrl] = [:]
+    private var itemStatusObservation: NSKeyValueObservation?
+    private var waitingSince: Date?
+    private var stallRecoveries = 0
+    private var lastResolveFailureAt: Date?
+    private var forceRealign = false
+
     init(api: LoveAPIClient, selfUid: String?) {
         self.api = api
         self.selfUid = selfUid
         socket = CottageSocket(makeURL: { ServerSettings.webSocketURL(path: "/cottage/listen/ws") })
         player.automaticallyWaitsToMinimizeStalling = false
+    }
+
+    /// One resolved direct URL and when it was fetched.
+    private struct CachedSongUrl {
+        let url: URL
+        let fetchedAt: Date
+
+        /// The server reports its own expiry, but like the web client we cap
+        /// trust at 10 minutes regardless — short enough to beat the shortest
+        /// signed-URL TTL, long enough to spare the backend per frame.
+        var isFresh: Bool { Date().timeIntervalSince(fetchedAt) < Self.maxAge }
+        static let maxAge: TimeInterval = 600
     }
 
     // MARK: Derived
@@ -168,9 +194,16 @@ final class ListenViewModel {
     func start() {
         guard !started else { return }
         started = true
+        // Without a .playback session the default .soloAmbient category mutes
+        // audio when the Ring/Silent switch is on and stops it on lock or
+        // backgrounding — "the room plays but nothing can be heard".
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+        try? AVAudioSession.sharedInstance().setActive(true)
         socket.onOpen = { [weak self] in
             self?.connected = true
             // Auto-reconnect may have missed frames: realign with the room.
+            // The signed direct URL may also have expired while suspended.
+            self?.forceRealign = true
             Task { await self?.loadState(silent: true) }
         }
         socket.onClose = { [weak self] _ in self?.connected = false }
@@ -192,6 +225,8 @@ final class ListenViewModel {
         heartbeatTimer?.invalidate()
         heartbeatTimer = nil
         lyricTask?.cancel()
+        itemStatusObservation?.invalidate()
+        itemStatusObservation = nil
         if let timeObserver {
             player.removeTimeObserver(timeObserver)
             self.timeObserver = nil
@@ -294,15 +329,26 @@ final class ListenViewModel {
             player.replaceCurrentItem(with: nil)
             lastResolvedSongId = nil
             lastMediaUrl = nil
+            urlCache.removeAll()
             positionMs = 0
             durationMs = 0
             isPlaying = false
             resolvingUrl = false
+            waitingSince = nil
+            stallRecoveries = 0
             return
         }
 
+        // Re-resolve when the song changed, when a reconnect forced a
+        // realignment, or while playing with a URL that aged out. A paused
+        // head keeps its (possibly stale) item: resume plays from buffered
+        // data and the stall watchdog fetches a fresh URL if it runs out.
+        let cached = urlCache[songId]
         let needsResolve = songId != lastResolvedSongId
-        if needsResolve {
+            || forceRealign
+            || (!current.paused && !(cached?.isFresh ?? false))
+        forceRealign = false
+        if needsResolve, canAttemptResolve {
             await resolveSong(songId)
         }
 
@@ -319,6 +365,14 @@ final class ListenViewModel {
         updatePlaybackSnapshot()
     }
 
+    /// Automatic retries (state loads, stall watchdog) back off briefly so a
+    /// hard failure cannot turn into a request storm. Explicit user actions
+    /// call resolveSong directly and bypass this.
+    private var canAttemptResolve: Bool {
+        guard let failedAt = lastResolveFailureAt else { return true }
+        return Date().timeIntervalSince(failedAt) >= 3
+    }
+
     /// Fetches the playable URL for `songId` and swaps the AVPlayer item.
     /// `url == null` (copyright / VIP) shows a hint and does NOT auto-skip.
     private func resolveSong(_ songId: String) async {
@@ -328,10 +382,20 @@ final class ListenViewModel {
             let resp = try await api.request(
                 MediaSyncDTOs.SongUrl.self, "GET", "/cottage/listen/songs/\(songId)/url"
             )
+            lastResolveFailureAt = nil
             lastResolvedSongId = songId
             if let raw = resp.url, let url = ServerSettings.mediaURL(raw) {
-                lastMediaUrl = url
-                player.replaceCurrentItem(with: AVPlayerItem(asset: Self.mediaAsset(for: url)))
+                urlCache[songId] = CachedSongUrl(url: url, fetchedAt: Date())
+                // Reload the item only when the URL actually changed: local
+                // tracks resolve to the same path every time, and swapping
+                // an identical, healthy item would restart live playback.
+                if url != lastMediaUrl
+                    || player.currentItem == nil
+                    || player.currentItem?.status == .failed {
+                    lastMediaUrl = url
+                    observeItemStatus()
+                    player.replaceCurrentItem(with: AVPlayerItem(asset: Self.mediaAsset(for: url)))
+                }
             } else {
                 lastMediaUrl = nil
                 player.replaceCurrentItem(with: nil)
@@ -340,10 +404,44 @@ final class ListenViewModel {
                     : String(localized: "m4.listen.no.url")
             }
         } catch {
-            lastResolvedSongId = songId
-            lastMediaUrl = nil
-            player.replaceCurrentItem(with: nil)
+            // Record the failure for the retry backoff, but keep a still-
+            // loaded item for the SAME song: a transient error during a
+            // mid-song re-resolve must not kill live playback. A previous
+            // song's item must go, though — the room has moved on.
+            lastResolveFailureAt = Date()
+            if lastMediaUrl == nil || lastResolvedSongId != songId {
+                lastMediaUrl = nil
+                player.replaceCurrentItem(with: nil)
+            }
             message = friendly(error)
+        }
+    }
+
+    /// KVO on the current item so a dead asset (expired signed URL, CDN
+    /// 403, ATS block) surfaces and recovers instead of failing silently.
+    private func observeItemStatus() {
+        itemStatusObservation?.invalidate()
+        itemStatusObservation = nil
+        guard let item = player.currentItem else { return }
+        itemStatusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+            guard item.status == .failed else { return }
+            Task { @MainActor [weak self] in self?.handleItemFailure() }
+        }
+    }
+
+    private func handleItemFailure() {
+        // Only react to the song we intended to play — a replaced item can
+        // still report failure after the room moved on.
+        guard let songId = current?.songId, songId == lastResolvedSongId else { return }
+        lastResolvedSongId = nil
+        lastResolveFailureAt = Date()
+        message = String(localized: "m4.listen.playback.retrying")
+        // A failed item reports .paused (not waiting), so the stall watchdog
+        // never fires for it — this is the only recovery path. Wait out the
+        // 3s resolve backoff, then reload the room to re-resolve once.
+        Task {
+            try? await Task.sleep(nanoseconds: 3_500_000_000)
+            await loadState(silent: true)
         }
     }
 
@@ -357,6 +455,33 @@ final class ListenViewModel {
             positionMs = remote
         }
         isPlaying = player.timeControlStatus == .playing
+        checkStall()
+    }
+
+    /// The room says "playing" but the player has been waiting for data for
+    /// a while: the signed URL has almost certainly expired or the CDN
+    /// connection died. Force a fresh resolve — the capped retry count keeps
+    /// a dead network from looping forever, and any real progress resets it.
+    private func checkStall() {
+        guard let current, !current.paused, lastMediaUrl != nil else {
+            waitingSince = nil
+            return
+        }
+        if player.timeControlStatus == .waitingToPlayAtSpecifiedRate {
+            let since = waitingSince ?? Date()
+            waitingSince = since
+            if Date().timeIntervalSince(since) >= 5,
+               stallRecoveries < 3,
+               canAttemptResolve {
+                stallRecoveries += 1
+                waitingSince = nil
+                lastResolvedSongId = nil
+                Task { await loadState(silent: true) }
+            }
+        } else {
+            waitingSince = nil
+            if player.timeControlStatus == .playing { stallRecoveries = 0 }
+        }
     }
 
     private func playerPositionMs() -> Int {
@@ -410,20 +535,53 @@ final class ListenViewModel {
 
     func playPause() {
         guard let current else { return }
-        let pos = player.currentItem != nil ? playerPositionMs() : positionMs
+        let songId = current.songId ?? ""
+        let hasLocalItem = lastMediaUrl != nil && player.currentItem != nil
+
         if current.paused {
-            applyRate(1)
-            setPausedOptimistic(false)
-            var payload: [String: Any] = ["song_id": current.songId ?? "", "position_ms": pos]
-            if let meta = current.songMeta {
-                payload["song_meta"] = Self.songMetaPayload(meta)
+            // Start the room from our head — or, when we hold no playable
+            // item (a previous resolve failed), fetch one first so playback
+            // actually starts here instead of only un-pausing the partner.
+            if hasLocalItem {
+                applyRate(1)
+                setPausedOptimistic(false)
+                var payload: [String: Any] = ["song_id": songId, "position_ms": playerPositionMs()]
+                if let meta = current.songMeta {
+                    payload["song_meta"] = Self.songMetaPayload(meta)
+                }
+                socket.send(type: "PLAY", payload: payload)
+            } else if !songId.isEmpty {
+                Task {
+                    await resolveSong(songId)
+                    if lastMediaUrl != nil {
+                        seekPlayer(toMs: current.positionMs, rate: 1)
+                    }
+                    var payload: [String: Any] = ["song_id": songId, "position_ms": current.positionMs]
+                    if let meta = current.songMeta {
+                        payload["song_meta"] = Self.songMetaPayload(meta)
+                    }
+                    socket.send(type: "PLAY", payload: payload)
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                    await loadState(silent: true)
+                }
             }
-            socket.send(type: "PLAY", payload: payload)
+        } else if !hasLocalItem {
+            // The room is playing but we hold nothing playable: fetch the
+            // URL and join live playback locally WITHOUT touching the shared
+            // head (the web client's resume affordance). Pausing the room
+            // from a dead local player would stop the partner's music too.
+            guard !songId.isEmpty else { return }
+            Task {
+                await resolveSong(songId)
+                if lastMediaUrl != nil {
+                    seekPlayer(toMs: current.positionMs, rate: 1)
+                }
+            }
         } else {
             player.pause()
             isPlaying = false
             setPausedOptimistic(true)
-            socket.send(type: "PAUSE", payload: ["position_ms": pos])
+            socket.send(type: "PAUSE", payload: ["position_ms": playerPositionMs()])
         }
     }
 

@@ -5765,6 +5765,28 @@
         }
       }
     },
+    "m4.listen.playback.retrying": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playback failed, retrying…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再生に失敗しました。再試行しています…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "播放失败，正在重试…"
+          }
+        }
+      }
+    },
     "m4.listen.prev": {
       "localizations": {
         "en": {
