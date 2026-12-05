@@ -134,11 +134,12 @@ function isTotpRequired(error) {
 
 async function completeLogin(payload) {
   const { data } = await api.post("/v1/auth/login", payload);
-  // 新会话一建立，旧账号的 uid 就失效了：必须先清掉再写新值。否则在
-  // /v1/auth/me 返回之前（或它失败时）love_uid 仍是上一个账号，离线队列
-  // 会把那个账号的待重放写入用当前会话发出去，服务端记在当前账号名下。
+  // 新会话一建立，旧账号的 uid 对**离线队列**就失效了：必须先清，否则在
+  // /v1/auth/me 返回前后，队列会把上一个账号的待重放写入用当前会话发出去。
+  // love_uid（聊天草稿）不在这里清：草稿需要保持绑定到账号，即使 /me 因
+  // 网络失败拿不到 uid 也不能让已存在的草稿变成匿名内容。
   try {
-    window.localStorage.removeItem("love_uid");
+    window.localStorage.removeItem("love_outbox_uid");
   } catch (_) {
     // 存储不可用时队列本来也无法工作，忽略。
   }
@@ -148,10 +149,11 @@ async function completeLogin(payload) {
     const me = await api.get("/v1/auth/me");
     if (me?.data?.uid) {
       window.localStorage.setItem("love_uid", me.data.uid);
+      window.localStorage.setItem("love_outbox_uid", me.data.uid);
     }
   } catch (_) {
     // uid 不是登录的硬性依赖；拿不到时草稿退回匿名 key，不阻塞登录。
-    // 此时 love_uid 保持为空：队列项一律不派发（见 outbox.belongsToCurrentAccount），
+    // love_outbox_uid 保持为空：队列项一律不派发（见 outbox.belongsToCurrentAccount），
     // 宁可暂不同步，也不能把上一个账号的内容用当前会话提交。
   }
 

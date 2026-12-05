@@ -292,7 +292,7 @@ describe("outbox replay engine", () => {
   it("never replays a queued write under a different account", async () => {
     // A 的离线写入在 401 暂停后保留；登录页允许不登出直接换成 B。
     // 若不校验归属，这条正文会在重放时以 B 的 cookie 提交、记在 B 名下。
-    globalThis.localStorage.setItem("love_uid", "uid-a");
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
     await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
       method: "post",
       url: "/v1/timeline",
@@ -304,7 +304,7 @@ describe("outbox replay engine", () => {
     setOutboxSender(send);
 
     // 换成 B：A 的队列项不得被派发。
-    globalThis.localStorage.setItem("love_uid", "uid-b");
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-b");
     await flushOutbox();
     expect(send).not.toHaveBeenCalled();
 
@@ -313,7 +313,7 @@ describe("outbox replay engine", () => {
     expect(still[0].status).toBe("pending");
 
     // 换回 A：可以正常重放并清空。
-    globalThis.localStorage.setItem("love_uid", "uid-a");
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
     await flushOutbox();
     expect(send).toHaveBeenCalledTimes(1);
     expect(await listOutboxItems()).toHaveLength(0);
