@@ -163,20 +163,29 @@ def get_dashboard(
 ) -> DashboardResponse:
     is_partner = VisibilityPolicy.is_partner(current_user)
 
-    # The dashboard fans out into 8 COUNT/list queries; cache the whole
-    # response briefly — but only for the two *shared* visibility tiers.
-    # A logged-in visitor sees guest_viewable content plus their own private
-    # drafts, so their response is user-specific and must never be cached:
-    # a visitor response stored under the "anon" key would leak its extra
-    # entries to anonymous users for the whole TTL.
-    if not is_partner and current_user is not None:
+    # The dashboard fans out into 8 COUNT/list queries, so the *anonymous*
+    # response is worth caching briefly. Every authenticated response is
+    # user-specific and must bypass the cache entirely:
+    #   - a logged-in visitor sees guest_viewable content plus their own
+    #     private drafts;
+    #   - a partner additionally sees their own private/password-protected
+    #     entries and the partner's `partner_can_edit` drafts
+    #     (see VisibilityPolicy.article_query_filter draft_filters), which
+    #     differ per partner.
+    # Sharing one key across either group would hand one account's private
+    # rows to another for the whole TTL.
+    if current_user is not None:
         return _build_dashboard(db, current_user, is_partner)
-    cache_key = f"dashboard:v1:{'partner' if is_partner else 'anon'}"
+
+    # Key bumped to v2: v1 entries written by older builds may hold
+    # visitor-specific data (the previous code cached those under "anon"),
+    # and a rollout must not serve them for the remaining TTL.
+    cache_key = "dashboard:v2:anon"
     cached = cache_get_json(cache_key)
     if cached is not None:
         return DashboardResponse.model_validate(cached)
 
-    response = _build_dashboard(db, current_user, is_partner)
+    response = _build_dashboard(db, None, False)
     cache_set_json(cache_key, response.model_dump(mode="json"), ttl_seconds=60)
     return response
 

@@ -769,9 +769,70 @@ class DashboardVisibilityRegressionTests(DatabaseTestCase):
             anon_titles = {article.title for article in anon_dashboard.latest_articles}
             self.assertEqual(anon_titles, {"world-public"})
 
-            # 只有共享可见性档（anon/partner）允许进缓存。
-            self.assertIn("dashboard:v1:anon", cache_store)
-            self.assertNotIn("dashboard:v1:partner", cache_store)
+            # 只有匿名响应允许进缓存；任何登录态（访客/伴侣）都不得写入，
+            # 否则会把该账号的私密条目发给同一 key 的其他人。
+            self.assertIn("dashboard:v2:anon", cache_store)
+            self.assertEqual(
+                [k for k in cache_store if "partner" in k],
+                [],
+                msg="partner 响应按账号私有，绝不能共享缓存键",
+            )
+            self.assertFalse(
+                any(k.startswith("dashboard:v1") for k in cache_store),
+                msg="v1 旧键可能存有历史访客数据，不得再写入",
+            )
+
+    def test_partner_dashboards_are_not_shared_through_cache(self) -> None:
+        """两个伴侣各自有私密草稿，dashboard 响应绝不能经共享缓存键互串。
+
+        `article_query_filter` 的 draft_filters 允许 partner 看到
+        `partner_can_edit` 的对方草稿，且各人还能看到自己的 private 文章，
+        所以 partner A 与 partner B 的响应内容不同。旧实现把两者都写进
+        `dashboard:v1:partner`，B 会读到 A 的私密标题。
+        """
+        partner_a = self.create_user(username="dash_pa", role=UserRole.partner_a, nickname="A")
+        partner_b = self.create_user(username="dash_pb", role=UserRole.partner_b, nickname="B")
+
+        base_time = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        self.db.add(
+            Article(
+                author_id=partner_a.id,
+                title="a-private",
+                status=ArticleStatus.published,
+                is_encrypted=False,
+                visibility=ContentVisibility.private,
+                created_at=base_time,
+            )
+        )
+        self.db.add(
+            Article(
+                author_id=partner_b.id,
+                title="b-private",
+                status=ArticleStatus.published,
+                is_encrypted=False,
+                visibility=ContentVisibility.private,
+                created_at=base_time + timedelta(days=1),
+            )
+        )
+        self.db.commit()
+
+        cache_store: dict = {}
+        with mock.patch(
+            "app.api.v1.dashboard.cache_get_json",
+            side_effect=lambda key: cache_store.get(key),
+        ), mock.patch(
+            "app.api.v1.dashboard.cache_set_json",
+            side_effect=lambda key, value, ttl_seconds: cache_store.setdefault(key, value),
+        ):
+            a_titles = {a.title for a in get_dashboard(db=self.db, current_user=partner_a).latest_articles}
+            b_titles = {b.title for b in get_dashboard(db=self.db, current_user=partner_b).latest_articles}
+
+        self.assertIn("a-private", a_titles)
+        self.assertNotIn("b-private", a_titles, msg="A 不得看到 B 的私密文章")
+        self.assertIn("b-private", b_titles)
+        self.assertNotIn("a-private", b_titles, msg="B 不得看到 A 的私密文章")
+        # 两个伴侣的响应都不该写入任何共享键。
+        self.assertEqual([k for k in cache_store if "partner" in k], [])
 
     def test_dashboard_survives_existing_messages(self) -> None:
         # 回归：MessageResponse 增加 required updated_at（离线同步游标）时，
@@ -797,6 +858,28 @@ class DashboardVisibilityRegressionTests(DatabaseTestCase):
 
 
 class RestoreUploadsWhitelistTests(DatabaseTestCase):
+    def test_allowlist_covers_every_upload_produced_extension(self) -> None:
+        """白名单必须覆盖所有上传端点可能产出的扩展名，否则恢复会丢媒体。
+
+        回归：白名单最初漏了 .aac（音频，audio/x-aac）与 .mkv（一起看，
+        video/x-matroska）。备份里含这两类文件时恢复端拒绝落盘，但数据导入
+        仍保留其数据库引用，恢复后媒体 URL 一律 404。
+        """
+        from app.api.v1.cottage_watch import VIDEO_CONTENT_TYPE_MAP as WATCH_VIDEO_MAP
+        from app.api.v1.export import RESTORABLE_UPLOAD_EXTENSIONS
+        from app.api.v1.uploads import AUDIO_CONTENT_TYPE_MAP, VIDEO_CONTENT_TYPE_MAP
+        from app.core.media import _EXT_MAP
+
+        produced: set[str] = set(_EXT_MAP.values())
+        for mapping in (VIDEO_CONTENT_TYPE_MAP, AUDIO_CONTENT_TYPE_MAP, WATCH_VIDEO_MAP):
+            produced.update(mapping.values())
+        produced.add(".enc")  # E2EE 聊天密文
+
+        missing = produced - set(RESTORABLE_UPLOAD_EXTENSIONS)
+        self.assertEqual(
+            sorted(missing), [], msg=f"恢复白名单缺少上传端会产出的扩展名：{sorted(missing)}"
+        )
+
     def test_restore_skips_disallowed_upload_extensions(self) -> None:
         # 回归：恢复路径曾把 ZIP 内 uploads/ 树原样拷贝，零扩展名校验——
         # 被篡改的备份可以植入 /uploads/x.html，借 FileResponse 的

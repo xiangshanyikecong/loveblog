@@ -460,13 +460,21 @@ def update_article(
     db.query(ArticleBlock).filter(ArticleBlock.article_id == article.id).delete(synchronize_session=False)
     is_partner_edit = article.author_id != current_user.id
     for item in payload.blocks:
-        # Preserve the original block's author when the partner didn't touch
-        # the line: comparing by `bid` keeps a stable authorship trail across
-        # full-document rewrites so collaborator_uids stays accurate.
+        # Preserve the original block's author only when the text is unchanged:
+        # comparing by `bid` keeps a stable authorship trail across full-document
+        # rewrites, but a matched bid whose content actually changed was written
+        # by the current user, so the edit must be attributed to them — otherwise
+        # a partner editing the other's paragraph stays invisible in
+        # collaborator_uids.
         existing = next(
             (b for b in article.blocks if b.bid == item.bid), None
         ) if item.bid else None
-        block_author_id = existing.author_id if existing else current_user.id
+        unchanged = (
+            existing is not None
+            and existing.content == item.content
+            and existing.block_type == item.block_type
+        )
+        block_author_id = existing.author_id if unchanged else current_user.id
         db.add(
             ArticleBlock(
                 article_id=article.id,

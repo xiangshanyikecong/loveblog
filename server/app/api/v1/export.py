@@ -113,13 +113,15 @@ BACKUP_SCHEMA_VERSION = "v6"
 
 # 恢复时允许写回 /uploads 的扩展名白名单，与上传端点的扩展名来源一一对应：
 # 图片 → app/core/media.py::_EXT_MAP；音视频 → app/api/v1/uploads.py::
-# VIDEO/AUDIO_CONTENT_TYPE_MAP；E2EE 聊天密文固定 .enc（uploads.py）。
+# VIDEO/AUDIO_CONTENT_TYPE_MAP（含 audio/x-aac → .aac）；一起看 →
+# app/api/v1/cottage_watch.py::WATCH_CONTENT_TYPE_MAP（含 video/x-matroska
+# → .mkv）；E2EE 聊天密文固定 .enc（uploads.py）。
 # 备份 ZIP 属于可被篡改的输入，白名单外的文件（.html/.svg/.js 等可执行
 # 内容）一律拒绝落盘，否则会借 /uploads 同源服务形成存储型 XSS。
 RESTORABLE_UPLOAD_EXTENSIONS = frozenset({
     ".jpg", ".png", ".webp", ".gif",
-    ".mp4", ".webm", ".mov",
-    ".weba", ".ogg", ".mp3", ".m4a", ".wav",
+    ".mp4", ".webm", ".mov", ".mkv",
+    ".weba", ".ogg", ".mp3", ".m4a", ".wav", ".aac",
     ".enc",
 })
 
