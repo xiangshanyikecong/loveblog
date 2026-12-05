@@ -17,7 +17,7 @@
 
 <template>
   <div class="content-section">
-    <ModuleTabs :items="memoryTabs" label="回忆模块导航" />
+    <ModuleTabs :items="memoryTabs" :label="t('nav.events')" />
 
     <article v-if="canManageContent" class="glass-card section-block">
       <div class="section-header">
@@ -87,9 +87,8 @@ const capsules = ref([]);
 const busy = ref(false);
 const recorderRef = ref(null);
 const memoryTabs = [
-  { label: t('capsules.tabMemories'), to: "/events" },
-  { label: t('capsules.tabTimeline'), to: "/timeline" },
-  { label: t('capsules.tabCapsules'), to: "/capsules" }
+  { label: t("nav.events"), to: "/events" },
+  { label: t("nav.capsules"), to: "/capsules" }
 ];
 
 const form = reactive({
@@ -179,12 +178,12 @@ onMounted(load);
   margin: 0 0 0.5rem;
   font-size: 0.8rem;
   font-weight: 600;
-  color: #64748b;
+  color: var(--text-soft);
 }
 .capsule-content {
   font-size: 1rem;
   line-height: 1.6;
-  color: #1e293b;
+  color: var(--text-main);
   margin-bottom: 1rem;
 }
 .capsule-text {
@@ -197,11 +196,11 @@ onMounted(load);
 }
 .capsule-mask {
   height: 60px;
-  background: rgba(148, 163, 184, 0.1);
+  background: var(--border-subtle);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #94a3b8;
+  color: var(--text-soft);
   border-radius: 8px;
   font-style: italic;
   margin-bottom: 1rem;
@@ -210,6 +209,6 @@ onMounted(load);
   display: flex;
   justify-content: space-between;
   font-size: 0.75rem;
-  color: #94a3b8;
+  color: var(--text-soft);
 }
 </style>

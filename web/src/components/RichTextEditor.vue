@@ -274,14 +274,14 @@ defineExpose({
 
 /* 自定义 Vditor 主题以匹配项目风格 */
 :deep(.vditor) {
-  border: 1px solid rgba(148, 163, 184, 0.3);
+  border: 1px solid var(--border-subtle);
   border-radius: 8px;
   overflow: visible;
 }
 
 :deep(.vditor-toolbar) {
   background: linear-gradient(to bottom, #fafbfc, #f6f8fa);
-  border-bottom: 1px solid rgba(148, 163, 184, 0.3);
+  border-bottom: 1px solid var(--border-subtle);
   padding: 8px;
 }
 
@@ -291,11 +291,11 @@ defineExpose({
 }
 
 :deep(.vditor-toolbar__item:hover) {
-  background: rgba(143, 155, 255, 0.1);
+  background: rgb(201 87 126 / 0.1);
 }
 
 :deep(.vditor-toolbar__item--current) {
-  background: rgba(143, 155, 255, 0.2);
+  background: rgb(201 87 126 / 0.2);
 }
 
 :deep(.vditor-content) {
@@ -305,29 +305,29 @@ defineExpose({
 :deep(.vditor-reset) {
   font-size: 16px;
   line-height: 1.8;
-  color: #1e293b;
+  color: var(--text-main);
 }
 
 :deep(.vditor-reset h1),
 :deep(.vditor-reset h2),
 :deep(.vditor-reset h3) {
-  color: #0f172a;
+  color: var(--text-main);
   font-weight: 700;
   margin-top: 1.5em;
   margin-bottom: 0.5em;
 }
 
 :deep(.vditor-reset blockquote) {
-  border-left: 4px solid #8f9bff;
-  background: rgba(143, 155, 255, 0.08);
+  border-left: 4px solid var(--brand);
+  background: var(--brand-soft);
   padding: 0.8rem 1.2rem;
   border-radius: 0 8px 8px 0;
-  color: #3730a3;
+  color: var(--brand-strong);
 }
 
 :deep(.vditor-reset code) {
-  background: rgba(143, 155, 255, 0.1);
-  color: #6366f1;
+  background: var(--brand-soft);
+  color: var(--brand-strong);
   padding: 0.2em 0.4em;
   border-radius: 4px;
   font-size: 0.9em;
@@ -341,20 +341,20 @@ defineExpose({
 
 :deep(.vditor-reset pre code) {
   background: transparent;
-  color: #e2e8f0;
+  color: var(--border-subtle);
   padding: 0;
 }
 
 :deep(.vditor-reset a) {
-  color: #8f9bff;
+  color: var(--brand-strong);
   text-decoration: none;
-  border-bottom: 1px solid rgba(143, 155, 255, 0.3);
+  border-bottom: 1px solid rgb(201 87 126 / 0.35);
   transition: all 0.2s ease;
 }
 
 :deep(.vditor-reset a:hover) {
-  color: #6366f1;
-  border-bottom-color: #6366f1;
+  color: var(--brand);
+  border-bottom-color: var(--brand);
 }
 
 :deep(.vditor-reset img) {
@@ -371,18 +371,18 @@ defineExpose({
 
 :deep(.vditor-reset th),
 :deep(.vditor-reset td) {
-  border: 1px solid rgba(148, 163, 184, 0.3);
+  border: 1px solid var(--border-subtle);
   padding: 0.6em 1em;
 }
 
 :deep(.vditor-reset th) {
-  background: rgba(143, 155, 255, 0.1);
+  background: rgb(201 87 126 / 0.1);
   font-weight: 600;
-  color: #0f172a;
+  color: var(--text-main);
 }
 
 :deep(.vditor-counter) {
-  color: #94a3b8;
+  color: var(--text-soft);
   font-size: 0.85rem;
 }
 

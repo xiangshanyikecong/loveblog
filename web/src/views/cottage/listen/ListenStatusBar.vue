@@ -73,12 +73,12 @@ const lastEventOriginNickname = computed(() => {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  color: #2f3754;
+  color: var(--text-main);
   font-weight: 600;
 }
 
 .status-partner--off {
-  color: #94a3b8;
+  color: var(--text-soft);
 }
 
 .status-badge {
@@ -91,17 +91,17 @@ const lastEventOriginNickname = computed(() => {
 }
 
 .status-partner--off .status-badge {
-  background: rgba(148, 163, 184, 0.18);
-  color: #64748b;
+  background: var(--surface-subtle);
+  color: var(--text-soft);
 }
 
 .status-origin {
   font-size: 0.78rem;
-  color: #64748b;
+  color: var(--text-soft);
 }
 
 .status-origin strong {
-  color: #2f3754;
+  color: var(--text-main);
 }
 
 @media (max-width: 768px) {

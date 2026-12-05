@@ -276,10 +276,10 @@ async function handleLogout() {
   gap: 0.45rem;
   border-radius: var(--radius-control);
   background: var(--mint-soft);
-  border: 1px solid #a6d8cb;
+  border: 1px solid var(--mint-soft);
   padding: 0.8rem 1rem;
   font-size: 0.88rem;
-  color: #246e64;
+  color: var(--mint);
   font-weight: 500;
   text-align: center;
 }

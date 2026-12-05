@@ -301,7 +301,7 @@ defineExpose({
   height: auto;
   background: #ffffff;
   border-radius: 12px;
-  border: 1px solid rgba(148, 163, 184, 0.4);
+  border: 1px solid var(--border-subtle);
   touch-action: none;
   cursor: crosshair;
   display: block;
@@ -314,7 +314,7 @@ defineExpose({
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  border: 2px solid #ec4899;
+  border: 2px solid var(--brand);
   background: rgba(236, 72, 153, 0.25);
   transform: translate(-50%, -50%);
   pointer-events: none;

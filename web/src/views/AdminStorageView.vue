@@ -168,7 +168,7 @@ onMounted(load);
 
 .section-subtitle {
   margin: 0.25rem 0 0;
-  color: #64748b;
+  color: var(--text-soft);
   font-size: 0.86rem;
   line-height: 1.55;
 }
@@ -181,7 +181,7 @@ onMounted(load);
   font-size: 0.82rem;
   font-weight: 700;
   padding: 0.48rem 1rem;
-  background: linear-gradient(120deg, #ff8ab5, #8f9bff);
+  background: var(--brand-strong);
   box-shadow: 0 10px 18px rgb(143 155 255 / 0.22);
   transition: opacity 0.2s, transform 0.15s;
 }
@@ -218,7 +218,7 @@ button:disabled {
 
 .card-title {
   margin: 0;
-  color: #2f3754;
+  color: var(--text-main);
   font-size: 0.92rem;
   font-weight: 800;
 }
@@ -234,13 +234,13 @@ button:disabled {
   height: 100%;
   min-width: 2px;
   border-radius: 999px;
-  background: linear-gradient(120deg, #ff8ab5, #8f9bff);
+  background: var(--brand-strong);
   transition: width 0.3s ease;
 }
 
 .disk-percent {
   margin: 0;
-  color: #dc4b78;
+  color: var(--brand-strong);
   font-size: 0.95rem;
   font-weight: 800;
 }
@@ -259,24 +259,24 @@ button:disabled {
   justify-content: space-between;
   gap: 0.6rem;
   font-size: 0.82rem;
-  color: #475569;
+  color: var(--text-soft);
 }
 
 .stat-list .mono {
-  color: #2f3754;
+  color: var(--text-main);
   font-weight: 700;
 }
 
 .big-stat {
   margin: 0;
-  color: #2f3754;
+  color: var(--text-main);
   font-size: 1.35rem;
   font-weight: 800;
 }
 
 .stat-sub {
   margin: 0;
-  color: #64748b;
+  color: var(--text-soft);
   font-size: 0.8rem;
 }
 
@@ -304,7 +304,7 @@ button:disabled {
 
 .breakdown-table th {
   background: rgb(143 155 255 / 0.12);
-  color: #4f5ecf;
+  color: var(--brand-strong);
   font-size: 0.78rem;
   font-weight: 800;
 }
@@ -314,7 +314,7 @@ button:disabled {
 }
 
 .breakdown-table td {
-  color: #334155;
+  color: var(--text-main);
 }
 
 .error-text {
@@ -324,7 +324,7 @@ button:disabled {
 }
 
 .muted-tip {
-  color: #94a3b8;
+  color: var(--text-soft);
   font-size: 0.85rem;
   margin: 0.5rem 0;
 }

@@ -17,25 +17,7 @@
 
 <template>
   <div class="content-section">
-    <article class="glass-card section-block cottage-hero">
-      <div class="section-header">
-        <h2>{{ t('cottage.hub') }}</h2>
-        <router-link
-          to="/cottage/reminders"
-          class="cottage-reminder-btn"
-          :title="t('cottage.remindersTitle')"
-          :aria-label="t('cottage.remindersTitle')"
-        >
-          <span class="cottage-reminder-icon" aria-hidden="true">🔔</span>
-        </router-link>
-      </div>
-      <p class="cottage-hero-desc">
-        {{ t('cottage.heroDesc') }}
-      </p>
-    </article>
-
-    <!-- 在线状态 + 戳一戳 -->
-    <section class="glass-card section-block cottage-link">
+    <section class="glass-card section-block cottage-today">
       <div class="link-peer">
         <div class="link-avatar" :class="{ online: partnerOnline }">
           {{ initialOf(partnerName) }}
@@ -50,6 +32,14 @@
         <router-link to="/cottage/chat" class="link-chat-btn">
           {{ t('cottage.chatLink') }}
           <span v-if="unread > 0" class="link-unread">{{ unread > 99 ? "99+" : unread }}</span>
+        </router-link>
+        <router-link
+          to="/cottage/reminders"
+          class="cottage-reminder-btn"
+          :title="t('cottage.remindersTitle')"
+          :aria-label="t('cottage.remindersTitle')"
+        >
+          <Bell :size="18" :stroke-width="1.8" aria-hidden="true" />
         </router-link>
       </div>
 
@@ -67,61 +57,60 @@
       </div>
     </section>
 
-    <!-- 回忆回顾：回到那一天 / 年度报告 -->
-    <section class="cottage-module-group">
-      <div class="cottage-modules">
-        <router-link to="/cottage/memories" class="cottage-module-card glass-card cottage-recall-card">
-          <h4 class="cottage-module-title">
-            <span class="cottage-module-icon" aria-hidden="true">🕰️</span>
-            <span class="cottage-module-name">{{ t('cottageMemories.title') }}</span>
-          </h4>
-          <p class="cottage-module-desc">{{ t('cottageMemories.subtitle') }}</p>
-        </router-link>
-        <router-link to="/cottage/reports/annual" class="cottage-module-card glass-card cottage-recall-card">
-          <h4 class="cottage-module-title">
-            <span class="cottage-module-icon" aria-hidden="true">📊</span>
-            <span class="cottage-module-name">{{ t('cottageAnnualReport.title') }}</span>
-          </h4>
-          <p class="cottage-module-desc">{{ t('cottageAnnualReport.subtitle') }}</p>
-        </router-link>
-      </div>
-    </section>
+    <nav class="cottage-actions" :aria-label="t('cottage.hub')">
+      <router-link
+        v-for="m in todayActions"
+        :key="m.key"
+        :to="m.to"
+        class="cottage-action glass-card"
+      >
+        <span class="cottage-action-icon" aria-hidden="true">
+          <component :is="moduleIcon(m.key)" :size="20" :stroke-width="1.8" />
+        </span>
+        <span class="cottage-action-name">{{ t(m.titleKey) }}</span>
+        <span v-if="m.key === 'chat' && unread > 0" class="module-badge">{{ unread > 99 ? "99+" : unread }}</span>
+      </router-link>
+    </nav>
 
     <section
       v-for="g in groupedModules"
       :key="g.key"
       class="cottage-module-group"
     >
-      <h3 class="cottage-group-title">
-        <span class="cottage-group-emoji" aria-hidden="true">{{ g.emoji }}</span>
-        {{ t(g.titleKey) }}
-      </h3>
-      <div class="cottage-modules">
+      <h3 class="cottage-group-title">{{ t(g.titleKey) }}</h3>
+      <div class="glass-card cottage-list">
         <router-link
           v-for="m in g.items"
           :key="m.key"
           :to="m.to"
-          class="cottage-module-card glass-card"
+          class="cottage-row"
         >
-          <h4 class="cottage-module-title">
-            <span class="cottage-module-icon" aria-hidden="true">{{ m.icon }}</span>
-            <span class="cottage-module-name">{{ t(m.titleKey) }}</span>
-            <span v-if="m.key === 'chat' && unread > 0" class="module-badge">{{ unread > 99 ? "99+" : unread }}</span>
-          </h4>
-          <p class="cottage-module-desc">{{ t(m.descKey) }}</p>
+          <span class="cottage-row-icon" aria-hidden="true">
+            <component :is="moduleIcon(m.key)" :size="18" :stroke-width="1.8" />
+          </span>
+          <span class="cottage-row-copy">
+            <span class="cottage-row-name">
+              {{ t(m.titleKey) }}
+              <span v-if="m.key === 'chat' && unread > 0" class="module-badge">{{ unread > 99 ? "99+" : unread }}</span>
+            </span>
+            <span class="cottage-row-desc">{{ t(m.descKey) }}</span>
+          </span>
         </router-link>
       </div>
     </section>
 
-    <!-- 安全中心入口 -->
-    <section class="cottage-modules security-entry">
-      <router-link to="/cottage/security" class="cottage-module-card glass-card">
-        <h4 class="cottage-module-title">
-          <span class="cottage-module-icon" aria-hidden="true">🔒</span>
-          <span class="cottage-module-name">{{ t('securityCenter.title') }}</span>
-        </h4>
-        <p class="cottage-module-desc">{{ t('securityCenter.subtitle') }}</p>
-      </router-link>
+    <section class="cottage-module-group">
+      <div class="glass-card cottage-list">
+        <router-link to="/cottage/security" class="cottage-row">
+          <span class="cottage-row-icon" aria-hidden="true">
+            <Shield :size="18" :stroke-width="1.8" />
+          </span>
+          <span class="cottage-row-copy">
+            <span class="cottage-row-name">{{ t('securityCenter.title') }}</span>
+            <span class="cottage-row-desc">{{ t('securityCenter.subtitle') }}</span>
+          </span>
+        </router-link>
+      </div>
     </section>
 
     <!-- 戳一戳飞入动画 -->
@@ -138,6 +127,28 @@
 import { computed, inject, onBeforeUnmount, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
+import {
+  BarChart3,
+  Bell,
+  CalendarDays,
+  Clapperboard,
+  Flower2,
+  Gamepad2,
+  Headphones,
+  History,
+  ListTodo,
+  Lock,
+  Map,
+  MapPin,
+  MessageCircle,
+  MessageCircleQuestion,
+  PieChart,
+  Shield,
+  Smile,
+  Star,
+  Ticket,
+  Wallet
+} from "@lucide/vue";
 import { cottageModules, cottageGroups } from "./modules";
 import { fetchChatState, sendPoke } from "../../lib/api";
 import { createCottageSocket } from "../../lib/cottageChatWs";
@@ -146,12 +157,61 @@ import { parseError } from "../../utils/helpers";
 const { t } = useI18n();
 const showMessage = inject("showMessage", () => {});
 
+const TODAY_KEYS = ["chat", "check-in", "mood", "listen"];
+
+const MODULE_ICONS = {
+  chat: MessageCircle,
+  mood: Smile,
+  questions: MessageCircleQuestion,
+  "check-in": MapPin,
+  plans: ListTodo,
+  wishlist: Star,
+  listen: Headphones,
+  watch: Clapperboard,
+  games: Gamepad2,
+  reports: BarChart3,
+  calendar: CalendarDays,
+  ledger: Wallet,
+  footprints: Map,
+  period: Flower2,
+  vault: Lock,
+  coupons: Ticket,
+  memories: History,
+  annual: PieChart
+};
+
+function moduleIcon(key) {
+  return MODULE_ICONS[key] || MessageCircle;
+}
+
+const todayActions = computed(() =>
+  TODAY_KEYS.map((key) => cottageModules.find((m) => m.key === key)).filter(Boolean)
+);
+
 const groupedModules = computed(() =>
   cottageGroups
-    .map((g) => ({
-      ...g,
-      items: cottageModules.filter((m) => m.group === g.key && m.key !== "reminders")
-    }))
+    .map((g) => {
+      const items = cottageModules.filter(
+        (m) => m.group === g.key && m.key !== "reminders" && !TODAY_KEYS.includes(m.key)
+      );
+      if (g.key === "our-records") {
+        items.unshift(
+          {
+            key: "memories",
+            titleKey: "cottageMemories.title",
+            descKey: "cottageMemories.subtitle",
+            to: "/cottage/memories"
+          },
+          {
+            key: "annual",
+            titleKey: "cottageAnnualReport.title",
+            descKey: "cottageAnnualReport.subtitle",
+            to: "/cottage/reports/annual"
+          }
+        );
+      }
+      return { ...g, items };
+    })
     .filter((g) => g.items.length > 0)
 );
 
@@ -253,35 +313,25 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.cottage-hero { padding: 1.4rem 1.5rem; }
-.cottage-hero-desc { margin: 0; color: var(--text-soft); font-size: 0.92rem; line-height: 1.6; }
+.cottage-today {
+  display: grid;
+  gap: 0.9rem;
+}
 
-/* 小屋提醒 · 圆形入口(与标题同栏,靠右) */
 .cottage-reminder-btn {
   flex: 0 0 auto;
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-control);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   text-decoration: none;
-  background: linear-gradient(135deg, #ffd9a8, #ff9eb6);
-  box-shadow: 0 6px 14px rgba(255, 138, 181, 0.32);
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  color: var(--brand-strong);
+  background: var(--brand-soft);
+  border: 1px solid #efc3d1;
 }
-.cottage-reminder-btn:hover {
-  transform: translateY(-2px) scale(1.05);
-  box-shadow: 0 10px 20px rgba(255, 138, 181, 0.4);
-}
-.cottage-reminder-btn:active { transform: scale(0.96); }
-.cottage-reminder-icon { font-size: 1.1rem; line-height: 1; }
 
-/* Link / presence card */
-.cottage-link {
-  display: grid;
-  gap: 0.9rem;
-}
 .link-peer {
   display: flex;
   align-items: center;
@@ -296,12 +346,13 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   font-weight: 700;
-  color: #fff;
-  background: linear-gradient(135deg, #c7cdf5, #b9c0e8);
+  color: var(--text-main);
+  background: var(--surface-subtle);
   flex: 0 0 auto;
 }
 .link-avatar.online {
-  background: linear-gradient(135deg, #ff8ab5, #8f9bff);
+  color: #fff;
+  background: var(--brand);
 }
 .link-dot {
   position: absolute;
@@ -311,22 +362,22 @@ onBeforeUnmount(() => {
   height: 13px;
   border-radius: 50%;
   border: 2px solid #fff;
-  background: #cbd5e1;
+  background: var(--border-strong);
 }
-.link-dot.online { background: #34d399; }
+.link-dot.online { background: var(--mint); }
 .link-meta { flex: 1; min-width: 0; }
 .link-name {
   margin: 0;
   font-size: 1.02rem;
   font-weight: 700;
-  color: #2f3754;
+  color: var(--text-main);
 }
 .link-status {
   margin: 0;
   font-size: 0.78rem;
   color: var(--text-soft);
 }
-.link-status.online { color: #16a34a; }
+.link-status.online { color: var(--mint); }
 .link-chat-btn {
   position: relative;
   flex: 0 0 auto;
@@ -335,12 +386,11 @@ onBeforeUnmount(() => {
   gap: 0.3rem;
   padding: 0.45rem 1rem;
   border-radius: 999px;
-  background: linear-gradient(120deg, #ff8ab5, #8f9bff);
+  background: var(--brand-strong);
   color: #fff;
   font-size: 0.84rem;
   font-weight: 600;
   text-decoration: none;
-  box-shadow: 0 8px 16px rgba(143, 155, 255, 0.3);
 }
 .link-unread {
   min-width: 18px;
@@ -348,7 +398,7 @@ onBeforeUnmount(() => {
   padding: 0 5px;
   border-radius: 999px;
   background: #fff;
-  color: #e2698f;
+  color: var(--brand-strong);
   font-size: 0.68rem;
   font-weight: 700;
   display: inline-flex;
@@ -367,70 +417,103 @@ onBeforeUnmount(() => {
   gap: 0.4rem;
   padding: 0.5rem 0.4rem;
   border-radius: 14px;
-  border: 1px solid rgba(148, 163, 184, 0.3);
-  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-subtle);
   cursor: pointer;
-  transition: transform 0.12s ease;
 }
-.link-poke:hover { transform: translateY(-2px); }
 .link-poke:disabled { opacity: 0.55; cursor: not-allowed; }
 .link-poke-emoji { font-size: 1.15rem; line-height: 1; }
-.link-poke-label { font-size: 0.8rem; color: #3d4665; }
+.link-poke-label { font-size: 0.8rem; color: var(--text-main); }
 
-/* Module groups */
+.cottage-actions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+.cottage-action {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-height: 64px;
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--radius-card);
+  text-decoration: none;
+  color: var(--text-main);
+}
+.cottage-action-icon {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  color: var(--brand-strong);
+  background: var(--brand-soft);
+}
+.cottage-action-name {
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+
 .cottage-module-group {
   display: grid;
-  gap: 0.7rem;
-}
-.security-entry .cottage-module-card {
-  max-width: 340px;
+  gap: 0.55rem;
 }
 .cottage-group-title {
   margin: 0;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text-soft);
+  padding-left: 0.15rem;
+}
+.cottage-list {
+  display: grid;
+  padding: 0.2rem 0;
+}
+.cottage-row {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
-  font-size: 0.92rem;
-  font-weight: 700;
-  color: #2f3754;
-  padding-left: 0.1rem;
-}
-.cottage-group-emoji { font-size: 1.05rem; line-height: 1; }
-
-/* Modules */
-.cottage-modules {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 1rem;
-}
-.cottage-module-card {
-  display: block;
-  padding: 1.2rem 1.3rem;
-  border-radius: 18px;
+  gap: 0.75rem;
+  padding: 0.72rem 0.95rem;
   text-decoration: none;
   color: var(--text-main);
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  border-top: 1px solid var(--border-subtle);
 }
-.cottage-module-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 18px 36px rgba(15, 23, 42, 0.12);
+.cottage-row:first-child { border-top: 0; }
+.cottage-row:hover { background: var(--surface-subtle); }
+.cottage-row-icon {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--mint);
+  background: var(--mint-soft);
 }
-.cottage-module-title {
-  margin: 0 0 0.4rem;
-  font-size: 1rem;
-  color: #2f3754;
+.cottage-row-copy {
+  min-width: 0;
+  display: grid;
+  gap: 0.15rem;
+}
+.cottage-row-name {
   display: flex;
   align-items: center;
   gap: 0.4rem;
+  font-size: 0.92rem;
+  font-weight: 700;
 }
-.cottage-module-icon { font-size: 1.2rem; line-height: 1; flex: 0 0 auto; }
-.cottage-module-name { flex: 1 1 auto; min-width: 0; }
+.cottage-row-desc {
+  font-size: 0.8rem;
+  color: var(--text-soft);
+  line-height: 1.45;
+}
 .module-badge {
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
   border-radius: 999px;
-  background: #e2698f;
+  background: var(--brand);
   color: #fff;
   font-size: 0.66rem;
   font-weight: 700;
@@ -438,17 +521,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
 }
-.cottage-module-desc { margin: 0; font-size: 0.84rem; color: var(--text-soft); line-height: 1.55; }
 
-/* 回忆回顾入口（回到那一天 / 年度报告）· 渐变粉色调 */
-.cottage-recall-card {
-  background: linear-gradient(135deg, rgba(255, 224, 238, 0.88), rgba(247, 226, 255, 0.78));
-  border: 1px solid rgba(255, 182, 205, 0.55);
-  box-shadow: 0 10px 24px rgba(255, 138, 181, 0.16);
-}
-.cottage-recall-card .cottage-module-desc { color: #8a6b7c; }
-
-/* Poke flash */
 .poke-flash {
   position: fixed;
   inset: 0;
@@ -465,7 +538,7 @@ onBeforeUnmount(() => {
 }
 .poke-flash-text {
   margin-top: 0.5rem;
-  background: rgba(47, 55, 84, 0.82);
+  background: var(--brand-strong);
   color: #fff;
   padding: 0.4rem 1rem;
   border-radius: 999px;
@@ -481,6 +554,7 @@ onBeforeUnmount(() => {
 .poke-pop-enter-from, .poke-pop-leave-to { opacity: 0; }
 
 @media (max-width: 768px) {
-  .cottage-modules { grid-template-columns: 1fr; }
+  .cottage-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .link-chat-btn { padding: 0.4rem 0.75rem; }
 }
 </style>

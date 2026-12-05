@@ -90,15 +90,15 @@ const cellsView = computed(() => {
   aspect-ratio: 1 / 1;
   border: none;
   border-radius: 14px;
-  background: linear-gradient(140deg, #ff8ab5, #8f9bff);
+  background: var(--brand-strong);
   color: #fff;
   font-size: 1.5rem;
   cursor: pointer;
-  box-shadow: 0 6px 14px rgba(143, 155, 255, 0.25);
+  box-shadow: 0 6px 14px rgb(201 87 126 / 0.25);
   transition: transform 0.12s ease;
 }
 .memory-cell:disabled { cursor: default; opacity: 0.85; }
-.memory-cell.up { background: rgba(255, 255, 255, 0.92); color: #2f3754; }
+.memory-cell.up { background: rgba(255, 255, 255, 0.92); color: var(--text-main); }
 .memory-cell.matched { background: rgba(52, 211, 153, 0.2); color: #166534; }
 .memory-cell:not(:disabled):hover { transform: translateY(-2px); }
 .back { font-weight: 700; }

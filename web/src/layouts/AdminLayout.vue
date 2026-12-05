@@ -26,39 +26,21 @@
       </div>
 
       <nav class="sidebar-nav">
-        <router-link to="/admin" class="nav-item" exact-active-class="nav-item--active">
-          {{ t('adminLayout.siteSettings') }}
-        </router-link>
-        <router-link to="/admin/articles" class="nav-item" active-class="nav-item--active">
-          {{ t('adminLayout.articles') }}
-        </router-link>
-        <router-link to="/admin/albums" class="nav-item" active-class="nav-item--active">
-          {{ t('adminLayout.albums') }}
-        </router-link>
-        <router-link to="/admin/messages" class="nav-item" active-class="nav-item--active">
-          {{ t('adminLayout.messages') }}
-        </router-link>
-        <router-link to="/admin/timeline" class="nav-item" active-class="nav-item--active">
-          {{ t('adminLayout.timeline') }}
-        </router-link>
-        <router-link to="/admin/capsules" class="nav-item" active-class="nav-item--active">
-          {{ t('adminLayout.capsules') }}
-        </router-link>
-        <router-link to="/admin/accounts" class="nav-item" active-class="nav-item--active">
-          {{ t('adminLayout.accounts') }}
-        </router-link>
-        <router-link to="/admin/export" class="nav-item" active-class="nav-item--active">
-          {{ t('adminLayout.export') }}
-        </router-link>
-        <router-link to="/admin/security" class="nav-item" active-class="nav-item--active">
-          {{ t('adminLayout.security') }}
-        </router-link>
-        <router-link to="/admin/recycle-bin" class="nav-item" active-class="nav-item--active">
-          {{ t('adminLayout.recycleBin') }}
-        </router-link>
-        <router-link to="/admin/storage" class="nav-item" active-class="nav-item--active">
-          {{ t('adminLayout.storage') }}
-        </router-link>
+        <div v-for="group in navGroups" :key="group.label" class="nav-group">
+          <p class="nav-group-label">{{ group.label }}</p>
+          <div class="nav-group-links">
+            <router-link
+              v-for="item in group.items"
+              :key="item.to"
+              :to="item.to"
+              class="nav-item"
+              :exact-active-class="item.exact ? 'nav-item--active' : undefined"
+              :active-class="item.exact ? undefined : 'nav-item--active'"
+            >
+              {{ item.label }}
+            </router-link>
+          </div>
+        </div>
       </nav>
 
       <div class="sidebar-footer">
@@ -71,7 +53,7 @@
     <main class="admin-main">
       <header class="admin-header">
         <div class="header-left">
-          <h1 class="page-title">{{ t('adminLayout.pageTitle') }}</h1>
+          <h1 class="page-title">{{ pageTitle }}</h1>
         </div>
         <div class="header-right">
           <span class="admin-role">{{ token ? t('adminLayout.loggedIn') : t('adminLayout.loggedOut') }}</span>
@@ -90,14 +72,52 @@
 </template>
 
 <script setup>
-import { ref, provide } from "vue";
-import { useRouter } from "vue-router";
+import { computed, ref, provide } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import { useAuth } from "../stores/auth";
 
 const { t } = useI18n();
+const route = useRoute();
 const router = useRouter();
 const { token, logout } = useAuth();
+
+const navGroups = computed(() => [
+  {
+    label: t("adminLayout.groupContent"),
+    items: [
+      { to: "/admin/articles", label: t("adminLayout.articles") },
+      { to: "/admin/albums", label: t("adminLayout.albums") },
+      { to: "/admin/messages", label: t("adminLayout.messages") },
+      { to: "/admin/timeline", label: t("adminLayout.timeline") },
+      { to: "/admin/capsules", label: t("adminLayout.capsules") }
+    ]
+  },
+  {
+    label: t("adminLayout.groupSystem"),
+    items: [
+      { to: "/admin", label: t("adminLayout.siteSettings"), exact: true },
+      { to: "/admin/accounts", label: t("adminLayout.accounts") },
+      { to: "/admin/security", label: t("adminLayout.security") },
+      { to: "/admin/storage", label: t("adminLayout.storage") }
+    ]
+  },
+  {
+    label: t("adminLayout.groupData"),
+    items: [
+      { to: "/admin/export", label: t("adminLayout.export") },
+      { to: "/admin/recycle-bin", label: t("adminLayout.recycleBin") }
+    ]
+  }
+]);
+
+const pageTitle = computed(() => {
+  for (const group of navGroups.value) {
+    const hit = group.items.find((item) => item.to === route.path);
+    if (hit) return hit.label;
+  }
+  return t("adminLayout.pageTitle");
+});
 
 const message = ref("");
 
@@ -124,20 +144,20 @@ async function handleLogout() {
   height: 100vh;
   background-color: #f4f6f8;
   font-family: "Segoe UI", sans-serif;
-  color: #334155;
+  color: var(--text-main);
 }
 
 .admin-sidebar {
   width: 250px;
   background-color: #ffffff;
-  border-right: 1px solid #e2e8f0;
+  border-right: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
 }
 
 .sidebar-brand {
   padding: 1.5rem;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .brand-link {
@@ -149,29 +169,49 @@ async function handleLogout() {
 .brand-main {
   font-size: 1.25rem;
   font-weight: 700;
-  color: #0f172a;
+  color: var(--text-main);
 }
 
 .brand-sub {
   font-size: 0.75rem;
-  color: #64748b;
+  color: var(--text-soft);
   letter-spacing: 0.05em;
   margin-top: 0.2rem;
 }
 
 .sidebar-nav {
-  padding: 1.5rem 1rem;
+  padding: 1rem 1rem 1.5rem;
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 1rem;
+  overflow-y: auto;
+}
+
+.nav-group {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.nav-group-label {
+  margin: 0;
+  padding: 0 0.4rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--text-soft);
+}
+
+.nav-group-links {
+  display: grid;
+  gap: 0.25rem;
 }
 
 .nav-item {
   text-decoration: none;
   padding: 0.75rem 1rem;
   border-radius: 8px;
-  color: #475569;
+  color: var(--text-soft);
   font-weight: 500;
   transition: all 0.2s ease;
   display: flex;
@@ -180,19 +220,19 @@ async function handleLogout() {
 }
 
 .nav-item:hover {
-  background-color: #f1f5f9;
-  color: #0f172a;
+  background-color: var(--surface-subtle);
+  color: var(--text-main);
 }
 
 .nav-item--active {
-  background-color: #e0e7ff;
-  color: #4338ca;
+  background-color: var(--brand-soft);
+  color: var(--brand-strong);
   font-weight: 600;
 }
 
 .sidebar-footer {
   padding: 1.5rem 1rem;
-  border-top: 1px solid #e2e8f0;
+  border-top: 1px solid var(--border-subtle);
 }
 
 .admin-main {
@@ -205,7 +245,7 @@ async function handleLogout() {
 .admin-header {
   height: 70px;
   background-color: #ffffff;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -216,7 +256,7 @@ async function handleLogout() {
   margin: 0;
   font-size: 1.1rem;
   font-weight: 600;
-  color: #1e293b;
+  color: var(--text-main);
 }
 
 .header-right {
@@ -227,7 +267,7 @@ async function handleLogout() {
 
 .admin-role {
   font-size: 0.85rem;
-  color: #64748b;
+  color: var(--text-soft);
 }
 
 .text-btn {
@@ -268,7 +308,7 @@ async function handleLogout() {
   .admin-sidebar {
     width: 100%;
     border-right: none;
-    border-bottom: 1px solid #e2e8f0;
+    border-bottom: 1px solid var(--border-subtle);
   }
 
   .sidebar-brand {
@@ -276,10 +316,14 @@ async function handleLogout() {
   }
 
   .sidebar-nav {
-    flex-direction: row;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
     padding: 0.6rem 0.8rem;
+    gap: 0.7rem;
+  }
+
+  .nav-group-links {
+    display: flex;
     gap: 0.4rem;
   }
 

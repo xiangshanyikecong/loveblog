@@ -422,8 +422,8 @@ watch(() => route.params.aid, resetForRoute);
 }
 
 .article-reader {
-  padding: 2.5rem;
-  max-width: 800px;
+  padding: 2.2rem 1.6rem 2.8rem;
+  max-width: 40rem;
   margin: 0 auto;
 }
 
@@ -434,8 +434,8 @@ watch(() => route.params.aid, resetForRoute);
 .article-title {
   font-size: clamp(1.6rem, 3.5vw, 2.2rem);
   font-weight: 800;
-  color: #0f172a;
-  line-height: 1.3;
+  color: var(--text-main);
+  line-height: 1.35;
   margin: 0 0 0.75rem;
 }
 
@@ -443,16 +443,16 @@ watch(() => route.params.aid, resetForRoute);
   display: flex;
   gap: 0.5rem;
   font-size: 0.85rem;
-  color: #64748b;
+  color: var(--text-soft);
   margin-bottom: 1rem;
 }
 
 .article-excerpt {
   font-size: 1.05rem;
-  color: #475569;
+  color: var(--text-soft);
   font-style: italic;
   line-height: 1.7;
-  border-left: 3px solid rgba(143,155,255,0.5);
+  border-left: 3px solid var(--brand);
   padding-left: 1rem;
   margin: 0.6rem 0 0;
 }
@@ -464,7 +464,7 @@ watch(() => route.params.aid, resetForRoute);
   gap: 0.5rem;
   margin-top: 0.85rem;
   padding: 0.5rem 0.7rem;
-  background: linear-gradient(135deg, rgba(252, 231, 243, 0.55), rgba(219, 234, 254, 0.55));
+  background: var(--surface-tint);
   border-radius: 12px;
   border: 1px dashed rgba(244, 114, 182, 0.35);
 }
@@ -510,13 +510,13 @@ watch(() => route.params.aid, resetForRoute);
 
 .co-creator-name {
   font-size: 0.85rem;
-  color: #475569;
+  color: var(--text-soft);
   font-weight: 500;
 }
 
 .article-divider {
   border: none;
-  border-top: 1px solid rgba(148, 163, 184, 0.25);
+  border-top: 1px solid var(--border-subtle);
   margin: 2rem 0;
 }
 
@@ -529,7 +529,7 @@ watch(() => route.params.aid, resetForRoute);
 .block-paragraph {
   font-size: 1.05rem;
   line-height: 1.9;
-  color: #1e293b;
+  color: var(--text-main);
   white-space: pre-wrap;
   margin: 0;
 }
@@ -537,16 +537,16 @@ watch(() => route.params.aid, resetForRoute);
 .block-heading {
   font-size: 1.35rem;
   font-weight: 700;
-  color: #0f172a;
+  color: var(--text-main);
   margin: 1rem 0 0;
 }
 
 .block-quote {
-  border-left: 4px solid #8f9bff;
-  background: rgba(143, 155, 255, 0.08);
+  border-left: 4px solid var(--brand);
+  background: var(--brand-soft);
   padding: 0.8rem 1.2rem;
   border-radius: 0 8px 8px 0;
-  color: #3730a3;
+  color: var(--brand-strong);
   font-style: italic;
   margin: 0;
   font-size: 1rem;
@@ -564,7 +564,7 @@ watch(() => route.params.aid, resetForRoute);
 
 .block-coauthor {
   font-size: 0.8rem;
-  color: #94a3b8;
+  color: var(--text-soft);
   text-align: right;
   margin: 0;
   font-style: italic;
@@ -573,7 +573,7 @@ watch(() => route.params.aid, resetForRoute);
 .empty-body {
   text-align: center;
   padding: 2rem;
-  color: #94a3b8;
+  color: var(--text-soft);
 }
 
 .loading-state {
@@ -582,14 +582,14 @@ watch(() => route.params.aid, resetForRoute);
   align-items: center;
   gap: 1rem;
   padding: 4rem 0;
-  color: #64748b;
+  color: var(--text-soft);
 }
 
 .loading-spinner {
   width: 36px;
   height: 36px;
-  border: 3px solid rgba(143,155,255,0.2);
-  border-top-color: #8f9bff;
+  border: 3px solid rgb(201 87 126 / 0.2);
+  border-top-color: var(--brand);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }
@@ -605,7 +605,7 @@ watch(() => route.params.aid, resetForRoute);
   flex-direction: column;
   align-items: center;
   gap: 1rem;
-  color: #64748b;
+  color: var(--text-soft);
 }
 
 .access-card {
@@ -616,7 +616,7 @@ watch(() => route.params.aid, resetForRoute);
 .access-card h2 {
   margin: 0 0 1rem;
   font-size: 1.1rem;
-  color: #0f172a;
+  color: var(--text-main);
 }
 .access-form {
   display: grid;
@@ -625,7 +625,7 @@ watch(() => route.params.aid, resetForRoute);
 .access-form label {
   font-size: 0.85rem;
   font-weight: 600;
-  color: #475569;
+  color: var(--text-soft);
 }
 .access-error {
   margin: 0;
@@ -635,9 +635,9 @@ watch(() => route.params.aid, resetForRoute);
 
 /* Markdown 内容样式 */
 .markdown-content {
-  font-size: 1.05rem;
+  font-size: 1.08rem;
   line-height: 1.9;
-  color: #1e293b;
+  color: var(--text-main);
 }
 
 .markdown-content :deep(h1),
@@ -645,7 +645,7 @@ watch(() => route.params.aid, resetForRoute);
 .markdown-content :deep(h3),
 .markdown-content :deep(h4) {
   font-weight: 700;
-  color: #0f172a;
+  color: var(--text-main);
   margin-top: 2em;
   margin-bottom: 0.75em;
   line-height: 1.3;
@@ -653,13 +653,13 @@ watch(() => route.params.aid, resetForRoute);
 
 .markdown-content :deep(h1) {
   font-size: 2em;
-  border-bottom: 2px solid #e2e8f0;
+  border-bottom: 2px solid var(--border-subtle);
   padding-bottom: 0.3em;
 }
 
 .markdown-content :deep(h2) {
   font-size: 1.5em;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid var(--border-subtle);
   padding-bottom: 0.3em;
 }
 
@@ -672,20 +672,20 @@ watch(() => route.params.aid, resetForRoute);
 }
 
 .markdown-content :deep(a) {
-  color: #8f9bff;
+  color: var(--brand);
   text-decoration: none;
-  border-bottom: 1px solid rgba(143, 155, 255, 0.3);
+  border-bottom: 1px solid rgb(201 87 126 / 0.35);
   transition: all 0.2s;
 }
 
 .markdown-content :deep(a:hover) {
-  color: #6366f1;
-  border-bottom-color: #6366f1;
+  color: var(--brand-strong);
+  border-bottom-color: var(--brand-strong);
 }
 
 .markdown-content :deep(strong) {
   font-weight: 700;
-  color: #0f172a;
+  color: var(--text-main);
 }
 
 .markdown-content :deep(em) {
@@ -693,8 +693,8 @@ watch(() => route.params.aid, resetForRoute);
 }
 
 .markdown-content :deep(code) {
-  background: rgba(143, 155, 255, 0.1);
-  color: #6366f1;
+  background: var(--brand-soft);
+  color: var(--brand-strong);
   padding: 0.2em 0.4em;
   border-radius: 4px;
   font-size: 0.9em;
@@ -711,17 +711,17 @@ watch(() => route.params.aid, resetForRoute);
 
 .markdown-content :deep(pre code) {
   background: transparent;
-  color: #e2e8f0;
+  color: var(--border-subtle);
   padding: 0;
   font-size: 0.9em;
 }
 
 .markdown-content :deep(blockquote) {
-  border-left: 4px solid #8f9bff;
-  background: rgba(143, 155, 255, 0.08);
+  border-left: 4px solid var(--brand);
+  background: var(--brand-soft);
   padding: 0.8rem 1.2rem;
   border-radius: 0 8px 8px 0;
-  color: #3730a3;
+  color: var(--brand-strong);
   font-style: italic;
   margin: 1.5em 0;
 }
@@ -753,24 +753,24 @@ watch(() => route.params.aid, resetForRoute);
 
 .markdown-content :deep(th),
 .markdown-content :deep(td) {
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--border-subtle);
   padding: 0.75em 1em;
   text-align: left;
 }
 
 .markdown-content :deep(th) {
-  background: rgba(143, 155, 255, 0.1);
+  background: var(--brand-soft);
   font-weight: 600;
-  color: #0f172a;
+  color: var(--text-main);
 }
 
 .markdown-content :deep(tr:hover) {
-  background: #f8fafc;
+  background: var(--surface-subtle);
 }
 
 .markdown-content :deep(hr) {
   border: none;
-  border-top: 2px solid #e2e8f0;
+  border-top: 2px solid var(--border-subtle);
   margin: 2em 0;
 }
 
@@ -782,7 +782,7 @@ watch(() => route.params.aid, resetForRoute);
 .comment-section-title {
   font-size: 1.25rem;
   font-weight: 700;
-  color: #0f172a;
+  color: var(--text-main);
   margin-bottom: 1.5rem;
 }
 
@@ -796,7 +796,7 @@ watch(() => route.params.aid, resetForRoute);
 .input-mini {
   flex: 1;
   border-radius: 10px;
-  border: 1px solid rgba(148, 163, 184, 0.35);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.92);
   padding: 0.55rem 0.7rem;
   font-size: 0.84rem;
@@ -804,14 +804,14 @@ watch(() => route.params.aid, resetForRoute);
 }
 
 .input-mini:focus {
-  border-color: rgba(99, 102, 241, 0.55);
-  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.12);
+  border-color: var(--brand);
+  box-shadow: 0 0 0 2px rgb(201 87 126 / 0.14);
 }
 
 .text-btn-mini {
   border: 0;
   background: transparent;
-  color: #6366f1;
+  color: var(--brand-strong);
   font-size: 0.85rem;
   font-weight: 600;
   cursor: pointer;
@@ -826,7 +826,7 @@ watch(() => route.params.aid, resetForRoute);
 .comment-login-prompt {
   text-align: center;
   padding: 2rem;
-  color: #94a3b8;
+  color: var(--text-soft);
   font-size: 0.9rem;
 }
 </style>

@@ -265,8 +265,8 @@ onBeforeUnmount(() => {
   font-size: 0.75rem;
   padding: 0.15rem 0.6rem;
   border-radius: 999px;
-  background: rgba(148, 163, 184, 0.25);
-  color: #64748b;
+  background: var(--border-subtle);
+  color: var(--text-soft);
 }
 .presence.on { background: rgba(52, 211, 153, 0.2); color: #16a34a; }
 .hint { margin: 0 0 0.75rem; color: var(--text-soft); font-size: 0.85rem; }
@@ -282,21 +282,21 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 0.35rem;
   font-size: 0.8rem;
-  color: #475569;
+  color: var(--text-soft);
 }
 .swatches { display: flex; gap: 0.25rem; }
 .swatch {
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  border: 2px solid rgba(148, 163, 184, 0.4);
+  border: 2px solid var(--border-subtle);
   cursor: pointer;
   padding: 0;
 }
-.swatch.active { border-color: #0f172a; transform: scale(1.12); }
+.swatch.active { border-color: var(--text-main); transform: scale(1.12); }
 .size-val { width: 1.6rem; text-align: center; }
 .tool-btn {
-  border: 1px solid rgba(148, 163, 184, 0.4);
+  border: 1px solid var(--border-subtle);
   background: #fff;
   border-radius: 999px;
   padding: 0.35rem 0.8rem;
@@ -304,12 +304,12 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 .tool-btn.active { background: #fde68a; border-color: #f59e0b; }
-.tool-btn.primary { background: #ec4899; color: #fff; border-color: transparent; }
+.tool-btn.primary { background: var(--brand); color: #fff; border-color: transparent; }
 .tool-btn.tool-link {
   display: inline-flex;
   align-items: center;
   text-decoration: none;
-  color: #475569;
-  background: #f1f5f9;
+  color: var(--text-soft);
+  background: var(--surface-subtle);
 }
 </style>

@@ -231,7 +231,7 @@ onMounted(load);
 .cp-header h2 {
   margin: 0;
   font-size: 1.4rem;
-  color: #2f3754;
+  color: var(--text-main);
 }
 .cp-sub {
   font-size: 0.82rem;
@@ -251,7 +251,7 @@ onMounted(load);
   width: 38px;
   height: 38px;
   border-radius: 12px;
-  border: 1px solid rgba(148, 163, 184, 0.3);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.7);
   font-size: 1.1rem;
   cursor: pointer;
@@ -259,7 +259,7 @@ onMounted(load);
 }
 .cp-icon-pick:hover { transform: translateY(-2px); }
 .cp-icon-pick.active {
-  border-color: rgba(143, 155, 255, 0.7);
+  border-color: rgb(201 87 126 / 0.7);
   background: rgba(167, 139, 250, 0.18);
 }
 .min-h-16 { min-height: 4rem; resize: vertical; }
@@ -268,16 +268,16 @@ onMounted(load);
 .cp-tab {
   padding: 0.4rem 1rem;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.42);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.78);
-  color: #3d4665;
+  color: var(--text-main);
   font-size: 0.84rem;
   cursor: pointer;
 }
 .cp-tab.active {
-  border-color: rgba(143, 155, 255, 0.6);
-  background: rgba(167, 139, 250, 0.16);
-  color: #2f3754;
+  border-color: rgb(201 87 126 / 0.6);
+  background: var(--brand-soft);
+  color: var(--text-main);
   font-weight: 600;
 }
 
@@ -298,7 +298,7 @@ onMounted(load);
   position: relative;
   border-left: 4px dashed rgba(167, 139, 250, 0.5);
 }
-.cp-card--used { opacity: 0.66; border-left-color: rgba(148, 163, 184, 0.5); }
+.cp-card--used { opacity: 0.66; border-left-color: var(--text-soft); }
 .cp-card-icon {
   flex: 0 0 auto;
   width: 46px;
@@ -308,10 +308,10 @@ onMounted(load);
   align-items: center;
   justify-content: center;
   font-size: 1.5rem;
-  background: linear-gradient(135deg, #ffe0ec, #e9e2ff);
+  background: var(--brand-soft);
 }
 .cp-card-body { flex: 1 1 auto; min-width: 0; display: grid; gap: 0.25rem; }
-.cp-card-title { margin: 0; font-size: 0.98rem; font-weight: 600; color: #2f3754; word-break: break-word; }
+.cp-card-title { margin: 0; font-size: 0.98rem; font-weight: 600; color: var(--text-main); word-break: break-word; }
 .cp-card--used .cp-card-title { text-decoration: line-through; color: var(--text-soft); }
 .cp-card-desc { margin: 0; font-size: 0.84rem; color: var(--text-soft); white-space: pre-wrap; word-break: break-word; }
 .cp-card-meta {
@@ -331,8 +331,8 @@ onMounted(load);
 }
 .cp-badge-used {
   font-size: 0.74rem;
-  color: #94a3b8;
-  border: 1px solid rgba(148, 163, 184, 0.4);
+  color: var(--text-soft);
+  border: 1px solid var(--border-subtle);
   border-radius: 999px;
   padding: 0.1rem 0.55rem;
 }
@@ -340,7 +340,7 @@ onMounted(load);
   padding: 0.4rem 1rem;
   border-radius: 999px;
   border: none;
-  background: linear-gradient(120deg, #ff8ab5, #8f9bff);
+  background: var(--brand-strong);
   color: #fff;
   font-size: 0.82rem;
   font-weight: 600;
@@ -352,9 +352,9 @@ onMounted(load);
   border: none;
   padding: 0;
   font-size: 0.78rem;
-  color: #6d77a8;
+  color: var(--text-soft);
   cursor: pointer;
 }
-.cp-link--danger { color: #e2698f; }
+.cp-link--danger { color: var(--brand); }
 .cp-link--danger:hover { color: #d6336c; }
 </style>

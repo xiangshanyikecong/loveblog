@@ -90,7 +90,7 @@ function formatTime(raw) {
   border-radius: 22px;
   padding: 1rem;
   background: linear-gradient(135deg, rgba(255, 255, 255, 0.9), rgba(244, 249, 255, 0.86));
-  border: 1px solid rgba(148, 163, 184, 0.25);
+  border: 1px solid var(--border-subtle);
   box-shadow: 0 16px 30px rgba(15, 23, 42, 0.09);
 }
 
@@ -104,14 +104,14 @@ function formatTime(raw) {
 .timeline-head h2 {
   margin: 0;
   font-size: 1rem;
-  color: #334155;
+  color: var(--text-main);
 }
 
 .head-btn {
-  border: 1px solid rgba(148, 163, 184, 0.4);
+  border: 1px solid var(--border-subtle);
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.72);
-  color: #475569;
+  color: var(--text-soft);
   font-size: 0.76rem;
   padding: 0.32rem 0.8rem;
   cursor: pointer;
@@ -120,17 +120,17 @@ function formatTime(raw) {
 .meta {
   margin: 0.55rem 0 0;
   font-size: 0.75rem;
-  color: #64748b;
+  color: var(--text-soft);
 }
 
 .state-box {
   margin-top: 0.8rem;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.72);
-  border: 1px dashed rgba(148, 163, 184, 0.4);
+  border: 1px dashed var(--border-subtle);
   padding: 0.75rem;
   font-size: 0.82rem;
-  color: #64748b;
+  color: var(--text-soft);
 }
 
 .timeline-list {
@@ -163,20 +163,20 @@ function formatTime(raw) {
 
 .time {
   font-size: 0.73rem;
-  color: #64748b;
+  color: var(--text-soft);
 }
 
 .content {
   margin: 0.45rem 0 0;
   font-size: 0.84rem;
-  color: #334155;
+  color: var(--text-main);
   white-space: pre-wrap;
 }
 
 .location {
   margin: 0.35rem 0 0;
   font-size: 0.75rem;
-  color: #64748b;
+  color: var(--text-soft);
 }
 
 .media-row {
@@ -203,10 +203,10 @@ function formatTime(raw) {
 }
 
 .pager button {
-  border: 1px solid rgba(148, 163, 184, 0.4);
+  border: 1px solid var(--border-subtle);
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.72);
-  color: #475569;
+  color: var(--text-soft);
   font-size: 0.75rem;
   padding: 0.35rem 0.6rem;
 }

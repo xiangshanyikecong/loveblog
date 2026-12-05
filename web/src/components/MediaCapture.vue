@@ -333,9 +333,9 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 0.75rem;
   padding: 0.75rem;
-  border: 1px dashed rgba(148, 163, 184, 0.5);
+  border: 1px dashed var(--border-subtle);
   border-radius: 12px;
-  background: rgba(148, 163, 184, 0.06);
+  background: var(--surface-subtle);
 }
 .mc-modes {
   display: flex;
@@ -345,7 +345,7 @@ onBeforeUnmount(() => {
   flex: 1;
   padding: 0.4rem 0.75rem;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.4);
+  border: 1px solid var(--border-subtle);
   background: transparent;
   cursor: pointer;
   font-size: 0.85rem;
@@ -396,7 +396,7 @@ onBeforeUnmount(() => {
 }
 .mc-file-btn {
   font-size: 0.8rem;
-  color: #64748b;
+  color: var(--text-soft);
   cursor: pointer;
   text-decoration: underline;
 }
@@ -416,8 +416,8 @@ onBeforeUnmount(() => {
   color: #fff;
 }
 .mc-discard {
-  background: rgba(148, 163, 184, 0.25);
-  color: #475569;
+  background: var(--border-subtle);
+  color: var(--text-soft);
 }
 .mc-done {
   display: flex;
@@ -427,7 +427,7 @@ onBeforeUnmount(() => {
 }
 .mc-done-label {
   font-size: 0.85rem;
-  color: #0f766e;
+  color: var(--mint);
   font-weight: 600;
 }
 .mc-error {

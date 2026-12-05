@@ -503,16 +503,16 @@ onMounted(loadLiked);
   min-height: 36px;
   padding: 0.4rem 0.85rem;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.4);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.7);
-  color: #3d4665;
+  color: var(--text-main);
   font-size: 0.84rem;
   cursor: pointer;
 }
 
 .library-tab--active {
   border-color: transparent;
-  background: linear-gradient(120deg, #ff8ab5, #8f9bff);
+  background: var(--brand-strong);
   color: #fff;
 }
 
@@ -524,7 +524,7 @@ onMounted(loadLiked);
 .library-empty {
   margin: 0;
   text-align: center;
-  color: #94a3b8;
+  color: var(--text-soft);
   font-size: 0.86rem;
   padding: 0.6rem 0;
 }
@@ -564,7 +564,7 @@ onMounted(loadLiked);
   height: 40px;
   border-radius: 8px;
   object-fit: cover;
-  background: rgba(148, 163, 184, 0.16);
+  background: var(--surface-subtle);
 }
 
 .library-cover--ph {
@@ -572,7 +572,7 @@ onMounted(loadLiked);
   align-items: center;
   justify-content: center;
   font-size: 1.1rem;
-  color: rgba(148, 163, 184, 0.7);
+  color: var(--text-soft);
 }
 
 .library-item-text {
@@ -583,7 +583,7 @@ onMounted(loadLiked);
 }
 
 .library-item-name {
-  color: #2f3754;
+  color: var(--text-main);
   font-size: 0.88rem;
   white-space: nowrap;
   overflow: hidden;
@@ -591,7 +591,7 @@ onMounted(loadLiked);
 }
 
 .library-item-artists {
-  color: #94a3b8;
+  color: var(--text-soft);
   font-size: 0.76rem;
   white-space: nowrap;
   overflow: hidden;
@@ -600,7 +600,7 @@ onMounted(loadLiked);
 
 .library-item-duration {
   flex: 0 0 auto;
-  color: #94a3b8;
+  color: var(--text-soft);
   font-size: 0.76rem;
   font-variant-numeric: tabular-nums;
 }
@@ -615,9 +615,9 @@ onMounted(loadLiked);
   min-height: 36px;
   padding: 0.32rem 0.65rem;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.4);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.85);
-  color: #3d4665;
+  color: var(--text-main);
   font-size: 0.78rem;
   cursor: pointer;
 }
@@ -629,7 +629,7 @@ onMounted(loadLiked);
 
 .action-btn--primary {
   border-color: transparent;
-  background: linear-gradient(120deg, #ff8ab5, #8f9bff);
+  background: var(--brand-strong);
   color: #fff;
 }
 
@@ -654,13 +654,13 @@ onMounted(loadLiked);
 .library-subtitle {
   margin: 0;
   font-size: 1.05rem;
-  color: #2f3754;
+  color: var(--text-main);
 }
 
 .library-hint {
   margin: 0;
   font-size: 0.76rem;
-  color: #94a3b8;
+  color: var(--text-soft);
 }
 
 .library-form {
@@ -673,12 +673,12 @@ onMounted(loadLiked);
 
 .library-input {
   width: 100%;
-  border: 1px solid rgba(148, 163, 184, 0.4);
+  border: 1px solid var(--border-subtle);
   border-radius: 10px;
   padding: 0.5rem 0.7rem;
   font-size: 0.86rem;
   background: rgba(255, 255, 255, 0.9);
-  color: #2f3754;
+  color: var(--text-main);
 }
 
 .library-form-actions {
@@ -717,7 +717,7 @@ onMounted(loadLiked);
   aspect-ratio: 1 / 1;
   border-radius: 8px;
   object-fit: cover;
-  background: rgba(148, 163, 184, 0.18);
+  background: var(--surface-subtle);
 }
 
 .playlist-cover--ph {
@@ -725,7 +725,7 @@ onMounted(loadLiked);
   align-items: center;
   justify-content: center;
   font-size: 1.6rem;
-  color: rgba(148, 163, 184, 0.7);
+  color: var(--text-soft);
 }
 
 .playlist-meta {
@@ -737,7 +737,7 @@ onMounted(loadLiked);
 
 .playlist-name {
   font-size: 0.84rem;
-  color: #2f3754;
+  color: var(--text-main);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -745,7 +745,7 @@ onMounted(loadLiked);
 
 .playlist-desc {
   font-size: 0.72rem;
-  color: #64748b;
+  color: var(--text-soft);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -753,7 +753,7 @@ onMounted(loadLiked);
 
 .playlist-count {
   font-size: 0.74rem;
-  color: #94a3b8;
+  color: var(--text-soft);
 }
 
 .library-detail-head {
@@ -773,19 +773,19 @@ onMounted(loadLiked);
 .library-detail-name {
   margin: 0;
   font-size: 1.05rem;
-  color: #2f3754;
+  color: var(--text-main);
 }
 
 .library-detail-desc {
   margin: 0;
   font-size: 0.78rem;
-  color: #64748b;
+  color: var(--text-soft);
 }
 
 .library-detail-count {
   margin: 0;
   font-size: 0.76rem;
-  color: #94a3b8;
+  color: var(--text-soft);
 }
 
 .library-detail-actions {

@@ -256,9 +256,9 @@ onUnmounted(stopPolling);
   min-height: 44px;
   padding: 0.55rem 1.05rem;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.5);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.85);
-  color: #3d4665;
+  color: var(--text-main);
   font-size: 0.84rem;
   font-weight: 600;
   cursor: pointer;
@@ -266,7 +266,7 @@ onUnmounted(stopPolling);
 
 .login-btn--primary {
   border-color: transparent;
-  background: linear-gradient(120deg, #ff8ab5, #8f9bff);
+  background: var(--brand-strong);
   color: #fff;
 }
 
@@ -290,7 +290,7 @@ onUnmounted(stopPolling);
 
 .qr-card h3 {
   margin: 0 0 0.85rem;
-  color: #2f3754;
+  color: var(--text-main);
 }
 
 .qr-img {
@@ -299,17 +299,17 @@ onUnmounted(stopPolling);
   display: block;
   margin: 0 auto 0.7rem;
   border-radius: 8px;
-  border: 1px solid rgba(148, 163, 184, 0.3);
+  border: 1px solid var(--border-subtle);
 }
 
 .qr-loading {
   margin: 1.4rem 0;
-  color: #64748b;
+  color: var(--text-soft);
 }
 
 .qr-status {
   margin: 0 0 0.7rem;
-  color: #475569;
+  color: var(--text-soft);
   font-size: 0.88rem;
 }
 
@@ -331,7 +331,7 @@ onUnmounted(stopPolling);
 
 .import-hint {
   margin: 0 0 0.6rem;
-  color: #475569;
+  color: var(--text-soft);
   font-size: 0.84rem;
   line-height: 1.5;
 }
@@ -339,14 +339,14 @@ onUnmounted(stopPolling);
 .import-steps {
   margin: 0 0 0.8rem;
   padding-left: 1.2rem;
-  color: #475569;
+  color: var(--text-soft);
   font-size: 0.82rem;
   line-height: 1.6;
 }
 
 .import-steps code,
 .import-hint code {
-  background: rgba(148, 163, 184, 0.18);
+  background: var(--surface-subtle);
   padding: 0.05rem 0.3rem;
   border-radius: 4px;
   font-size: 0.78rem;
@@ -358,7 +358,7 @@ onUnmounted(stopPolling);
   resize: vertical;
   padding: 0.55rem 0.7rem;
   border-radius: 10px;
-  border: 1px solid rgba(148, 163, 184, 0.5);
+  border: 1px solid var(--border-subtle);
   font-size: 0.8rem;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   margin-bottom: 0.5rem;

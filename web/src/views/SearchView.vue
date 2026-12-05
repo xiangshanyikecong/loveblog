@@ -17,8 +17,6 @@
 
 <template>
   <div class="content-section search-page">
-    <ModuleTabs :items="contentTabs" :label="t('search.tabAriaLabel')" />
-
     <article class="glass-card section-block">
       <div class="section-header">
         <h2>{{ t('search.title') }}</h2>
@@ -113,19 +111,12 @@
 
 <script setup>
 import { computed, inject, onMounted, reactive, ref } from "vue";
-import ModuleTabs from "../components/ModuleTabs.vue";
 import { fetchSearch } from "../lib/api";
 import { parseError } from "../utils/helpers";
 import { useI18n } from "vue-i18n";
 
 const { t } = useI18n();
 const showMessage = inject("showMessage");
-const contentTabs = [
-  { label: t('search.tabArticles'), to: "/articles" },
-  { label: t('search.tabAlbums'), to: "/albums" },
-  { label: t('search.tabSearch'), to: "/search" }
-];
-
 const contentTypes = [
   { value: "article", label: t('search.typeArticle') },
   { value: "moment", label: t('search.typeMoment') },
@@ -233,7 +224,7 @@ onMounted(() => {
 .search-field {
   display: grid;
   gap: 0.35rem;
-  color: #475569;
+  color: var(--text-soft);
   font-size: 0.82rem;
   font-weight: 600;
 }
@@ -251,7 +242,7 @@ onMounted(() => {
 
 .type-filter-label {
   flex-basis: 100%;
-  color: #475569;
+  color: var(--text-soft);
   font-size: 0.82rem;
   font-weight: 600;
 }
@@ -264,7 +255,7 @@ onMounted(() => {
   border-radius: 999px;
   padding: 0.4rem 0.7rem;
   background: rgb(255 255 255 / 0.72);
-  color: #334155;
+  color: var(--text-main);
   font-size: 0.8rem;
   cursor: pointer;
 }
@@ -277,7 +268,7 @@ onMounted(() => {
 
 .result-count {
   margin: 0;
-  color: #64748b;
+  color: var(--text-soft);
   font-size: 0.82rem;
 }
 
@@ -314,7 +305,7 @@ onMounted(() => {
 
 .result-meta {
   margin: 0.55rem 0 0;
-  color: #94a3b8;
+  color: var(--text-soft);
   font-size: 0.77rem;
 }
 
@@ -323,13 +314,13 @@ onMounted(() => {
 }
 
 .pill--type {
-  background: #e0e7ff;
-  color: #3730a3;
+  background: var(--brand-soft);
+  color: var(--brand-strong);
 }
 
 .pill--gray {
-  background: #f1f5f9;
-  color: #64748b;
+  background: var(--surface-subtle);
+  color: var(--text-soft);
 }
 
 .load-more {

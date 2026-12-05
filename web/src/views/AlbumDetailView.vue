@@ -489,7 +489,7 @@ onUnmounted(() => {
 .album-title {
   font-size: clamp(1.6rem, 3.5vw, 2.2rem);
   font-weight: 800;
-  color: #0f172a;
+  color: var(--text-main);
   line-height: 1.3;
   margin: 0 0 0.75rem;
 }
@@ -498,26 +498,26 @@ onUnmounted(() => {
   display: flex;
   gap: 0.5rem;
   font-size: 0.85rem;
-  color: #64748b;
+  color: var(--text-soft);
   margin-bottom: 1rem;
 }
 
 .album-description {
   font-size: 1.05rem;
-  color: #475569;
+  color: var(--text-soft);
   line-height: 1.7;
   margin: 1rem 0 0;
 }
 
 .album-divider {
   border: none;
-  border-top: 1px solid rgba(148, 163, 184, 0.25);
+  border-top: 1px solid var(--border-subtle);
   margin: 2rem 0;
 }
 
 .album-media-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: 1rem;
   margin: 2rem 0;
 }
@@ -544,7 +544,7 @@ onUnmounted(() => {
 .empty-media {
   text-align: center;
   padding: 2rem;
-  color: #94a3b8;
+  color: var(--text-soft);
 }
 
 .loading-state {
@@ -553,14 +553,14 @@ onUnmounted(() => {
   align-items: center;
   gap: 1rem;
   padding: 4rem 0;
-  color: #64748b;
+  color: var(--text-soft);
 }
 
 .loading-spinner {
   width: 36px;
   height: 36px;
-  border: 3px solid rgba(143,155,255,0.2);
-  border-top-color: #8f9bff;
+  border: 3px solid rgb(201 87 126 / 0.2);
+  border-top-color: var(--brand);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }
@@ -576,7 +576,7 @@ onUnmounted(() => {
   flex-direction: column;
   align-items: center;
   gap: 1rem;
-  color: #64748b;
+  color: var(--text-soft);
 }
 
 .access-card {
@@ -587,7 +587,7 @@ onUnmounted(() => {
 .access-card h2 {
   margin: 0 0 1rem;
   font-size: 1.1rem;
-  color: #0f172a;
+  color: var(--text-main);
 }
 .access-form {
   display: grid;
@@ -596,7 +596,7 @@ onUnmounted(() => {
 .access-form label {
   font-size: 0.85rem;
   font-weight: 600;
-  color: #475569;
+  color: var(--text-soft);
 }
 .access-error {
   margin: 0;
@@ -655,7 +655,7 @@ onUnmounted(() => {
 .comment-section-title {
   font-size: 1.25rem;
   font-weight: 700;
-  color: #0f172a;
+  color: var(--text-main);
   margin-bottom: 1.5rem;
 }
 
@@ -669,7 +669,7 @@ onUnmounted(() => {
 .input-mini {
   flex: 1;
   border-radius: 10px;
-  border: 1px solid rgba(148, 163, 184, 0.35);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.92);
   padding: 0.55rem 0.7rem;
   font-size: 0.84rem;
@@ -677,14 +677,14 @@ onUnmounted(() => {
 }
 
 .input-mini:focus {
-  border-color: rgba(99, 102, 241, 0.55);
-  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.12);
+  border-color: var(--brand);
+  box-shadow: 0 0 0 2px rgb(201 87 126 / 0.14);
 }
 
 .text-btn-mini {
   border: 0;
   background: transparent;
-  color: #6366f1;
+  color: var(--brand-strong);
   font-size: 0.85rem;
   font-weight: 600;
   cursor: pointer;
@@ -699,7 +699,7 @@ onUnmounted(() => {
 .comment-login-prompt {
   text-align: center;
   padding: 2rem;
-  color: #94a3b8;
+  color: var(--text-soft);
   font-size: 0.9rem;
 }
 
@@ -707,7 +707,7 @@ onUnmounted(() => {
 .slideshow-btn {
   border: 0;
   border-radius: 10px;
-  background: linear-gradient(135deg, #818cf8, #c084fc);
+  background: var(--brand-strong);
   color: #fff;
   font-size: 0.82rem;
   font-weight: 600;
@@ -875,7 +875,7 @@ onUnmounted(() => {
 
 .slideshow-progress-fill {
   height: 100%;
-  background: linear-gradient(90deg, #818cf8, #c084fc);
+  background: var(--brand);
   border-radius: 2px;
   transition: width 0.06s linear;
 }

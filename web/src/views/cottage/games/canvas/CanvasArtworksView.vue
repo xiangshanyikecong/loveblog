@@ -182,7 +182,7 @@ onMounted(load);
 .gallery-header h2 {
   margin: 0;
   font-size: 1.3rem;
-  color: #2f3754;
+  color: var(--text-main);
 }
 .gallery-header .hint {
   margin: 0.4rem 0 0;
@@ -196,9 +196,9 @@ onMounted(load);
   min-height: 34px;
   padding: 0.4rem 0.85rem;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.42);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.8);
-  color: #3d4665;
+  color: var(--text-main);
   font-size: 0.82rem;
   text-decoration: none;
   cursor: pointer;
@@ -209,7 +209,7 @@ onMounted(load);
   padding: 1rem;
   text-align: center;
   border-radius: 12px;
-  background: rgba(148, 163, 184, 0.1);
+  background: var(--border-subtle);
   color: var(--text-soft);
   font-size: 0.9rem;
 }
@@ -231,7 +231,7 @@ onMounted(load);
   overflow: hidden;
   background: #fff;
   box-shadow: 0 6px 18px rgb(99 102 241 / 0.08);
-  border: 1px solid rgba(148, 163, 184, 0.18);
+  border: 1px solid var(--border-subtle);
   transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
 .gallery-card:hover {
@@ -249,7 +249,7 @@ onMounted(load);
   aspect-ratio: 16 / 10;
   object-fit: contain;
   background: #fff;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  border-bottom: 1px solid var(--border-subtle);
 }
 .gallery-meta {
   padding: 0.6rem 0.75rem 0.75rem;
@@ -259,7 +259,7 @@ onMounted(load);
 .gallery-title {
   margin: 0;
   font-size: 0.92rem;
-  color: #2f3754;
+  color: var(--text-main);
   font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -285,7 +285,7 @@ onMounted(load);
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #818cf8, #ec4899);
+  background: var(--brand-strong);
   color: #fff;
   font-size: 0.7rem;
   font-weight: 700;
