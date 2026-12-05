@@ -137,14 +137,17 @@ fun CouponScreen(viewModel: CouponViewModel = hiltViewModel()) {
 
     if (editorOpen) {
         val current = editing
+        // 意图以 editingId 为准，不能看 current 是否为 null：进程重建后
+        // items 尚未加载完时 current 为 null，据此走 add 会把编辑变成新建。
+        val editIntent = editingId != null
         CouponEditorDialog(
             initial = current,
             onDismiss = { editorOpen = false },
             onSave = { title, desc, icon ->
-                if (current == null) {
-                    viewModel.add(title, desc, icon) { editorOpen = false }
-                } else {
-                    viewModel.updateCoupon(current.cpid, title, desc, icon) { editorOpen = false }
+                when {
+                    !editIntent -> viewModel.add(title, desc, icon) { editorOpen = false }
+                    current != null -> viewModel.updateCoupon(current.cpid, title, desc, icon) { editorOpen = false }
+                    // 编辑目标还在加载：忽略保存，避免误建。
                 }
             },
         )

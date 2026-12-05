@@ -77,7 +77,12 @@ import com.lovejournal.app.ui.theme.LoveRose
 @Composable
 fun ArticlesScreen(viewModel: ArticlesViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var editing by rememberSaveable { mutableStateOf(false) }
+    // 编辑意图必须记录目标 aid，而不能只存一个布尔：进程重建后 detail 为
+    // null，单凭 editing=true 会以"新建"模式打开编辑器，保存就从 create 分支
+    // 走，把一次编辑写成一篇重复文章、原文保持不变。
+    var editingAid by rememberSaveable { mutableStateOf<String?>(null) }
+    var creatingNew by rememberSaveable { mutableStateOf(false) }
+    val editing = creatingNew || editingAid != null
     var deleting by remember { mutableStateOf(false) }
     BackHandler(state.detail != null) { viewModel.closeDetail() }
 
@@ -91,20 +96,25 @@ fun ArticlesScreen(viewModel: ArticlesViewModel = hiltViewModel()) {
         confirmButton = { TextButton(onClick = { deleting = false; viewModel.deleteCurrent() }) { Text("删除") } },
         dismissButton = { TextButton(onClick = { deleting = false }) { Text("取消") } },
     )
-    if (editing) ArticleEditor(state.detail, state.saving, onDismiss = { editing = false }, onSave = { title, excerpt, content, published, tags ->
-        viewModel.save(title, excerpt, content, published, tags); editing = false
+    if (editing) ArticleEditor(state.detail, state.saving, onDismiss = { editingAid = null; creatingNew = false }, onSave = { title, excerpt, content, published, tags ->
+        // 编辑目标尚未加载回来时不得保存：detail 为 null 会让 save() 走 create
+        // 分支，把这次编辑写成新文章。
+        if (creatingNew || state.detail != null) {
+            viewModel.save(title, excerpt, content, published, tags)
+        }
+        editingAid = null; creatingNew = false
     })
 
     Scaffold(
         floatingActionButton = {
-            if (state.detail == null) ExtendedFloatingActionButton(onClick = { editing = true }, icon = { Icon(Icons.Default.Add, null) }, text = { Text("写文章") })
+            if (state.detail == null) ExtendedFloatingActionButton(onClick = { creatingNew = true }, icon = { Icon(Icons.Default.Add, null) }, text = { Text("写文章") })
         },
     ) { padding ->
         if (state.detail != null) ArticleDetailContent(
             detail = state.detail!!,
             versions = state.versions.map { it.version },
             onBack = viewModel::closeDetail,
-            onEdit = { editing = true },
+            onEdit = { editingAid = state.detail?.aid; creatingNew = false },
             onDelete = { deleting = true },
             onLoadVersions = viewModel::loadVersions,
             onRollback = viewModel::rollback,
@@ -124,7 +134,7 @@ fun ArticlesScreen(viewModel: ArticlesViewModel = hiltViewModel()) {
                         title = "还没有文章",
                         subtitle = "写下你们的第一个故事",
                         actionLabel = "写文章",
-                        onAction = { editing = true },
+                        onAction = { creatingNew = true },
                     )
                 }
                 items(state.articles, key = { it.aid }) { article ->

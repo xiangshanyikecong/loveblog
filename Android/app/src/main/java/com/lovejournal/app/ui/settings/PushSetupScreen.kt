@@ -75,7 +75,11 @@ private const val CMD_SINGLE_LINE_POWERSHELL =
 private const val ENV_LINES =
     "FCM_PUSH_ENABLED=true\nFCM_SERVICE_ACCOUNT_JSON=<上一步得到的单行 JSON>"
 
-private const val CMD_RESTART = "docker compose up -d"
+// 必须带 -f 与 --env-file：仓库根目录同时存在 docker-compose.yml（开发栈）
+// 与 docker-compose.prod.yml（生产栈），不指定会解析到开发栈；而生产密码与
+// 密钥都在 .env.production 里，只写 .env 会以缺失变量重建生产服务。
+private const val CMD_RESTART =
+    "docker compose --env-file .env.production -f docker-compose.prod.yml up -d"
 
 /**
  * 设置页「通知与推送」状态卡：四态可辨（双缺 / 仅缺服务端 / 仅缺客户端 /
@@ -206,7 +210,7 @@ fun PushSetupScreen(viewModel: PushSetupViewModel = hiltViewModel()) {
                             onCopy = { clipboard.setText(AnnotatedString(it)) },
                         )
                         CopyableCommand(
-                            label = "写入 .env（与 docker-compose.prod.yml 同目录）",
+                            label = "追加到 .env.production（与 docker-compose.prod.yml 同目录）",
                             command = ENV_LINES,
                             onCopy = { clipboard.setText(AnnotatedString(it)) },
                         )
