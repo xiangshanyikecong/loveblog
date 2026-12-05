@@ -244,7 +244,7 @@ async function submitSetup() {
   position: relative;
   overflow: hidden;
   padding: 1.5rem;
-  background: linear-gradient(135deg, #fdf0f9 0%, #eef2ff 50%, #f0fdf4 100%);
+  background: linear-gradient(135deg, #fdf0f9 0%, var(--brand-soft) 50%, #f0fdf4 100%);
 }
 
 .setup-blob {
@@ -295,12 +295,12 @@ async function submitSetup() {
   margin: 0;
   font-size: 1.5rem;
   font-weight: 800;
-  color: #2f3754;
+  color: var(--text-main);
 }
 .setup-subtitle {
   margin: 0.5rem 0 0;
   font-size: 0.88rem;
-  color: #64748b;
+  color: var(--text-soft);
 }
 
 .step-indicators {
@@ -323,15 +323,15 @@ async function submitSetup() {
   justify-content: center;
   font-size: 0.82rem;
   font-weight: 700;
-  border: 2px solid #e2e8f0;
-  background: #f8fafc;
-  color: #94a3b8;
+  border: 2px solid var(--border-subtle);
+  background: var(--surface-subtle);
+  color: var(--text-soft);
   transition: all 0.3s ease;
 }
 .step-dot.active {
-  border-color: #ec4899;
-  background: #fdf2f8;
-  color: #ec4899;
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
 }
 .step-dot.done {
   border-color: #10b981;
@@ -340,13 +340,13 @@ async function submitSetup() {
 }
 .step-label {
   font-size: 0.78rem;
-  color: #64748b;
+  color: var(--text-soft);
   white-space: nowrap;
 }
 .step-line {
   width: 40px;
   height: 2px;
-  background: #e2e8f0;
+  background: var(--border-subtle);
   margin: 0 0.5rem;
   transition: background 0.3s ease;
 }
@@ -366,16 +366,16 @@ async function submitSetup() {
 .field-label {
   font-size: 0.86rem;
   font-weight: 600;
-  color: #2f3754;
+  color: var(--text-main);
 }
 .field-hint {
   margin: 0;
   font-size: 0.78rem;
-  color: #94a3b8;
+  color: var(--text-soft);
   line-height: 1.5;
 }
 .field-hint code {
-  background: #f1f5f9;
+  background: var(--surface-subtle);
   padding: 0.1rem 0.3rem;
   border-radius: 4px;
   font-size: 0.76rem;
@@ -383,16 +383,16 @@ async function submitSetup() {
 .setup-input {
   width: 100%;
   padding: 0.7rem 0.9rem;
-  border: 1.5px solid #e2e8f0;
+  border: 1.5px solid var(--border-subtle);
   border-radius: 12px;
   font-size: 0.9rem;
   outline: none;
   transition: border-color 0.2s ease;
   background: #fff;
-  color: #1e293b;
+  color: var(--text-main);
 }
 .setup-input:focus {
-  border-color: #ec4899;
+  border-color: var(--brand);
 }
 .setup-err {
   color: #ef4444;
@@ -413,7 +413,7 @@ async function submitSetup() {
   font-weight: 700;
   cursor: pointer;
   transition: all 0.2s ease;
-  background: linear-gradient(135deg, #ec4899, #f43f5e);
+  background: var(--brand);
   color: #fff;
 }
 .setup-btn:disabled {
@@ -422,8 +422,8 @@ async function submitSetup() {
 }
 .setup-btn--ghost {
   background: transparent;
-  color: #64748b;
-  border: 1.5px solid #e2e8f0;
+  color: var(--text-soft);
+  border: 1.5px solid var(--border-subtle);
 }
 .btn-row {
   display: flex;

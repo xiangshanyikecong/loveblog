@@ -54,9 +54,6 @@
           <div class="hero-avatar-name">{{ (couple.partner_b && couple.partner_b.nickname) || 'Partner B' }}</div>
         </div>
       </div>
-      <p class="hero-together">
-        {{ t('dashboard.togetherDays', { n: dashboard.love_clock.days }) }}
-      </p>
     </section>
 
     <div class="section-header">
@@ -93,7 +90,7 @@
 
     <div v-if="hasCouple" class="overview-grid">
       <article class="stat-card glass-card">
-        <div class="stat-icon stat-icon--article">文</div>
+        <div class="stat-icon stat-icon--article" aria-hidden="true"><BookOpen :size="18" :stroke-width="1.8" /></div>
         <div class="stat-info">
           <h3>{{ dashboard.stats.article_count }}</h3>
           <p>{{ t('dashboard.statArticles') }}</p>
@@ -101,7 +98,7 @@
       </article>
 
       <article class="stat-card glass-card">
-        <div class="stat-icon stat-icon--album">册</div>
+        <div class="stat-icon stat-icon--album" aria-hidden="true"><Image :size="18" :stroke-width="1.8" /></div>
         <div class="stat-info">
           <h3>{{ dashboard.stats.album_count }}</h3>
           <p>{{ t('dashboard.statAlbums') }}</p>
@@ -109,7 +106,7 @@
       </article>
 
       <article class="stat-card glass-card">
-        <div class="stat-icon stat-icon--event">事</div>
+        <div class="stat-icon stat-icon--event" aria-hidden="true"><CalendarHeart :size="18" :stroke-width="1.8" /></div>
         <div class="stat-info">
           <h3>{{ dashboard.stats.event_count }}</h3>
           <p>{{ t('dashboard.statEvents') }}</p>
@@ -122,54 +119,6 @@
       <CountdownCard :event="validCountdownEvent" :loading="busy" />
     </div>
 
-    <section class="focus-section">
-      <div class="section-header">
-        <h2>{{ t('dashboard.focusTitle') }}</h2>
-      </div>
-      <div class="focus-grid">
-        <router-link to="/articles" class="focus-card focus-card--content">
-          <span class="focus-card-icon"><BookOpen :size="22" :stroke-width="1.8" aria-hidden="true" /></span>
-          <div class="focus-card-copy">
-            <p class="focus-card-label">{{ t('dashboard.focusContentLabel') }}</p>
-            <h3>{{ t('dashboard.focusContentTitle') }}</h3>
-            <p class="focus-card-desc">{{ t('dashboard.focusContentDesc') }}</p>
-          </div>
-          <ArrowUpRight class="focus-card-arrow" :size="18" :stroke-width="1.8" aria-hidden="true" />
-        </router-link>
-        <router-link to="/events" class="focus-card focus-card--memories">
-          <span class="focus-card-icon"><CalendarHeart :size="22" :stroke-width="1.8" aria-hidden="true" /></span>
-          <div class="focus-card-copy">
-            <p class="focus-card-label">{{ t('dashboard.focusMemoriesLabel') }}</p>
-            <h3>{{ t('dashboard.focusMemoriesTitle') }}</h3>
-            <p class="focus-card-desc">{{ t('dashboard.focusMemoriesDesc') }}</p>
-          </div>
-          <ArrowUpRight class="focus-card-arrow" :size="18" :stroke-width="1.8" aria-hidden="true" />
-        </router-link>
-        <router-link to="/messages" class="focus-card focus-card--messages">
-          <span class="focus-card-icon"><MessageCircle :size="22" :stroke-width="1.8" aria-hidden="true" /></span>
-          <div class="focus-card-copy">
-            <p class="focus-card-label">{{ t('dashboard.focusMessagesLabel') }}</p>
-            <h3>{{ t('dashboard.focusMessagesTitle') }}</h3>
-            <p class="focus-card-desc">{{ t('dashboard.focusMessagesDesc') }}</p>
-          </div>
-          <ArrowUpRight class="focus-card-arrow" :size="18" :stroke-width="1.8" aria-hidden="true" />
-        </router-link>
-        <router-link
-          v-if="canManageContent"
-          to="/cottage"
-          class="focus-card focus-card--cottage"
-        >
-          <span class="focus-card-icon"><House :size="22" :stroke-width="1.8" aria-hidden="true" /></span>
-          <div class="focus-card-copy">
-            <p class="focus-card-label">{{ t('dashboard.focusCottageLabel') }}</p>
-            <h3>{{ t('dashboard.focusCottageTitle') }}</h3>
-            <p class="focus-card-desc">{{ t('dashboard.focusCottageDesc') }}</p>
-          </div>
-          <ArrowUpRight class="focus-card-arrow" :size="18" :stroke-width="1.8" aria-hidden="true" />
-        </router-link>
-      </div>
-    </section>
-
     <section v-if="hasCouple || dashboard.recent_events.length" class="content-section-inner glass-card">
       <div class="section-header">
         <h2>{{ t('dashboard.recentEventsTitle') }}</h2>
@@ -177,10 +126,9 @@
 
       <div v-if="dashboard.recent_events.length" class="events-list">
         <article
-          v-for="(item, index) in dashboard.recent_events"
+          v-for="item in dashboard.recent_events"
           :key="item.eid"
-          class="event-pill"
-          :style="eventGradient(index)"
+          class="event-pill event-pill--quiet"
         >
           <div class="event-pill-main">
             <p class="event-pill-title">{{ item.title }}</p>
@@ -257,7 +205,7 @@
 <script setup>
 import { computed, inject, onMounted, reactive, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { ArrowUpRight, BookOpen, CalendarHeart, FileText, Heart, House, Image, MessageCircle } from "@lucide/vue";
+import { BookOpen, CalendarHeart, FileText, Heart, Image } from "@lucide/vue";
 import CountdownCard from "../components/CountdownCard.vue";
 import EmptyState from "../components/EmptyState.vue";
 import LoveClockDisplay from "../components/LoveClockDisplay.vue";
@@ -265,7 +213,7 @@ import MessageBoard from "../components/MessageBoard.vue";
 import { fetchDashboard, fetchMemories, resolveAssetUrl } from "../lib/api";
 import { loadSnapshot, saveSnapshot } from "../lib/offline/snapshots";
 import { useAuth } from "../stores/auth";
-import { eventGradient, eventStatusText, parseError } from "../utils/helpers";
+import { eventStatusText, parseError } from "../utils/helpers";
 
 const { t } = useI18n();
 const showMessage = inject("showMessage");
@@ -389,7 +337,7 @@ onMounted(() => {
 .section-intro {
   margin: 0.35rem 0 0;
   font-size: 0.84rem;
-  color: #64748b;
+  color: var(--text-soft);
 }
 
 .memories-banner {
@@ -520,128 +468,27 @@ onMounted(() => {
   color: var(--brand);
 }
 
-.hero-together {
-  margin: 0;
-  font-size: 1rem;
-  color: var(--text-main);
-  font-weight: 600;
-}
-
-.hero-days {
-  font-size: 1.4rem;
-  font-weight: 800;
-  color: var(--brand-strong);
-  margin: 0 0.15rem;
-}
-
 .guest-summary {
   border-radius: var(--radius-card);
 }
 
-.focus-section {
-  display: grid;
-  gap: 1rem;
-}
-
-.focus-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 0.9rem;
-}
-
-.focus-card {
-  position: relative;
-  min-height: 136px;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0.85rem;
-  padding: 1rem;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-card);
-  background: var(--surface-raised);
-  text-decoration: none;
+.event-pill--quiet {
   color: var(--text-main);
+  background: var(--surface-subtle);
   box-shadow: none;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+  border: 1px solid var(--border-subtle);
 }
 
-.focus-card:hover {
-  transform: translateY(-2px);
-  border-color: var(--focus-color);
-  box-shadow: 0 10px 20px rgb(39 57 50 / 0.09);
-}
-
-.focus-card--content {
-  --focus-color: #4d8798;
-  --focus-wash: #e3f0f4;
-}
-
-.focus-card--memories {
-  --focus-color: #b34f72;
-  --focus-wash: #fbe5ed;
-}
-
-.focus-card--messages {
-  --focus-color: #3e857b;
-  --focus-wash: #e2f2ed;
-}
-
-.focus-card--cottage {
-  --focus-color: #aa7a36;
-  --focus-wash: #f8efd9;
-}
-
-.focus-card-icon {
-  width: 44px;
-  height: 44px;
-  display: grid;
-  place-items: center;
-  flex: 0 0 auto;
-  color: var(--focus-color);
-  border-radius: 12px;
-  background: var(--focus-wash);
-}
-
-.focus-card-copy {
-  min-width: 0;
-}
-
-.focus-card-label {
-  margin: 0;
-  font-size: 0.74rem;
-  font-weight: 700;
-  letter-spacing: 0;
-  color: var(--focus-color);
-}
-
-.focus-card h3 {
-  margin: 0.22rem 0 0;
-  font-size: 1rem;
-  line-height: 1.35;
-}
-
-.focus-card-desc {
-  margin: 0.38rem 0 0;
-  font-size: 0.8rem;
-  line-height: 1.55;
+.event-pill--quiet .event-pill-desc,
+.event-pill--quiet .event-pill-days {
   color: var(--text-soft);
-}
-
-.focus-card-arrow {
-  color: var(--text-soft);
+  opacity: 1;
 }
 
 .summary-link {
   font-size: 0.78rem;
   color: var(--brand-strong);
   text-decoration: none;
-}
-
-@media (max-width: 900px) {
-  .focus-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 @media (max-width: 640px) {
@@ -665,10 +512,6 @@ onMounted(() => {
 
   .hero-heart {
     font-size: 2rem;
-  }
-
-  .focus-grid {
-    grid-template-columns: 1fr;
   }
 }
 </style>

@@ -312,7 +312,7 @@ onMounted(load);
 .wishlist-header h2 {
   margin: 0;
   font-size: 1.4rem;
-  color: #2f3754;
+  color: var(--text-main);
 }
 .wishlist-progress-text {
   font-size: 0.86rem;
@@ -322,13 +322,13 @@ onMounted(load);
 .wishlist-progressbar {
   height: 8px;
   border-radius: 999px;
-  background: rgba(148, 163, 184, 0.25);
+  background: var(--border-subtle);
   overflow: hidden;
 }
 .wishlist-progressbar-fill {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #f9a8d4, #a78bfa);
+  background: linear-gradient(90deg, var(--brand), var(--mint));
   transition: width 0.3s ease;
 }
 
@@ -360,16 +360,16 @@ onMounted(load);
   gap: 0.4rem;
   padding: 0.4rem 0.9rem;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.42);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.78);
-  color: #3d4665;
+  color: var(--text-main);
   font-size: 0.84rem;
   cursor: pointer;
 }
 .wishlist-tab.active {
-  border-color: rgba(143, 155, 255, 0.6);
-  background: rgba(167, 139, 250, 0.16);
-  color: #2f3754;
+  border-color: rgb(201 87 126 / 0.6);
+  background: var(--brand-soft);
+  color: var(--text-main);
   font-weight: 600;
 }
 .wishlist-tab-count {
@@ -406,7 +406,7 @@ onMounted(load);
   height: 26px;
   margin-top: 2px;
   border-radius: 50%;
-  border: 2px solid rgba(148, 163, 184, 0.7);
+  border: 2px solid var(--border-subtle);
   background: transparent;
   color: #fff;
   font-size: 0.85rem;
@@ -417,8 +417,8 @@ onMounted(load);
   justify-content: center;
 }
 .wish-check.checked {
-  background: #a78bfa;
-  border-color: #a78bfa;
+  background: var(--brand);
+  border-color: var(--brand);
 }
 
 .wish-body {
@@ -431,7 +431,7 @@ onMounted(load);
   margin: 0;
   font-size: 0.98rem;
   font-weight: 600;
-  color: #2f3754;
+  color: var(--text-main);
   word-break: break-word;
 }
 .wish-card--done .wish-title {
@@ -462,8 +462,8 @@ onMounted(load);
 .wish-pill {
   padding: 0.1rem 0.55rem;
   border-radius: 999px;
-  background: rgba(167, 139, 250, 0.16);
-  color: #7c3aed;
+  background: var(--brand-soft);
+  color: var(--brand-strong);
   font-size: 0.74rem;
 }
 
@@ -477,14 +477,14 @@ onMounted(load);
   border: none;
   padding: 0;
   font-size: 0.8rem;
-  color: #6d77a8;
+  color: var(--text-soft);
   cursor: pointer;
 }
 .wish-link:hover {
-  color: #2f3754;
+  color: var(--text-main);
 }
 .wish-link--danger {
-  color: #e2698f;
+  color: var(--brand);
 }
 .wish-link--danger:hover {
   color: #d6336c;
@@ -494,14 +494,14 @@ onMounted(load);
   padding: 0.35rem 0.85rem;
   border-radius: 8px;
   border: none;
-  background: #a78bfa;
+  background: var(--brand);
   color: #fff;
   font-size: 0.82rem;
   cursor: pointer;
 }
 .btn-ghost {
-  background: rgba(148, 163, 184, 0.18);
-  color: #3d4665;
+  background: var(--surface-subtle);
+  color: var(--text-main);
 }
 
 .wish-pin {

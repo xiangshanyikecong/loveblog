@@ -194,7 +194,7 @@ onMounted(loadAll);
   gap: 0.6rem;
   padding: 0.2rem 0.2rem 0;
 }
-.pd-header h2 { margin: 0; font-size: 1.4rem; color: #2f3754; }
+.pd-header h2 { margin: 0; font-size: 1.4rem; color: var(--text-main); }
 .pd-sub { font-size: 0.82rem; color: var(--text-soft); }
 
 .pd-summary { display: grid; gap: 1rem; }
@@ -204,7 +204,7 @@ onMounted(loadAll);
 
 .pd-phase { display: flex; align-items: center; gap: 0.8rem; }
 .pd-phase-emoji { font-size: 2.2rem; }
-.pd-phase-label { margin: 0; font-size: 1.1rem; font-weight: 700; color: #2f3754; }
+.pd-phase-label { margin: 0; font-size: 1.1rem; font-weight: 700; color: var(--text-main); }
 .pd-phase-sub { margin: 0; font-size: 0.84rem; color: var(--text-soft); }
 
 .pd-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.6rem; }
@@ -216,7 +216,7 @@ onMounted(loadAll);
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.55);
 }
-.pd-stat-num { font-size: 1rem; font-weight: 700; color: #2f3754; text-align: center; }
+.pd-stat-num { font-size: 1rem; font-weight: 700; color: var(--text-main); text-align: center; }
 .pd-stat-lbl { font-size: 0.72rem; color: var(--text-soft); }
 
 .pd-form { display: grid; gap: 0.6rem; }
@@ -236,19 +236,19 @@ onMounted(loadAll);
   border-radius: 14px;
 }
 .pd-item-main { min-width: 0; display: grid; gap: 0.25rem; }
-.pd-item-date { margin: 0; font-size: 0.96rem; font-weight: 600; color: #2f3754; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.pd-item-date { margin: 0; font-size: 0.96rem; font-weight: 600; color: var(--text-main); display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 .pd-item-len {
   font-size: 0.72rem;
   font-weight: 600;
-  color: #be185d;
+  color: var(--brand-strong);
   background: rgba(244, 114, 182, 0.16);
   border-radius: 999px;
   padding: 0.05rem 0.5rem;
 }
 .pd-item-note { margin: 0; font-size: 0.84rem; color: var(--text-soft); white-space: pre-wrap; }
 .pd-item-by { margin: 0; font-size: 0.74rem; color: var(--text-soft); }
-.pd-link { background: none; border: none; padding: 0; font-size: 0.76rem; color: #6d77a8; cursor: pointer; flex: 0 0 auto; }
-.pd-link--danger { color: #e2698f; }
+.pd-link { background: none; border: none; padding: 0; font-size: 0.76rem; color: var(--text-soft); cursor: pointer; flex: 0 0 auto; }
+.pd-link--danger { color: var(--brand); }
 .pd-link--danger:hover { color: #d6336c; }
 
 @media (max-width: 768px) {

@@ -446,16 +446,16 @@ watch(
   min-height: 36px;
   padding: 0.4rem 0.85rem;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.4);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.7);
-  color: #3d4665;
+  color: var(--text-main);
   font-size: 0.84rem;
   cursor: pointer;
 }
 
 .search-tab--active {
   border-color: transparent;
-  background: linear-gradient(120deg, #ff8ab5, #8f9bff);
+  background: var(--brand-strong);
   color: #fff;
 }
 
@@ -469,22 +469,22 @@ watch(
   min-height: 32px;
   padding: 0.3rem 0.7rem;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.35);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.65);
-  color: #64748b;
+  color: var(--text-soft);
   font-size: 0.8rem;
   cursor: pointer;
 }
 
 .discover-subtab.active {
-  background: rgba(143, 155, 255, 0.18);
-  color: #4f5d8c;
-  border-color: rgba(143, 155, 255, 0.45);
+  background: rgb(201 87 126 / 0.18);
+  color: var(--text-soft);
+  border-color: rgb(201 87 126 / 0.45);
 }
 
 .search-input {
   width: 100%;
-  border: 1px solid rgba(148, 163, 184, 0.4);
+  border: 1px solid var(--border-subtle);
   border-radius: 12px;
   padding: 0.65rem 0.85rem;
   font-size: 0.9rem;
@@ -495,7 +495,7 @@ watch(
 .search-error {
   margin: 0;
   text-align: center;
-  color: #94a3b8;
+  color: var(--text-soft);
   font-size: 0.86rem;
   padding: 0.6rem 0;
 }
@@ -535,12 +535,12 @@ watch(
 }
 
 .history-time {
-  color: #94a3b8;
+  color: var(--text-soft);
   font-size: 0.72rem;
 }
 
 .search-item-name {
-  color: #2f3754;
+  color: var(--text-main);
   font-size: 0.88rem;
   white-space: nowrap;
   overflow: hidden;
@@ -548,7 +548,7 @@ watch(
 }
 
 .search-item-artists {
-  color: #94a3b8;
+  color: var(--text-soft);
   font-size: 0.76rem;
 }
 
@@ -556,16 +556,16 @@ watch(
   min-height: 36px;
   padding: 0.32rem 0.65rem;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.4);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.85);
-  color: #3d4665;
+  color: var(--text-main);
   font-size: 0.78rem;
   cursor: pointer;
 }
 
 .action-btn--primary {
   border-color: transparent;
-  background: linear-gradient(120deg, #ff8ab5, #8f9bff);
+  background: var(--brand-strong);
   color: #fff;
 }
 
@@ -599,7 +599,7 @@ watch(
   aspect-ratio: 1 / 1;
   border-radius: 8px;
   object-fit: cover;
-  background: rgba(148, 163, 184, 0.18);
+  background: var(--surface-subtle);
 }
 
 .playlist-cover--placeholder {
@@ -607,7 +607,7 @@ watch(
   align-items: center;
   justify-content: center;
   font-size: 1.6rem;
-  color: rgba(148, 163, 184, 0.7);
+  color: var(--text-soft);
 }
 
 .playlist-meta {
@@ -617,7 +617,7 @@ watch(
 
 .playlist-name {
   font-size: 0.84rem;
-  color: #2f3754;
+  color: var(--text-main);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -625,7 +625,7 @@ watch(
 
 .playlist-count {
   font-size: 0.74rem;
-  color: #94a3b8;
+  color: var(--text-soft);
 }
 
 @media (max-width: 768px) {

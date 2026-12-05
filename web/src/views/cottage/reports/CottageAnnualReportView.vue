@@ -224,7 +224,7 @@ onMounted(load);
   justify-content: space-between;
   gap: 1rem;
 }
-.annual-header h2 { margin: 0; font-size: 1.4rem; color: #2f3754; }
+.annual-header h2 { margin: 0; font-size: 1.4rem; color: var(--text-main); }
 .annual-header p { margin: 0.35rem 0 0; color: var(--text-soft); font-size: 0.9rem; }
 .annual-back {
   display: inline-flex;
@@ -232,9 +232,9 @@ onMounted(load);
   min-height: 36px;
   padding: 0.4rem 0.85rem;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.42);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.78);
-  color: #3d4665;
+  color: var(--text-main);
   font-size: 0.82rem;
   text-decoration: none;
   white-space: nowrap;
@@ -252,9 +252,9 @@ onMounted(load);
   width: 46px;
   height: 46px;
   border-radius: 14px;
-  border: 1px solid rgba(148, 163, 184, 0.38);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.76);
-  color: #3d4665;
+  color: var(--text-main);
   font-size: 1.45rem;
   cursor: pointer;
 }
@@ -264,7 +264,7 @@ onMounted(load);
   font-size: 2.1rem;
   font-weight: 800;
   letter-spacing: 0.06em;
-  background: linear-gradient(120deg, #ff8ab5, #b48cf2);
+  background: linear-gradient(120deg, var(--brand), var(--mint));
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -274,15 +274,15 @@ onMounted(load);
 .couple-card {
   text-align: center;
   padding: 1.5rem 1.2rem;
-  background: linear-gradient(135deg, rgba(255, 224, 238, 0.85), rgba(247, 222, 255, 0.75));
+  background: var(--brand-soft);
 }
 .couple-days {
   margin: 0;
   font-size: 1.5rem;
   font-weight: 800;
-  color: #a1336b;
+  color: var(--brand-strong);
 }
-.couple-since { margin: 0.35rem 0 0; color: #7a5c6e; font-size: 0.88rem; }
+.couple-since { margin: 0.35rem 0 0; color: var(--text-soft); font-size: 0.88rem; }
 
 /* stats 网格 */
 .annual-stats {
@@ -299,14 +299,14 @@ onMounted(load);
   display: block;
   font-size: 1.55rem;
   font-weight: 800;
-  background: linear-gradient(120deg, #ff8ab5, #8f9bff);
+  background: linear-gradient(120deg, var(--brand), var(--mint));
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 .annual-stat p { margin: 0.18rem 0 0; color: var(--text-soft); font-size: 0.78rem; }
 
-.annual-block h3 { margin: 0 0 0.8rem; color: #2f3754; }
+.annual-block h3 { margin: 0 0 0.8rem; color: var(--text-main); }
 .annual-empty {
   display: grid;
   justify-items: center;
@@ -336,8 +336,8 @@ onMounted(load);
   height: 10px;
   border-radius: 3px;
 }
-.dot-articles { background: #ff8ab5; }
-.dot-songs { background: #8f9bff; }
+.dot-articles { background: var(--brand); }
+.dot-songs { background: var(--mint); }
 .dot-checkins { background: #34d399; }
 .monthly-chart {
   display: grid;
@@ -361,8 +361,8 @@ onMounted(load);
   min-height: 3px;
   transition: height 0.3s ease;
 }
-.bar-articles { background: linear-gradient(180deg, #ffb3cd, #ff8ab5); }
-.bar-songs { background: linear-gradient(180deg, #b3bcff, #8f9bff); }
+.bar-articles { background: linear-gradient(180deg, var(--brand-soft), var(--brand)); }
+.bar-songs { background: linear-gradient(180deg, var(--mint-soft), var(--mint)); }
 .bar-checkins { background: linear-gradient(180deg, #7ce7c2, #34d399); }
 .month-label {
   color: var(--text-soft);
@@ -401,7 +401,7 @@ onMounted(load);
   font-size: 0.85rem;
   font-weight: 700;
 }
-.top-song-rank.top { color: #e2698f; }
+.top-song-rank.top { color: var(--brand); }
 .top-song-cover {
   flex: 0 0 auto;
   width: 40px;
@@ -413,12 +413,12 @@ onMounted(load);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #ffe3ee, #fff6fa);
+  background: var(--brand-soft);
 }
 .top-song-meta { flex: 1 1 auto; min-width: 0; }
 .top-song-name {
   margin: 0;
-  color: #2f3754;
+  color: var(--text-main);
   font-size: 0.9rem;
   font-weight: 600;
   overflow: hidden;
@@ -437,8 +437,8 @@ onMounted(load);
   flex: 0 0 auto;
   border-radius: 999px;
   padding: 0.18rem 0.6rem;
-  background: rgba(220, 75, 120, 0.1);
-  color: #dc4b78;
+  background: rgb(201 87 126 / 0.1);
+  color: var(--brand-strong);
   font-size: 0.74rem;
   font-weight: 700;
 }
@@ -463,7 +463,7 @@ onMounted(load);
 .highlight-bullet { flex: 0 0 auto; font-size: 0.95rem; line-height: 1.5; }
 .highlight-item p {
   margin: 0;
-  color: #2f3754;
+  color: var(--text-main);
   font-size: 0.88rem;
   line-height: 1.6;
   overflow-wrap: anywhere;

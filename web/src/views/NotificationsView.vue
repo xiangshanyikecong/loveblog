@@ -17,8 +17,6 @@
 
 <template>
   <div class="content-section notifications-view">
-    <ModuleTabs :items="interactionTabs" :label="t('notifications.navLabel')" />
-
     <div class="section-header">
       <div>
         <h2>{{ t('notifications.title') }}</h2>
@@ -127,7 +125,6 @@
 <script setup>
 import { computed, inject, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import ModuleTabs from "../components/ModuleTabs.vue";
 import { fetchNotifications, markAllNotificationsRead, markNotificationRead } from "../lib/api";
 import {
   disablePushNotifications,
@@ -144,10 +141,6 @@ const items = ref([]);
 const unreadCount = ref(0);
 const unreadOnly = ref(false);
 const loading = ref(false);
-const interactionTabs = computed(() => [
-  { label: t("nav.messages"), to: "/messages" },
-  { label: t("nav.notifications"), to: "/notifications" }
-]);
 const {
   canInstallApp,
   hasPushSubscription,

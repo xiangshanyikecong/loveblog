@@ -176,7 +176,7 @@ onBeforeUnmount(() => {
   padding: 0.6rem;
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.96);
-  border: 1px solid rgba(148, 163, 184, 0.32);
+  border: 1px solid var(--border-subtle);
   box-shadow: 0 14px 34px rgba(15, 23, 42, 0.18);
 }
 
@@ -185,7 +185,7 @@ onBeforeUnmount(() => {
   padding: 0 0.3rem;
   font-size: 0.8rem;
   font-weight: 600;
-  color: #2f3754;
+  color: var(--text-main);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -201,7 +201,7 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: 0.4rem 0.3rem;
   font-size: 0.78rem;
-  color: #94a3b8;
+  color: var(--text-soft);
   line-height: 1.4;
 }
 
@@ -220,7 +220,7 @@ onBeforeUnmount(() => {
 }
 
 .pp-item:hover {
-  background: rgba(255, 138, 181, 0.14);
+  background: rgb(201 87 126 / );
 }
 
 .pp-item:disabled {
@@ -230,7 +230,7 @@ onBeforeUnmount(() => {
 
 .pp-item-name {
   font-size: 0.84rem;
-  color: #2f3754;
+  color: var(--text-main);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -239,11 +239,11 @@ onBeforeUnmount(() => {
 .pp-item-count {
   flex: 0 0 auto;
   font-size: 0.72rem;
-  color: #94a3b8;
+  color: var(--text-soft);
 }
 
 .pp-item--new .pp-item-name {
-  color: #ff5c8a;
+  color: var(--brand);
   font-weight: 600;
 }
 
@@ -251,17 +251,17 @@ onBeforeUnmount(() => {
   display: grid;
   gap: 0.4rem;
   padding-top: 0.35rem;
-  border-top: 1px solid rgba(148, 163, 184, 0.24);
+  border-top: 1px solid var(--border-subtle);
 }
 
 .pp-input {
   width: 100%;
-  border: 1px solid rgba(148, 163, 184, 0.4);
+  border: 1px solid var(--border-subtle);
   border-radius: 10px;
   padding: 0.45rem 0.6rem;
   font-size: 0.84rem;
   background: rgba(255, 255, 255, 0.9);
-  color: #2f3754;
+  color: var(--text-main);
 }
 
 .pp-create-actions {
@@ -274,16 +274,16 @@ onBeforeUnmount(() => {
   min-height: 32px;
   padding: 0.28rem 0.7rem;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.4);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.85);
-  color: #3d4665;
+  color: var(--text-main);
   font-size: 0.78rem;
   cursor: pointer;
 }
 
 .pp-btn--primary {
   border-color: transparent;
-  background: linear-gradient(120deg, #ff8ab5, #8f9bff);
+  background: var(--brand-strong);
   color: #fff;
 }
 

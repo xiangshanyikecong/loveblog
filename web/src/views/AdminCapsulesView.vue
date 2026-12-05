@@ -100,14 +100,14 @@ onMounted(load);
   align-items: center;
   gap: 1.5rem;
   padding: 1.25rem;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
   border-radius: 12px;
   transition: all 0.2s;
 }
 .capsule-item:hover {
-  border-color: #cbd5e1;
-  background: #f1f5f9;
+  border-color: var(--border-strong);
+  background: var(--surface-subtle);
 }
 .item-locked {
   border-left: 4px solid #94a3b8;
@@ -134,7 +134,7 @@ onMounted(load);
 }
 .author {
   font-size: 0.95rem;
-  color: #334155;
+  color: var(--text-main);
 }
 .item-dates {
   display: flex;
@@ -146,13 +146,13 @@ onMounted(load);
 }
 .date-tag .label {
   font-size: 0.75rem;
-  color: #94a3b8;
+  color: var(--text-soft);
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
 .date-tag .value {
   font-size: 0.85rem;
-  color: #475569;
+  color: var(--text-soft);
   font-weight: 500;
 }
 .item-actions {
@@ -161,6 +161,6 @@ onMounted(load);
 .empty-state {
   text-align: center;
   padding: 3rem;
-  color: #94a3b8;
+  color: var(--text-soft);
 }
 </style>

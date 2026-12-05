@@ -520,9 +520,12 @@ async function publish() {
   await saveArticle({ status: 'Published', notify: true });
 }
 
-// 保存文章
-async function saveArticle({ status = article.value.status, notify = false } = {}) {
-  if (saving.value) return false;
+// 保存文章。forceSave：409 冲突选「覆盖」后的重试入口——此时外层调用的
+// finally 尚未执行（saving 仍为 true），不带它守卫会把递归调用静默拦下
+// （覆盖按钮一度失效的原因）；重试会推进 saveGeneration，外层 finally
+// 因此不会重复复位 saving。
+async function saveArticle({ status = article.value.status, notify = false, forceSave = false } = {}) {
+  if (saving.value && !forceSave) return false;
   if (!article.value.title.trim()) {
     if (notify) await alertDialog(t('articleEditor.titleRequired'));
     return false;
@@ -613,15 +616,12 @@ async function saveArticle({ status = article.value.status, notify = false } = {
     if (error?.name === 'ArticleVersionConflictError') {
       const choice = await handleVersionConflict(error);
       if (choice === 'overwrite') {
-        // 用户选择覆盖：把 baseVersion 设为服务端最新版本号，再次保存（不携带 If-Match，
-        // 跳过乐观锁。新的 baseVersion 在成功后会被刷新。）
+        // 用户选择覆盖：把 baseVersion 更新为服务端最新版本号后强制重试，
+        // 重试携带的 If-Match 即服务端当前版本，乐观锁校验可通过。
         if (error.currentVersion) {
           baseVersion.value = error.currentVersion;
         }
-        if (saving.value === false) {
-          // `finally` 块会在递归调用之前把 saving 还原，所以这里无需重复设置
-        }
-        return await saveArticle({ status, notify });
+        return await saveArticle({ status, notify, forceSave: true });
       }
       if (choice === 'reload') {
         saveError.value = t('articleEditor.reloadAborted');
@@ -780,7 +780,7 @@ watch(() => route.params.aid, () => {
   height: 100vh;
   display: flex;
   flex-direction: column;
-  background: #f8fafc;
+  background: var(--surface-subtle);
 }
 
 .editor-toolbar {
@@ -789,7 +789,7 @@ watch(() => route.params.aid, () => {
   align-items: center;
   padding: 0.75rem 1.5rem;
   background: white;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid var(--border-subtle);
   gap: 1rem;
   flex-wrap: wrap;
   position: relative;
@@ -825,18 +825,18 @@ watch(() => route.params.aid, () => {
   font-size: 1.25rem;
   font-weight: 600;
   padding: 0.5rem;
-  color: #1e293b;
+  color: var(--text-main);
   background: transparent;
   outline: none;
 }
 
 .title-input:focus {
-  background: #f8fafc;
+  background: var(--surface-subtle);
   border-radius: 6px;
 }
 
 .title-input::placeholder {
-  color: #94a3b8;
+  color: var(--text-soft);
 }
 
 .btn-ghost,
@@ -857,30 +857,30 @@ watch(() => route.params.aid, () => {
 
 .btn-ghost {
   background: transparent;
-  color: #64748b;
+  color: var(--text-soft);
 }
 
 .btn-ghost:hover {
-  background: #f1f5f9;
+  background: var(--surface-subtle);
 }
 
 .btn-secondary {
-  background: #f1f5f9;
-  color: #475569;
+  background: var(--surface-subtle);
+  color: var(--text-soft);
 }
 
 .btn-secondary:hover {
-  background: #e2e8f0;
+  background: var(--border-subtle);
 }
 
 .btn-primary {
-  background: linear-gradient(135deg, #8f9bff, #ff8ab5);
+  background: var(--brand-strong);
   color: white;
 }
 
 .btn-primary:hover {
+  background: var(--brand);
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(143, 155, 255, 0.3);
 }
 
 .btn-ghost:disabled,
@@ -914,7 +914,7 @@ watch(() => route.params.aid, () => {
 }
 
 .local-draft-indicator {
-  color: #64748b;
+  color: var(--text-soft);
   font-size: 0.78rem;
 }
 
@@ -973,20 +973,20 @@ watch(() => route.params.aid, () => {
   justify-content: space-between;
   align-items: center;
   padding: 1.5rem;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .modal-header h3 {
   margin: 0;
   font-size: 1.25rem;
-  color: #1e293b;
+  color: var(--text-main);
 }
 
 .btn-icon {
   background: none;
   border: none;
   font-size: 1.5rem;
-  color: #94a3b8;
+  color: var(--text-soft);
   cursor: pointer;
   padding: 0;
   width: 32px;
@@ -999,8 +999,8 @@ watch(() => route.params.aid, () => {
 }
 
 .btn-icon:hover {
-  background: #f1f5f9;
-  color: #475569;
+  background: var(--surface-subtle);
+  color: var(--text-soft);
 }
 
 .modal-body {
@@ -1012,7 +1012,7 @@ watch(() => route.params.aid, () => {
 
 .modal-footer {
   padding: 1rem 1.5rem;
-  border-top: 1px solid #e2e8f0;
+  border-top: 1px solid var(--border-subtle);
   display: flex;
   justify-content: flex-end;
   gap: 0.75rem;
@@ -1027,7 +1027,7 @@ watch(() => route.params.aid, () => {
 .form-group label {
   font-size: 0.9rem;
   font-weight: 600;
-  color: #475569;
+  color: var(--text-soft);
 }
 
 .form-row {
@@ -1041,14 +1041,14 @@ watch(() => route.params.aid, () => {
   border: 1px solid #cbd5e1;
   border-radius: 6px;
   font-size: 0.95rem;
-  color: #1e293b;
+  color: var(--text-main);
   transition: all 0.2s;
 }
 
 .input:focus {
   outline: none;
-  border-color: #8f9bff;
-  box-shadow: 0 0 0 3px rgba(143, 155, 255, 0.1);
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px rgb(201 87 126 / 0.14);
 }
 
 .checkbox-label {
@@ -1075,7 +1075,7 @@ watch(() => route.params.aid, () => {
   margin-top: 0.2rem;
   margin-left: 1.7rem;
   font-size: 0.78rem;
-  color: #94a3b8;
+  color: var(--text-soft);
   font-weight: normal;
 }
 
@@ -1124,7 +1124,7 @@ watch(() => route.params.aid, () => {
 .mode-selector {
   display: flex;
   gap: 0.5rem;
-  background: #f1f5f9;
+  background: var(--surface-subtle);
   padding: 0.25rem;
   border-radius: 8px;
 }
@@ -1134,7 +1134,7 @@ watch(() => route.params.aid, () => {
   padding: 0.5rem 1rem;
   border: none;
   background: transparent;
-  color: #64748b;
+  color: var(--text-soft);
   font-size: 0.85rem;
   font-weight: 600;
   border-radius: 6px;
@@ -1144,12 +1144,12 @@ watch(() => route.params.aid, () => {
 
 .mode-btn.active {
   background: white;
-  color: #1e293b;
+  color: var(--text-main);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
 }
 
 .mode-btn:hover:not(.active) {
-  color: #475569;
+  color: var(--text-soft);
 }
 
 @media (max-width: 768px) {

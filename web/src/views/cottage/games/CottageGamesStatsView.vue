@@ -252,8 +252,8 @@ onMounted(async () => {
   text-decoration: none;
   font-size: 0.85rem;
 }
-.back-link:hover { color: #e2698f; }
-.stats-head h2 { margin: 0; font-size: 1.2rem; color: #2f3754; }
+.back-link:hover { color: var(--brand); }
+.stats-head h2 { margin: 0; font-size: 1.2rem; color: var(--text-main); }
 .stats-desc { margin: 0.4rem 0 0; color: var(--text-soft); font-size: 0.85rem; }
 
 .loading { padding: 2rem; text-align: center; color: var(--text-soft); }
@@ -270,23 +270,23 @@ onMounted(async () => {
   text-align: center;
   background: rgba(255, 255, 255, 0.55);
 }
-.summary-card.me { background: rgba(100, 112, 196, 0.12); }
+.summary-card.me { background: rgb(43 137 125 / 0.12); }
 .summary-card.partner { background: rgba(226, 105, 143, 0.12); }
-.summary-card.draw { background: rgba(148, 163, 184, 0.14); }
+.summary-card.draw { background: var(--surface-subtle); }
 .summary-label { margin: 0; font-size: 0.8rem; color: var(--text-soft); }
 .summary-value {
   margin: 0.3rem 0 0.1rem;
   font-size: 1.5rem;
   font-weight: 700;
-  color: #2f3754;
+  color: var(--text-main);
 }
-.summary-card.me .summary-value { color: #6470c4; }
-.summary-card.partner .summary-value { color: #e2698f; }
+.summary-card.me .summary-value { color: var(--mint); }
+.summary-card.partner .summary-value { color: var(--brand); }
 .summary-value .unit { font-size: 0.85rem; font-weight: 500; color: var(--text-soft); }
 .summary-sub { margin: 0; font-size: 0.74rem; color: var(--text-soft); }
 
 .table-block { padding: 1rem 1.2rem; }
-.block-title { margin: 0 0 0.7rem; font-size: 0.95rem; color: #2f3754; }
+.block-title { margin: 0 0 0.7rem; font-size: 0.95rem; color: var(--text-main); }
 .table-scroll { overflow-x: auto; }
 .stats-table {
   width: 100%;
@@ -297,38 +297,38 @@ onMounted(async () => {
 .stats-table td {
   padding: 0.55rem 0.6rem;
   text-align: center;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  border-bottom: 1px solid var(--border-subtle);
 }
 .stats-table th {
   color: var(--text-soft);
   font-weight: 600;
   font-size: 0.76rem;
-  background: rgba(148, 163, 184, 0.08);
+  background: var(--surface-subtle);
 }
 .stats-table tfoot td {
   font-weight: 700;
-  color: #2f3754;
-  border-top: 2px solid rgba(148, 163, 184, 0.3);
+  color: var(--text-main);
+  border-top: 2px solid var(--border-subtle);
   border-bottom: none;
 }
 .col-game { text-align: left; }
 .col-num, .col-rate { text-align: center; }
-.game-link { color: #6470c4; text-decoration: none; font-weight: 600; }
-.game-link:hover { color: #e2698f; }
+.game-link { color: var(--mint); text-decoration: none; font-weight: 600; }
+.game-link:hover { color: var(--brand); }
 
 .rate-bar {
   position: relative;
   width: 100%;
   min-width: 80px;
   height: 18px;
-  background: rgba(148, 163, 184, 0.18);
+  background: var(--surface-subtle);
   border-radius: 9px;
   overflow: hidden;
 }
 .rate-fill {
   position: absolute;
   left: 0; top: 0; bottom: 0;
-  background: linear-gradient(90deg, #8f9bff, #6470c4);
+  background: linear-gradient(90deg, var(--mint), var(--mint));
   border-radius: 9px;
   transition: width 0.3s ease;
 }
@@ -337,7 +337,7 @@ onMounted(async () => {
   z-index: 1;
   font-size: 0.72rem;
   font-weight: 600;
-  color: #2f3754;
+  color: var(--text-main);
   line-height: 18px;
 }
 
@@ -349,21 +349,21 @@ onMounted(async () => {
   gap: 0.6rem;
   font-size: 0.84rem;
   padding: 0.4rem 0.1rem;
-  border-bottom: 1px dashed rgba(148, 163, 184, 0.25);
+  border-bottom: 1px dashed var(--border-subtle);
 }
 .recent-item:last-child { border-bottom: none; }
 .recent-game {
   font-size: 0.7rem;
-  color: #6470c4;
-  background: rgba(100, 112, 196, 0.12);
+  color: var(--mint);
+  background: rgb(43 137 125 / 0.12);
   border-radius: 6px;
   padding: 0.1rem 0.4rem;
   white-space: nowrap;
 }
-.recent-result { flex: 1; color: #3d4665; }
+.recent-result { flex: 1; color: var(--text-main); }
 .recent-result.win { color: #16a34a; }
 .recent-result.lose { color: #d6455f; }
-.recent-result.draw { color: #94a3b8; }
+.recent-result.draw { color: var(--text-soft); }
 .recent-time { color: var(--text-soft); font-size: 0.76rem; white-space: nowrap; }
 
 .empty {
@@ -374,7 +374,7 @@ onMounted(async () => {
   gap: 0.6rem;
   justify-items: center;
 }
-.empty-link { color: #e2698f; text-decoration: none; font-weight: 600; }
+.empty-link { color: var(--brand); text-decoration: none; font-weight: 600; }
 
 @media (max-width: 560px) {
   .summary-grid { grid-template-columns: 1fr; }

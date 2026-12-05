@@ -308,9 +308,9 @@ onBeforeUnmount(() => {
 .head-row h2 { margin: 0; font-size: 1.15rem; }
 .back-link { color: var(--text-soft); text-decoration: none; font-size: 0.86rem; }
 .ghost-btn {
-  border: 1px solid rgba(143, 155, 255, 0.5);
+  border: 1px solid rgb(201 87 126 / 0.5);
   background: rgba(255, 255, 255, 0.6);
-  color: #6470c4;
+  color: var(--mint);
   border-radius: 999px;
   padding: 0.34rem 0.85rem;
   font-size: 0.8rem;
@@ -335,8 +335,8 @@ onBeforeUnmount(() => {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .player-card.active {
-  border-color: rgba(255, 138, 181, 0.8);
-  box-shadow: 0 6px 16px rgba(255, 138, 181, 0.25);
+  border-color: rgb(201 87 126 / );
+  box-shadow: 0 6px 16px rgb(201 87 126 / );
 }
 .seat-dot {
   width: 18px;
@@ -353,14 +353,14 @@ onBeforeUnmount(() => {
   margin: 0;
   font-size: 0.92rem;
   font-weight: 700;
-  color: #2f3754;
+  color: var(--text-main);
   display: flex;
   align-items: center;
   gap: 0.35rem;
 }
 .me-tag {
   font-size: 0.62rem;
-  background: #8f9bff;
+  background: var(--brand);
   color: #fff;
   border-radius: 6px;
   padding: 0 0.3rem;
@@ -382,7 +382,7 @@ onBeforeUnmount(() => {
   font-size: 0.9rem;
   color: var(--text-soft);
 }
-.status-line.your-turn { color: #e2698f; font-weight: 600; }
+.status-line.your-turn { color: var(--brand); font-weight: 600; }
 .status-line.win { color: #16a34a; font-weight: 700; }
 
 .board-wrap { padding: 1rem; }
@@ -402,9 +402,9 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 .primary-btn {
-  background: linear-gradient(120deg, #ff8ab5, #8f9bff);
+  background: var(--brand-strong);
   color: #fff;
-  box-shadow: 0 8px 16px rgba(143, 155, 255, 0.3);
+  box-shadow: 0 8px 16px rgb(201 87 126 / 0.3);
 }
 .danger-btn {
   background: rgba(255, 255, 255, 0.7);

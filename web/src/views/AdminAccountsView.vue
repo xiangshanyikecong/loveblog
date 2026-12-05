@@ -523,7 +523,7 @@ onMounted(() => {
   align-items: center;
   margin-bottom: 1.5rem;
 }
-.panel-header h2 { margin: 0; font-size: 1.25rem; color: #1e293b; }
+.panel-header h2 { margin: 0; font-size: 1.25rem; color: var(--text-main); }
 
 /* Tab Navigation */
 .tab-nav {
@@ -533,17 +533,17 @@ onMounted(() => {
 .tab-btn {
   padding: 0.5rem 1.25rem;
   border: none;
-  background: #f1f5f9;
-  color: #64748b;
+  background: var(--surface-subtle);
+  color: var(--text-soft);
   border-radius: 6px;
   cursor: pointer;
   font-size: 0.875rem;
   font-weight: 500;
   transition: all 0.2s;
 }
-.tab-btn:hover { background: #e2e8f0; }
+.tab-btn:hover { background: var(--border-subtle); }
 .tab-btn.active {
-  background: #3b82f6;
+  background: var(--brand);
   color: white;
 }
 
@@ -554,13 +554,13 @@ onMounted(() => {
   gap: 1.5rem;
 }
 .account-card {
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--border-subtle);
   border-radius: 12px;
   padding: 1.5rem;
   display: flex;
   flex-direction: column;
   gap: 1.5rem;
-  background: #f8fafc;
+  background: var(--surface-subtle);
 }
 .account-info {
   display: flex;
@@ -571,7 +571,7 @@ onMounted(() => {
   width: 56px;
   height: 56px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #a855f7, #ec4899);
+  background: linear-gradient(135deg, var(--brand-strong), var(--brand));
   color: white;
   display: flex;
   align-items: center;
@@ -579,13 +579,13 @@ onMounted(() => {
   font-size: 1.5rem;
   font-weight: bold;
 }
-.account-info h3 { margin: 0 0 0.25rem 0; font-size: 1.1rem; color: #1e293b; }
-.account-meta { margin: 0 0 0.5rem 0; font-size: 0.85rem; color: #64748b; }
+.account-info h3 { margin: 0 0 0.25rem 0; font-size: 1.1rem; color: var(--text-main); }
+.account-meta { margin: 0 0 0.5rem 0; font-size: 0.85rem; color: var(--text-soft); }
 .role-badge {
   display: inline-block;
   padding: 0.2rem 0.6rem;
-  background: #e0e7ff;
-  color: #4338ca;
+  background: var(--brand-soft);
+  color: var(--brand-strong);
   border-radius: 999px;
   font-size: 0.75rem;
   font-weight: 500;
@@ -593,7 +593,7 @@ onMounted(() => {
 
 /* 添加伴侣卡片 */
 .account-card--add {
-  border: 2px dashed #cbd5e1;
+  border: 2px dashed var(--border-strong);
   background: #fff;
   align-items: center;
   justify-content: center;
@@ -602,8 +602,8 @@ onMounted(() => {
   transition: border-color 0.2s, background 0.2s, transform 0.15s;
 }
 .account-card--add:hover {
-  border-color: #ec4899;
-  background: #fdf2f8;
+  border-color: var(--brand);
+  background: var(--brand-soft);
   transform: translateY(-2px);
 }
 .add-partner-inner {
@@ -616,7 +616,7 @@ onMounted(() => {
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #a855f7, #ec4899);
+  background: linear-gradient(135deg, var(--brand-strong), var(--brand));
   color: #fff;
   display: flex;
   align-items: center;
@@ -625,7 +625,7 @@ onMounted(() => {
   line-height: 1;
   margin-bottom: 0.25rem;
 }
-.account-card--add h3 { margin: 0; font-size: 1.05rem; color: #1e293b; }
+.account-card--add h3 { margin: 0; font-size: 1.05rem; color: var(--text-main); }
 
 /* Visitors Table */
 .filter-bar {
@@ -633,23 +633,23 @@ onMounted(() => {
   gap: 1rem;
   margin-bottom: 1rem;
   padding: 1rem;
-  background: #f8fafc;
+  background: var(--surface-subtle);
   border-radius: 8px;
 }
 .filter-select {
   padding: 0.5rem 0.75rem;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
   font-size: 0.875rem;
   outline: none;
 }
-.filter-select:focus { border-color: #3b82f6; }
+.filter-select:focus { border-color: var(--brand); }
 .checkbox-label {
   display: flex;
   align-items: center;
   gap: 0.5rem;
   font-size: 0.875rem;
-  color: #475569;
+  color: var(--text-soft);
   cursor: pointer;
 }
 
@@ -665,18 +665,18 @@ onMounted(() => {
 .visitors-table td {
   padding: 0.75rem;
   text-align: left;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid var(--border-subtle);
 }
 .visitors-table th {
-  background: #f8fafc;
+  background: var(--surface-subtle);
   font-weight: 600;
-  color: #475569;
+  color: var(--text-soft);
 }
 .visitor-avatar {
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #6366f1, #8b5cf6);
+  background: var(--brand);
   color: white;
   display: flex;
   align-items: center;
@@ -701,7 +701,7 @@ onMounted(() => {
 .status-badge.active { background: #dcfce7; color: #166534; }
 .status-badge.limited { background: #fef9c3; color: #854d0e; }
 .status-badge.banned { background: #fee2e2; color: #991b1b; }
-.ban-indicator { color: #64748b; }
+.ban-indicator { color: var(--text-soft); }
 .ban-indicator.banned { color: #dc2626; font-weight: 600; }
 .remark-cell, .sync-cell {
   max-width: 120px;
@@ -709,7 +709,7 @@ onMounted(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.empty-row { text-align: center; color: #94a3b8; padding: 2rem; }
+.empty-row { text-align: center; color: var(--text-soft); padding: 2rem; }
 
 /* Pagination */
 .pagination {
@@ -719,13 +719,13 @@ onMounted(() => {
   gap: 1rem;
   margin-top: 1.5rem;
 }
-.page-info { font-size: 0.875rem; color: #64748b; }
+.page-info { font-size: 0.875rem; color: var(--text-soft); }
 
 /* Buttons */
-.btn-secondary { background-color: #f1f5f9; color: #475569; border: none; padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer; font-size: 0.875rem; font-weight: 500; }
-.btn-secondary:hover { background-color: #e2e8f0; }
-.btn-primary { background-color: #3b82f6; color: white; border: none; padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer; font-size: 0.875rem; font-weight: 500; width: 100%; }
-.btn-primary:hover { background-color: #2563eb; }
+.btn-secondary { background-color: var(--surface-subtle); color: var(--text-soft); border: none; padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer; font-size: 0.875rem; font-weight: 500; }
+.btn-secondary:hover { background-color: var(--border-subtle); }
+.btn-primary { background-color: var(--brand); color: white; border: none; padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer; font-size: 0.875rem; font-weight: 500; width: 100%; }
+.btn-primary:hover { background-color: var(--brand-strong); }
 .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn-small {
   padding: 0.25rem 0.5rem;
@@ -734,17 +734,17 @@ onMounted(() => {
   cursor: pointer;
   font-size: 0.75rem;
   margin-right: 0.25rem;
-  background: #e2e8f0;
-  color: #475569;
+  background: var(--border-subtle);
+  color: var(--text-soft);
 }
-.btn-small:hover { background: #cbd5e1; }
+.btn-small:hover { background: var(--border-strong); }
 .btn-ban { background: #fee2e2; color: #dc2626; }
 .btn-ban:hover { background: #fecaca; }
 .btn-unban { background: #dcfce7; color: #166534; }
 .btn-unban:hover { background: #bbf7d0; }
 .btn-page {
   padding: 0.375rem 0.75rem;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--border-strong);
   background: white;
   border-radius: 6px;
   cursor: pointer;
@@ -755,12 +755,12 @@ onMounted(() => {
 /* Modal */
 .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 50; }
 .modal-content { background: white; padding: 2rem; border-radius: 12px; width: 100%; max-width: 450px; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1); }
-.modal-content h3 { margin-top: 0; margin-bottom: 1.5rem; color: #1e293b; }
+.modal-content h3 { margin-top: 0; margin-bottom: 1.5rem; color: var(--text-main); }
 .modal-form { display: flex; flex-direction: column; gap: 1rem; }
 .form-group { display: flex; flex-direction: column; gap: 0.5rem; }
-.form-group label { font-size: 0.875rem; font-weight: 500; color: #475569; }
-.input { padding: 0.75rem; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.9rem; outline: none; }
-.input:focus { border-color: #3b82f6; box-shadow: 0 0 0 2px rgba(59,130,246,0.2); }
+.form-group label { font-size: 0.875rem; font-weight: 500; color: var(--text-soft); }
+.input { padding: 0.75rem; border: 1px solid var(--border-strong); border-radius: 6px; font-size: 0.9rem; outline: none; }
+.input:focus { border-color: var(--brand); box-shadow: 0 0 0 2px rgb(201 87 126 / 0.2); }
 .textarea { resize: vertical; min-height: 80px; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 1rem; margin-top: 1rem; }
 </style>

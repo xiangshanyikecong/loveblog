@@ -928,7 +928,7 @@ async function onDeleteSource(s) {
 function fallbackStyle(title) {
   const palettes = [
     ["#f472b6", "#fb7185"],
-    ["#818cf8", "#6366f1"],
+    ["#c9577e", "#2b897d"],
     ["#34d399", "#10b981"],
     ["#fbbf24", "#f59e0b"],
     ["#a78bfa", "#8b5cf6"],
@@ -1161,7 +1161,7 @@ onBeforeUnmount(() => {
 .watch-title h2 {
   margin: 0;
   font-size: 1.4rem;
-  color: #2f3754;
+  color: var(--text-main);
 }
 
 .watch-presence {
@@ -1178,7 +1178,7 @@ onBeforeUnmount(() => {
   color: var(--text-soft);
   padding: 0.2rem 0.55rem;
   border-radius: 999px;
-  background: rgba(148, 163, 184, 0.16);
+  background: var(--surface-subtle);
 }
 
 .presence-dot::before {
@@ -1229,9 +1229,9 @@ onBeforeUnmount(() => {
   min-height: 36px;
   padding: 0.4rem 0.85rem;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.42);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.78);
-  color: #3d4665;
+  color: var(--text-main);
   font-size: 0.82rem;
   text-decoration: none;
 }
@@ -1241,7 +1241,7 @@ onBeforeUnmount(() => {
   padding: 0.55rem 0.85rem;
   border-radius: 10px;
   background: rgba(236, 72, 153, 0.12);
-  color: #be185d;
+  color: var(--brand-strong);
   font-size: 0.85rem;
   text-align: center;
 }
@@ -1264,7 +1264,7 @@ onBeforeUnmount(() => {
 
 .watch-now {
   font-size: 0.9rem;
-  color: #2f3754;
+  color: var(--text-main);
 }
 
 .watch-now-by {
@@ -1326,7 +1326,7 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   border: 1px solid rgba(236, 72, 153, 0.4);
   background: rgba(236, 72, 153, 0.1);
-  color: #be185d;
+  color: var(--brand-strong);
   font-size: 0.76rem;
   cursor: pointer;
   transition: background 0.12s ease;
@@ -1347,13 +1347,13 @@ onBeforeUnmount(() => {
 .watch-section-subtitle {
   margin: 0;
   font-size: 0.92rem;
-  color: #2f3754;
+  color: var(--text-main);
 }
 
 .watch-bookmarks {
   display: grid;
   gap: 0.55rem;
-  border-top: 1px dashed rgba(148, 163, 184, 0.45);
+  border-top: 1px dashed var(--border-subtle);
   padding-top: 0.75rem;
   margin-top: 0.35rem;
 }
@@ -1401,13 +1401,13 @@ onBeforeUnmount(() => {
 .watch-bookmark-time {
   font-size: 0.78rem;
   font-weight: 700;
-  color: #4f46e5;
+  color: var(--brand-strong);
   font-variant-numeric: tabular-nums;
 }
 
 .watch-bookmark-label {
   font-size: 0.84rem;
-  color: #2f3754;
+  color: var(--text-main);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1436,7 +1436,7 @@ onBeforeUnmount(() => {
 .watch-section-title {
   margin: 0;
   font-size: 1rem;
-  color: #2f3754;
+  color: var(--text-main);
 }
 
 .watch-add {
@@ -1449,7 +1449,7 @@ onBeforeUnmount(() => {
   min-height: 38px;
   padding: 0.45rem 0.7rem;
   border-radius: 10px;
-  border: 1px solid rgba(148, 163, 184, 0.42);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.9);
   font-size: 0.85rem;
   box-sizing: border-box;
@@ -1468,7 +1468,7 @@ onBeforeUnmount(() => {
 
 .watch-progress {
   font-size: 0.82rem;
-  color: #be185d;
+  color: var(--brand-strong);
 }
 
 .watch-upload-hint {
@@ -1488,7 +1488,7 @@ onBeforeUnmount(() => {
   gap: 0.4rem;
   padding: 0.45rem;
   border-radius: 14px;
-  background: rgba(148, 163, 184, 0.1);
+  background: var(--border-subtle);
   transition: box-shadow 0.15s ease, transform 0.15s ease;
 }
 .watch-poster-card.active {
@@ -1576,7 +1576,7 @@ onBeforeUnmount(() => {
 .watch-poster-name {
   margin: 0;
   font-size: 0.84rem;
-  color: #2f3754;
+  color: var(--text-main);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1616,16 +1616,16 @@ onBeforeUnmount(() => {
   min-height: 32px;
   padding: 0.3rem 0.7rem;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.42);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.85);
-  color: #3d4665;
+  color: var(--text-main);
   font-size: 0.78rem;
   cursor: pointer;
 }
 
 .watch-mini-btn.primary {
   border: none;
-  background: linear-gradient(135deg, #818cf8, #6366f1);
+  background: var(--brand-strong);
   color: #fff;
 }
 

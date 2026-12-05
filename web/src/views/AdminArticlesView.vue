@@ -309,7 +309,7 @@ onMounted(loadArticles);
 .panel-header h2,
 .modal-content h3 {
   margin: 0;
-  color: #1e293b;
+  color: var(--text-main);
   font-size: 1.2rem;
 }
 
@@ -326,20 +326,20 @@ onMounted(loadArticles);
 .admin-table th,
 .admin-table td {
   padding: 0.9rem;
-  border-bottom: 1px solid #e2e8f0;
-  color: #334155;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-main);
   font-size: 0.9rem;
   vertical-align: middle;
 }
 
 .admin-table th {
-  background: #f8fafc;
-  color: #475569;
+  background: var(--surface-subtle);
+  color: var(--text-soft);
   font-weight: 700;
 }
 
 .font-medium {
-  color: #1e293b;
+  color: var(--text-main);
   font-weight: 600;
 }
 
@@ -354,12 +354,12 @@ onMounted(loadArticles);
 }
 
 .btn-secondary {
-  background: #f1f5f9;
-  color: #475569;
+  background: var(--surface-subtle);
+  color: var(--text-soft);
 }
 
 .btn-primary {
-  background: #2563eb;
+  background: var(--brand);
   color: white;
 }
 
@@ -385,7 +385,7 @@ onMounted(loadArticles);
 }
 
 .btn-primary-text {
-  color: #2563eb;
+  color: var(--brand-strong);
 }
 
 .btn-danger-text {
@@ -421,8 +421,8 @@ onMounted(loadArticles);
 }
 
 .status-private {
-  background: #f1f5f9;
-  color: #475569;
+  background: var(--surface-subtle);
+  color: var(--text-soft);
 }
 
 .status-password {
@@ -479,12 +479,12 @@ onMounted(loadArticles);
 .modal-form label {
   display: grid;
   gap: 0.35rem;
-  color: #475569;
+  color: var(--text-soft);
   font-size: 0.86rem;
 }
 
 .input {
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--border-strong);
   border-radius: 7px;
   padding: 0.7rem;
   font-size: 0.92rem;
@@ -501,7 +501,7 @@ onMounted(loadArticles);
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  color: #475569;
+  color: var(--text-soft);
   font-size: 0.9rem;
   cursor: pointer;
 }
@@ -518,15 +518,15 @@ onMounted(loadArticles);
   display: flex;
   justify-content: space-between;
   gap: 1rem;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--border-subtle);
   border-radius: 8px;
   padding: 0.9rem;
-  background: #f8fafc;
+  background: var(--surface-subtle);
 }
 
 .version-item p {
   margin: 0.28rem 0 0;
-  color: #64748b;
+  color: var(--text-soft);
   font-size: 0.82rem;
 }
 
@@ -539,6 +539,6 @@ onMounted(loadArticles);
 }
 
 .text-muted {
-  color: #94a3b8;
+  color: var(--text-soft);
 }
 </style>

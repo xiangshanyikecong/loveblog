@@ -329,14 +329,14 @@ onMounted(async () => {
   border-radius: 50%;
   font-size: 1.4rem;
   line-height: 1;
-  color: #6d77a8;
+  color: var(--text-soft);
   text-decoration: none;
-  background: rgba(148, 163, 184, 0.14);
+  background: var(--surface-subtle);
 }
 .mood-head h2 {
   margin: 0;
   font-size: 1.4rem;
-  color: #2f3754;
+  color: var(--text-main);
 }
 
 /* Today */
@@ -366,13 +366,13 @@ onMounted(async () => {
   align-items: center;
   justify-content: center;
   font-size: 2rem;
-  background: rgba(148, 163, 184, 0.16);
+  background: var(--surface-subtle);
   box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.6);
 }
 .mood-today-name {
   font-size: 0.88rem;
   font-weight: 600;
-  color: #2f3754;
+  color: var(--text-main);
 }
 .mood-today-note {
   margin: 0;
@@ -389,7 +389,7 @@ onMounted(async () => {
 .mood-form-title {
   margin: 0 0 0.7rem;
   font-size: 1rem;
-  color: #2f3754;
+  color: var(--text-main);
 }
 .mood-palette {
   display: grid;
@@ -403,7 +403,7 @@ onMounted(async () => {
   gap: 0.2rem;
   padding: 0.55rem 0.3rem;
   border-radius: 14px;
-  border: 1.5px solid rgba(148, 163, 184, 0.3);
+  border: 1.5px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.7);
   cursor: pointer;
   transition: transform 0.12s ease;
@@ -412,9 +412,9 @@ onMounted(async () => {
   transform: translateY(-2px);
 }
 .mood-chip.active {
-  color: #4a2740;
+  color: var(--text-main);
   font-weight: 700;
-  box-shadow: 0 8px 16px rgba(143, 155, 255, 0.22);
+  box-shadow: 0 8px 16px rgb(201 87 126 / 0.22);
 }
 .mood-chip-emoji {
   font-size: 1.4rem;
@@ -449,15 +449,15 @@ onMounted(async () => {
 .mood-cal-title {
   font-size: 1rem;
   font-weight: 700;
-  color: #2f3754;
+  color: var(--text-main);
 }
 .mood-cal-nav {
   width: 30px;
   height: 30px;
   border-radius: 50%;
-  border: 1px solid rgba(148, 163, 184, 0.36);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.78);
-  color: #3d4665;
+  color: var(--text-main);
   font-size: 1.1rem;
   cursor: pointer;
 }
@@ -487,7 +487,7 @@ onMounted(async () => {
   gap: 0.1rem;
   padding: 0.25rem 0;
   border-radius: 12px;
-  border: 1px solid rgba(148, 163, 184, 0.18);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.55);
   cursor: pointer;
   overflow: hidden;
@@ -498,12 +498,12 @@ onMounted(async () => {
   cursor: default;
 }
 .mood-cell.today {
-  border-color: rgba(143, 155, 255, 0.75);
-  box-shadow: inset 0 0 0 1px rgba(143, 155, 255, 0.5);
+  border-color: rgb(201 87 126 / 0.75);
+  box-shadow: inset 0 0 0 1px rgb(201 87 126 / 0.5);
 }
 .mood-cell.selected {
-  background: rgba(167, 139, 250, 0.16);
-  border-color: rgba(143, 155, 255, 0.7);
+  background: var(--brand-soft);
+  border-color: rgb(201 87 126 / 0.7);
 }
 .mood-cell-day {
   font-size: 0.7rem;
@@ -522,7 +522,7 @@ onMounted(async () => {
 .mood-detail {
   margin-top: 0.9rem;
   padding-top: 0.8rem;
-  border-top: 1px dashed rgba(148, 163, 184, 0.3);
+  border-top: 1px dashed var(--border-subtle);
   display: grid;
   gap: 0.45rem;
 }
@@ -530,7 +530,7 @@ onMounted(async () => {
   margin: 0;
   font-size: 0.82rem;
   font-weight: 600;
-  color: #2f3754;
+  color: var(--text-main);
 }
 .mood-detail-row {
   display: flex;
@@ -549,7 +549,7 @@ onMounted(async () => {
 }
 .mood-detail-name {
   font-weight: 600;
-  color: #2f3754;
+  color: var(--text-main);
 }
 .mood-detail-note {
   color: var(--text-soft);
