@@ -117,10 +117,16 @@ fun ArticlesScreen(viewModel: ArticlesViewModel = hiltViewModel()) {
     val targetReady = creatingNew || (editingAid != null && state.detail?.aid == editingAid)
     if (editing && !targetReady) {
         // 正在把恢复出的编辑目标加载回来：给出明确的加载态而不是空表单。
-        ArticleEditorLoading(onDismiss = {
-            editingAid = null; creatingNew = false
-            viewModel.closeDetail()
-        })
+        // 失败时（离线 / 404）要显示原因并允许重试，否则对话框一直停在
+        // "正在载入"，用户不知道是慢还是已经失败。
+        ArticleEditorLoading(
+            error = state.detailError,
+            onRetry = { editingAid?.let { viewModel.open(it) } },
+            onDismiss = {
+                editingAid = null; creatingNew = false
+                viewModel.closeDetail()
+            },
+        )
     } else if (editing) ArticleEditor(
         state.detail, state.saving,
         onDismiss = { editingAid = null; creatingNew = false },
@@ -291,18 +297,36 @@ private fun ArticleDetailContent(
 }
 
 @Composable
-private fun ArticleEditorLoading(onDismiss: () -> Unit) {
+private fun ArticleEditorLoading(
+    error: String?,
+    onRetry: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("正在载入文章…") },
+        title = { Text(if (error == null) "正在载入文章…" else "载入失败") },
         text = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.width(12.dp))
-                Text("恢复编辑前需要先取回原文，避免覆盖成一篇新文章。")
+            if (error == null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text("恢复编辑前需要先取回原文，避免覆盖成一篇新文章。")
+                }
+            } else {
+                // 明确告知失败原因，别让对话框一直停在"正在载入"误导用户。
+                Text("无法载入这篇原文：$error")
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+        confirmButton = {
+            if (error == null) {
+                TextButton(onClick = onDismiss) { Text("取消") }
+            } else {
+                TextButton(onClick = onRetry) { Text("重试") }
+            }
+        },
+        dismissButton = if (error == null) null else {
+            { TextButton(onClick = onDismiss) { Text("关闭") } }
+        },
     )
 }
 

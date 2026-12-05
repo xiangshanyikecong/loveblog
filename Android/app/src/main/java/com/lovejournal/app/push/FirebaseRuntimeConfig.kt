@@ -48,7 +48,9 @@ class FirebaseRuntimeConfig @Inject constructor(
 ) {
     @Volatile
     var lastInitError: String? = null
-        private set
+
+    /** 串行化配置导入：多个 ViewModel 实例可能同时触发，写文件必须互斥。 */
+    private val importLock = Any()
 
     val isInitialized: Boolean get() = FirebaseApp.getApps(context).isNotEmpty()
 
@@ -76,12 +78,26 @@ class FirebaseRuntimeConfig @Inject constructor(
      * @throws IllegalArgumentException 文件内容不是有效的 google-services.json
      *         （缺少字段或包名不匹配，消息面向用户可直接展示）
      */
-    fun importConfig(uri: Uri) {
+    fun importConfig(uri: Uri) = synchronized(importLock) {
         val text = context.contentResolver.openInputStream(uri)?.use { stream ->
             stream.readBytes().decodeToString()
         } ?: throw IOException("无法读取所选文件")
         val options = parseOptions(text)
-        configFile().writeText(text)
+        // 用「原子替换」写配置：writeText 会先截断再写，两个导入并发（例如
+        // 旧 ViewModel 的调用未结束就重建了界面）可能留下截断或混合的内容，
+        // 下次启动读到的就是坏文件。先写临时文件再 rename 到目标路径。
+        val target = configFile()
+        val tmp = File(target.parentFile, "${target.name}.tmp")
+        tmp.writeText(text)
+        if (!tmp.renameTo(target)) {
+            // rename 在部分文件系统上会因目标已存在失败：退化为删除后重试，
+            // 仍失败则抛出让上层显示错误，绝不留下半写的配置。
+            target.delete()
+            if (!tmp.renameTo(target)) {
+                tmp.delete()
+                throw IOException("无法写入配置文件，请重试")
+            }
+        }
         lastInitError = null
         val app = FirebaseApp.initializeApp(context, options)
         if (app == null && !isInitialized) {
