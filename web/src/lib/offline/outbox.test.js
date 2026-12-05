@@ -229,10 +229,10 @@ describe("outbox replay engine", () => {
     expect(await listOutboxItems()).toHaveLength(0);
   });
 
-  it("treats a create-scoped idempotency conflict as already created", async () => {
+  it("retains a create-scoped idempotency conflict as a reviewable item", async () => {
     // 同一 key 并发创建时，服务端 409 + detail.code=idempotency_conflict 表示
-    // 胜出者已建好资源。排队这一条属于重复品，必须按成功收尾，不能被 4xx
-    // 分支打成死信（否则用户看到一条永远无法重放的失败项）。
+    // 胜出者已建好资源，本条是重复品。但胜出请求的上传引用同步在另一个事务，
+    // 可能失败——所以不能直接删掉，要标 conflict 留给用户/后续补同步。
     const send = vi.fn().mockRejectedValue(
       httpError(409, {
         detail: { code: "idempotency_conflict", resource_type: "article", resource_id: "aa" },
@@ -248,7 +248,10 @@ describe("outbox replay engine", () => {
     });
     await flushOutbox();
 
-    expect(await listOutboxItems()).toHaveLength(0);
+    const items = await listOutboxItems();
+    expect(items).toHaveLength(1);
+    expect(items[0].status).toBe("conflict");
+    expect(items[0].duplicateOf).toBe("aa");
   });
 
   it("marks a real 409 conflict when server content differs", async () => {
