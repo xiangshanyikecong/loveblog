@@ -219,6 +219,12 @@ def create_article(
                 .first()
             )
             if existing is not None:
+                # 首次创建时引用同步发生在第二个事务里：若它或第二次 commit
+                # 失败，文章已落库但 UploadReference 仍停留在 pending。客户端
+                # 用同一个 key 重放时会走到这里，若直接返回就再也不会补同步，
+                # 宽限期后孤儿清理会删掉这些媒体。这里幂等地重建一次引用。
+                sync_article_upload_references(db, existing)
+                db.commit()
                 return _article_to_detail(existing, current_user, db)
 
     password_hash = _password_hash_for_visibility(
@@ -245,7 +251,17 @@ def create_article(
     if idempotency_key is not None:
         # Same transaction as the article row: the record only exists if the
         # creation does, so replays can never observe a dangling reference.
-        remember_created_resource(db, current_user, "article", idempotency_key, article.aid)
+        # replaced_resource_id is set only when the lookup above found a
+        # mapping whose article had been deleted (existing_aid but no row);
+        # without it a mapping appearing now means a concurrent create won.
+        remember_created_resource(
+            db,
+            current_user,
+            "article",
+            idempotency_key,
+            article.aid,
+            replaced_resource_id=existing_aid,
+        )
 
     blocks: list[ArticleBlock] = []
     for item in payload.blocks:

@@ -315,7 +315,17 @@ def create_comment(
     db.add(comment)
     db.flush()
     if idempotency_key is not None:
-        remember_created_resource(db, current_user, "comment", idempotency_key, comment.cid)
+        # existing_cid is set only when the mapping pointed at a since-deleted
+        # comment; a mapping appearing now otherwise means a concurrent create
+        # won the race (see remember_created_resource).
+        remember_created_resource(
+            db,
+            current_user,
+            "comment",
+            idempotency_key,
+            comment.cid,
+            replaced_resource_id=existing_cid,
+        )
     db.commit()
 
     created = (

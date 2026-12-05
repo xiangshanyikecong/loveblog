@@ -136,6 +136,19 @@ class PushApiTests(unittest.TestCase):
         self.assertTrue(body["enabled"])
         self.assertEqual(body["public_key"], "public")
 
+    def test_push_status_requires_authentication(self) -> None:
+        """匿名不得读取部署推送配置（fcm/web_push 开关与依赖就绪状态）。
+
+        这里显式摘掉 setUp 注入的登录 override，走真实依赖链验证 401。
+        """
+        app.dependency_overrides.pop(get_current_user, None)
+        try:
+            resp = self.client.get("/v1/push/status")
+        finally:
+            app.dependency_overrides[get_current_user] = self._make_user_override(self.user_id)
+
+        self.assertEqual(resp.status_code, 401, msg=resp.text)
+
     def test_push_status_defaults_to_disabled(self) -> None:
         resp = self.client.get("/v1/push/status")
 

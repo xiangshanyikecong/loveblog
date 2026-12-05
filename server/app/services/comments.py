@@ -221,7 +221,16 @@ def create_comment(
     # 随后与评论行同事务提交，重放永远不会观察到悬空引用。
     db.flush()
     if idempotency_key is not None:
-        remember_created_resource(db, current_user, "comment", idempotency_key, comment.cid)
+        # existing_cid 仅在映射指向已删除评论时非空；否则此刻才出现映射
+        # 说明并发创建抢先，交由 remember_created_resource 抛冲突。
+        remember_created_resource(
+            db,
+            current_user,
+            "comment",
+            idempotency_key,
+            comment.cid,
+            replaced_resource_id=existing_cid,
+        )
     db.commit()
 
     # 重新加载评论以获取关联数据

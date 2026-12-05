@@ -155,6 +155,64 @@ class WriteIdempotencyTests(unittest.TestCase):
         self.assertEqual(second.status_code, 201, msg=second.text)
         self.assertNotEqual(first.json()["aid"], second.json()["aid"])
 
+    def test_concurrent_create_same_key_conflicts_instead_of_repointing(self) -> None:
+        """并发创建同一 key：后来者必须 409，而不是把映射改写成自己的资源。
+
+        这里直接驱动建路由的幂等登记路径：先注册 key → aid_A，再模拟第二个
+        请求带着自己的新资源来登记同一 key。旧实现会静默把 resource_id 改成
+        B，导致 A、B 两条文章都留在库里而映射只剩一条。
+        """
+        from app.services.idempotency import (
+            IdempotencyConflict,
+            find_created_resource_id,
+            remember_created_resource,
+        )
+
+        db = self.SessionLocal()
+        try:
+            user = db.query(User).first()
+            remember_created_resource(db, user, "article", "race-key", "aid-winner")
+            db.commit()
+
+            with self.assertRaises(IdempotencyConflict) as ctx:
+                remember_created_resource(db, user, "article", "race-key", "aid-loser")
+            db.rollback()
+
+            self.assertEqual(ctx.exception.winner_resource_id, "aid-winner")
+            self.assertEqual(ctx.exception.status_code, 409)
+
+            # 映射仍然指向赢家，没有被改写。
+            self.assertEqual(
+                find_created_resource_id(db, user, "article", "race-key"), "aid-winner"
+            )
+        finally:
+            db.close()
+
+    def test_replay_after_delete_still_repoints_mapping(self) -> None:
+        """原资源已删除时，同一 key 重建应当改写映射（不是并发冲突）。"""
+        from app.services.idempotency import (
+            find_created_resource_id,
+            remember_created_resource,
+        )
+
+        db = self.SessionLocal()
+        try:
+            user = db.query(User).first()
+            remember_created_resource(db, user, "article", "redo-key", "aid-old")
+            db.commit()
+
+            # 路由发现旧文章已删，于是重建并传入 replaced_resource_id。
+            remember_created_resource(
+                db, user, "article", "redo-key", "aid-new", replaced_resource_id="aid-old"
+            )
+            db.commit()
+
+            self.assertEqual(
+                find_created_resource_id(db, user, "article", "redo-key"), "aid-new"
+            )
+        finally:
+            db.close()
+
     def test_invalid_idempotency_key_is_rejected(self) -> None:
         resp = self.client.post(
             "/v1/articles",

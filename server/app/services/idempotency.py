@@ -36,6 +36,33 @@ from app.models.user import User
 MAX_IDEMPOTENCY_KEY_LENGTH = 128
 
 
+class IdempotencyConflict(HTTPException):
+    """Two concurrent creates raced on the same key; this caller lost.
+
+    Raised instead of letting the loser silently re-point the mapping, which
+    would leave both resources committed. ``winner_resource_id`` is the
+    resource the winning request registered, so the client can refetch it.
+
+    Surfaces as 409 with a machine-readable ``code``: the loser's own row is
+    still uncommitted at this point (the caller raised before its commit), so
+    the transaction rolls back and no duplicate is persisted.
+    """
+
+    def __init__(self, resource_type: str, idempotency_key: str, winner_resource_id: str | None = None) -> None:
+        super().__init__(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "idempotency_conflict",
+                "resource_type": resource_type,
+                "resource_id": winner_resource_id,
+                "message": "Concurrent create under the same Idempotency-Key; refetch the existing resource.",
+            },
+        )
+        self.resource_type = resource_type
+        self.idempotency_key = idempotency_key
+        self.winner_resource_id = winner_resource_id
+
+
 def normalize_idempotency_key(raw: object) -> str | None:
     """Validate a raw ``Idempotency-Key`` header value.
 
@@ -81,12 +108,26 @@ def remember_created_resource(
     resource_type: str,
     idempotency_key: str,
     resource_id: str,
+    *,
+    replaced_resource_id: str | None = None,
 ) -> None:
-    """Record (or move) the key → resource mapping after a successful create.
+    """Record the key → resource mapping for a freshly created resource.
 
-    An upsert (rather than insert) also covers the rare replay-after-delete
-    case: the original resource is gone, the record is re-pointed at the new
-    one so subsequent replays still converge on a single row.
+    Two cases reach the "record already exists" branch, and they must be told
+    apart:
+
+    * **Replay after the original was deleted.** The route found the mapping,
+      saw the referenced resource no longer exists (so it passed
+      ``replaced_resource_id``), and created a fresh row. Re-pointing the
+      mapping is correct: later replays still converge on one resource.
+    * **Concurrent creation.** Two requests missed the initial lookup and both
+      created a row. Neither passes ``replaced_resource_id``, so silently
+      re-pointing would leave *both* resources committed while the mapping
+      forgets one of them.
+
+    The second case raises :class:`IdempotencyConflict` carrying the winner's
+    id, so the route can drop its own row and return the winner instead of
+    committing a duplicate.
     """
     record = (
         db.query(IdempotencyRecord)
@@ -98,14 +139,18 @@ def remember_created_resource(
         .first()
     )
     if record is not None:
+        if replaced_resource_id is None:
+            # Another request registered this key while we were creating — it
+            # won the race and its resource is the canonical one.
+            raise IdempotencyConflict(resource_type, idempotency_key, record.resource_id)
         record.resource_id = resource_id
-    else:
-        db.add(
-            IdempotencyRecord(
-                user_id=user.id,
-                idempotency_key=idempotency_key,
-                resource_type=resource_type,
-                resource_id=resource_id,
-            )
+        return
+    db.add(
+        IdempotencyRecord(
+            user_id=user.id,
+            idempotency_key=idempotency_key,
+            resource_type=resource_type,
+            resource_id=resource_id,
         )
+    )
     # Committed by the caller together with the resource itself.
