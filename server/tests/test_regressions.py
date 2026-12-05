@@ -13,13 +13,18 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import asyncio
 import inspect
+import io
 import json
+import tempfile
 import unittest
+import zipfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
-from fastapi import HTTPException, Response
+from fastapi import HTTPException, Response, UploadFile
 from pydantic import ValidationError
 from sqlalchemy import create_engine, event as sqlalchemy_event
 from sqlalchemy.orm import Session, sessionmaker
@@ -65,7 +70,11 @@ from app.models.site_setting import SiteSetting
 from app.models.upload_reference import UploadReference
 from app.models.user import User, UserRole
 from app.schemas.album import AlbumCreateRequest, AlbumPatchRequest
-from app.schemas.article import ArticleCreateRequest, ArticlePatchRequest
+from app.schemas.article import (
+    ArticleBlockCreateRequest,
+    ArticleCreateRequest,
+    ArticlePatchRequest,
+)
 from app.schemas.comment import CommentCreateRequest
 from app.schemas.cottage_plan import CottagePlanCreateRequest, PlanChecklistItem
 from app.schemas.cottage_reminder import CottageReminderCreateRequest
@@ -91,6 +100,8 @@ from app.services.visibility_policy import VisibilityLevel, VisibilityPolicy
 from starlette.requests import Request
 
 from app.api.v1 import auth as _auth_module
+from app.api.v1 import export as _export_module
+from app.api.v1.export import restore_backup
 
 # Rate limiting is an integration concern wired to the live app; disable it so
 # the login endpoint can be exercised as a plain function in these unit tests
@@ -600,6 +611,27 @@ class AuditLogRegressionTests(DatabaseTestCase):
 
 
 class DashboardVisibilityRegressionTests(DatabaseTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self._clear_dashboard_cache()
+
+    def tearDown(self) -> None:
+        # 防止本类写入的缓存泄漏给后续测试（缓存后端是真 Redis 时）。
+        self._clear_dashboard_cache()
+        super().tearDown()
+
+    @staticmethod
+    def _clear_dashboard_cache() -> None:
+        try:
+            from app.db.redis import get_redis
+
+            client = get_redis()
+            keys = list(client.scan_iter("dashboard:v1:*"))
+            if keys:
+                client.delete(*keys)
+        except Exception:
+            pass  # 无 Redis 的测试环境本来就不缓存
+
     def test_public_dashboard_filters_before_limit(self) -> None:
         creator = self.create_user(username="owner_user", role=UserRole.partner_a, nickname="Owner")
 
@@ -677,6 +709,120 @@ class DashboardVisibilityRegressionTests(DatabaseTestCase):
         self.assertEqual(dashboard.stats.album_count, 1)
         self.assertEqual(len(dashboard.latest_albums), 1)
         self.assertEqual(dashboard.latest_albums[0].title, "public-album")
+
+    def test_visitor_dashboard_is_never_cached_as_anon(self) -> None:
+        # 回归：dashboard 缓存键只有 partner/anon 两档时，登录访客的响应
+        # （多出 guest_viewable 内容与本人私密文章）会被写进 anon 键，
+        # 匿名用户在 TTL 内直接读到越权内容。访客响应必须完全不走缓存。
+        owner = self.create_user(username="dash_owner", role=UserRole.partner_a, nickname="Owner")
+        visitor = self.create_user(username="dash_visitor", role=UserRole.visitor, nickname="Visitor")
+
+        base_time = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        self.db.add(
+            Article(
+                author_id=owner.id,
+                title="world-public",
+                status=ArticleStatus.published,
+                is_encrypted=False,
+                visibility=ContentVisibility.public,
+                created_at=base_time,
+            )
+        )
+        self.db.add(
+            Article(
+                author_id=owner.id,
+                title="guest-viewable",
+                status=ArticleStatus.published,
+                is_encrypted=False,
+                visibility=ContentVisibility.guest_viewable,
+                created_at=base_time,
+            )
+        )
+        self.db.add(
+            Article(
+                author_id=visitor.id,
+                title="visitor-private",
+                status=ArticleStatus.published,
+                is_encrypted=False,
+                visibility=ContentVisibility.private,
+                created_at=base_time + timedelta(days=1),
+            )
+        )
+        self.db.commit()
+
+        cache_store: dict = {}
+        with mock.patch(
+            "app.api.v1.dashboard.cache_get_json",
+            side_effect=lambda key: cache_store.get(key),
+        ), mock.patch(
+            "app.api.v1.dashboard.cache_set_json",
+            side_effect=lambda key, value, ttl_seconds: cache_store.setdefault(key, value),
+        ):
+            # 访客先请求——旧实现会在这里污染 anon 缓存键。
+            visitor_dashboard = get_dashboard(db=self.db, current_user=visitor)
+            visitor_titles = {article.title for article in visitor_dashboard.latest_articles}
+            self.assertIn("guest-viewable", visitor_titles)
+            self.assertIn("visitor-private", visitor_titles)
+
+            # 匿名紧随其后：只能看到公开内容，访客档内容不得经缓存泄漏。
+            anon_dashboard = get_dashboard(db=self.db, current_user=None)
+            anon_titles = {article.title for article in anon_dashboard.latest_articles}
+            self.assertEqual(anon_titles, {"world-public"})
+
+            # 只有共享可见性档（anon/partner）允许进缓存。
+            self.assertIn("dashboard:v1:anon", cache_store)
+            self.assertNotIn("dashboard:v1:partner", cache_store)
+
+    def test_dashboard_survives_existing_messages(self) -> None:
+        # 回归：MessageResponse 增加 required updated_at（离线同步游标）时，
+        # dashboard 的最近留言构建器漏传该字段——只要存在一条留言，
+        # GET /v1/dashboard 就 500。此处复刻该场景。
+        owner = self.create_user(username="dash_msg_owner", role=UserRole.partner_a, nickname="Owner")
+        self.db.add(
+            Message(
+                content="存在即可触发的留言",
+                is_public=True,
+                author_id=owner.id,
+            )
+        )
+        self.db.commit()
+
+        # 直连真实缓存会读到其他测试/冒烟留下的 dashboard:v1:anon 快照，
+        # 这里把缓存旁路掉，只验证构建逻辑本身。
+        with mock.patch("app.api.v1.dashboard.cache_get_json", side_effect=lambda key: None), mock.patch(
+            "app.api.v1.dashboard.cache_set_json", side_effect=lambda key, value, ttl_seconds: None
+        ):
+            dashboard = get_dashboard(db=self.db, current_user=None)
+        self.assertEqual(dashboard.latest_messages[0].content, "存在即可触发的留言")
+
+
+class RestoreUploadsWhitelistTests(DatabaseTestCase):
+    def test_restore_skips_disallowed_upload_extensions(self) -> None:
+        # 回归：恢复路径曾把 ZIP 内 uploads/ 树原样拷贝，零扩展名校验——
+        # 被篡改的备份可以植入 /uploads/x.html，借 FileResponse 的
+        # Content-Type 猜测与全局 CSP 形成 same-origin 存储型 XSS。
+        partner = self.create_user(username="restore_partner", role=UserRole.partner_a, nickname="Partner")
+
+        zip_buffer = io.BytesIO()
+        with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("data.json", json.dumps({"meta": {"schema_version": "v6"}}))
+            zf.writestr("uploads/ok.jpg", b"\xff\xd8\xff\xe0fake-jpeg-bytes")
+            zf.writestr("uploads/evil.html", b"<script>alert('xss')</script>")
+            zf.writestr("uploads/plain.txt", b"boring")
+
+        upload = UploadFile(file=io.BytesIO(zip_buffer.getvalue()), filename="backup.zip")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            uploads_root = Path(tmp) / "uploads"
+            with mock.patch.object(_export_module, "UPLOADS_ROOT", uploads_root), mock.patch.object(
+                _export_module, "_append_history", lambda record: None
+            ):
+                response = asyncio.run(restore_backup(file=upload, db=self.db, current_user=partner))
+
+            self.assertTrue((uploads_root / "ok.jpg").is_file())
+            self.assertFalse((uploads_root / "evil.html").exists())
+            self.assertFalse((uploads_root / "plain.txt").exists())
+            self.assertTrue(response["restored_uploads"])
 
 
 class MessagePolicyRegressionTests(DatabaseTestCase):
@@ -862,6 +1008,44 @@ class ContentProtectionRegressionTests(DatabaseTestCase):
         )
         self.assertEqual(updated.visibility, ContentVisibility.password_protected)
         self.assertTrue(updated.requires_password)
+
+    def test_article_update_with_blocks_preserves_and_extends_blocks(self) -> None:
+        # 回归：ArticleBlockCreateRequest 一度没有 bid 字段，update_article 的
+        # `item.bid` 取值直接 AttributeError —— 任何带 blocks 的 PUT 都 500。
+        # 现有测试只喂过 blocks=[]，该路径从未被覆盖。
+        partner = self.create_user(username="article_blocks", role=UserRole.partner_a, nickname="Blocks")
+        created = create_article(
+            payload=ArticleCreateRequest(
+                title="Blocky article",
+                blocks=[
+                    ArticleBlockCreateRequest(content="第一段"),
+                    ArticleBlockCreateRequest(content="第二段"),
+                ],
+            ),
+            db=self.db,
+            current_user=partner,
+        )
+        self.assertEqual(len(created.blocks), 2)
+
+        updated = update_article(
+            aid=created.aid,
+            payload=ArticleCreateRequest(
+                title="Blocky article v2",
+                # 第一个 block 回传服务端签发的 bid：作者归属保留路径；
+                # 第二个不带 bid：按新块处理。
+                blocks=[
+                    ArticleBlockCreateRequest(bid=created.blocks[0].bid, content="第一段改"),
+                    ArticleBlockCreateRequest(content="新增段"),
+                ],
+            ),
+            db=self.db,
+            current_user=partner,
+            response=Response(),
+            if_match=str(created.version),
+        )
+        self.assertEqual(updated.title, "Blocky article v2")
+        self.assertEqual([b.content for b in updated.blocks], ["第一段改", "新增段"])
+        # 设计语义：bid 只用于匹配旧块的作者归属，PUT 是全文重写、会签发新 bid。
 
     def test_article_versions_keep_password_protection_data_but_hide_hash_in_response(self) -> None:
         partner = self.create_user(username="article_history", role=UserRole.partner_a, nickname="Article History")

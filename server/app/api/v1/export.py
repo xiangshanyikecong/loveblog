@@ -111,6 +111,18 @@ LEGACY_BACKUP_SCHEDULE_FILE = BACKEND_ROOT / "backup_schedule.json"
 # excluded. Restores use public business keys/UIDs rather than database row IDs.
 BACKUP_SCHEMA_VERSION = "v6"
 
+# 恢复时允许写回 /uploads 的扩展名白名单，与上传端点的扩展名来源一一对应：
+# 图片 → app/core/media.py::_EXT_MAP；音视频 → app/api/v1/uploads.py::
+# VIDEO/AUDIO_CONTENT_TYPE_MAP；E2EE 聊天密文固定 .enc（uploads.py）。
+# 备份 ZIP 属于可被篡改的输入，白名单外的文件（.html/.svg/.js 等可执行
+# 内容）一律拒绝落盘，否则会借 /uploads 同源服务形成存储型 XSS。
+RESTORABLE_UPLOAD_EXTENSIONS = frozenset({
+    ".jpg", ".png", ".webp", ".gif",
+    ".mp4", ".webm", ".mov",
+    ".weba", ".ogg", ".mp3", ".m4a", ".wav",
+    ".enc",
+})
+
 # Maximum number of history entries to keep.
 MAX_HISTORY_ENTRIES = 100
 
@@ -3049,6 +3061,7 @@ async def restore_backup(
         # re-run the restore.
         restored_uploads = False
         skipped_uploads = 0
+        rejected_uploads = 0
         src_uploads = extract_dir / "uploads"
         if src_uploads.exists():
             UPLOADS_ROOT.mkdir(parents=True, exist_ok=True)
@@ -3062,6 +3075,13 @@ async def restore_backup(
                 if dst.exists() or src.is_symlink():
                     skipped_uploads += 1
                     continue
+                # Same extension whitelist as the upload endpoints: a tampered
+                # ZIP must not plant .html/.svg/.js (or anything else executable)
+                # under /uploads, where FileResponse would serve it same-origin
+                # with attacker-chosen Content-Type — a stored-XSS foothold.
+                if src.suffix.lower() not in RESTORABLE_UPLOAD_EXTENSIONS:
+                    rejected_uploads += 1
+                    continue
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(src, dst)
             restored_uploads = True
@@ -3069,6 +3089,12 @@ async def restore_backup(
                 logger.info(
                     "Uploads restore skipped %d file(s) that already exist on the server",
                     skipped_uploads,
+                )
+            if rejected_uploads:
+                logger.warning(
+                    "Uploads restore rejected %d file(s) with disallowed extensions "
+                    "(archive may be tampered — extensions outside the upload whitelist)",
+                    rejected_uploads,
                 )
 
         # ── Restore database (additive, idempotent) ───────────────────────

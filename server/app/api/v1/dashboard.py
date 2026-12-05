@@ -164,7 +164,13 @@ def get_dashboard(
     is_partner = VisibilityPolicy.is_partner(current_user)
 
     # The dashboard fans out into 8 COUNT/list queries; cache the whole
-    # response briefly (visibility only depends on anon vs partner).
+    # response briefly — but only for the two *shared* visibility tiers.
+    # A logged-in visitor sees guest_viewable content plus their own private
+    # drafts, so their response is user-specific and must never be cached:
+    # a visitor response stored under the "anon" key would leak its extra
+    # entries to anonymous users for the whole TTL.
+    if not is_partner and current_user is not None:
+        return _build_dashboard(db, current_user, is_partner)
     cache_key = f"dashboard:v1:{'partner' if is_partner else 'anon'}"
     cached = cache_get_json(cache_key)
     if cached is not None:
@@ -313,6 +319,10 @@ def _build_dashboard(
             is_deleted=item.is_deleted,
             version=item.version,
             created_at=item.created_at,
+            # MessageResponse requires updated_at (the offline incremental-sync
+            # cursor); omitting it 500s the dashboard as soon as one message
+            # exists. Keep in sync with the builder in messages.py.
+            updated_at=item.updated_at,
             author_uid=item.author.uid if item.author else None,
             author_nickname=item.author.nickname if item.author else None,
             visitor_name=item.visitor_name,

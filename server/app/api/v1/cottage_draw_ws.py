@@ -200,7 +200,10 @@ async def cottage_draw_ws(ws: WebSocket) -> None:
             except WebSocketDisconnect:
                 break
             except Exception:
-                continue
+                # receive() 在连接关闭路径上会同步抛异常：这里绝不能 continue，
+                # 否则循环不再挂起、事件循环被烧死（整台服务器假死，冒烟实测）。
+                # 任何非 Disconnect 的接收异常都按连接结束处理。
+                break
             if not isinstance(msg, dict):
                 continue
 

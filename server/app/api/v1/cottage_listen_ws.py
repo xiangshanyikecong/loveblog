@@ -203,8 +203,10 @@ async def listen_together_ws(ws: WebSocket) -> None:  # noqa: PLR0912 — contro
             except WebSocketDisconnect:
                 break
             except Exception:
-                # Bad JSON or other transport error — drop frame, continue.
-                continue
+                # receive() 在连接关闭路径上会同步抛异常：这里绝不能 continue
+                # （坏帧或传输错误都不行），否则循环不再挂起、事件循环被烧死
+                # （整台服务器假死，冒烟实测）。按连接结束处理。
+                break
             if not isinstance(msg, dict):
                 continue
             if time.monotonic() >= next_auth_check:
