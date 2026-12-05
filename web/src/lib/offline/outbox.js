@@ -276,6 +276,9 @@ export function replayItem(item, send = sender) {
     data: item.body == null ? undefined : item.body,
     headers,
     __outboxSkip: true, // 重放失败不再自动入队（已在队列里）
+    // 重放遇 401 只暂停队列等重新登录（handleReplayFailure 的 "auth" 分支），
+    // 绝不能触发全局 401 处理——那会连带 wipeOfflineData 把队列和草稿一起清掉。
+    skipAuthInvalidation: true,
   });
 }
 
@@ -339,7 +342,11 @@ async function handleUpdateConflict(item) {
   let current = null;
   try {
     const aid = item.url.split("/").pop();
-    const response = await sender({ method: "GET", url: `/v1/articles/${aid}` });
+    const response = await sender({
+      method: "GET",
+      url: `/v1/articles/${aid}`,
+      skipAuthInvalidation: true, // 同 replayItem：401 交给暂停逻辑，不清离线数据
+    });
     current = response?.data ?? null;
   } catch {
     return "retry";
@@ -389,7 +396,11 @@ export async function overwriteConflict(item) {
   const fresh = await s.get(item.id);
   if (!fresh) return;
   try {
-    const response = await sender({ method: "GET", url: item.url });
+    const response = await sender({
+      method: "GET",
+      url: item.url,
+      skipAuthInvalidation: true, // 同 replayItem：401 交给暂停逻辑，不清离线数据
+    });
     const version = response?.data?.__etag ?? response?.data?.version ?? null;
     await s.put({
       ...fresh,

@@ -144,6 +144,26 @@ describe("outbox replay engine", () => {
     expect(items[0].status).toBe("pending");
   });
 
+  it("flags replayed requests with skipAuthInvalidation", async () => {
+    // api.js 的响应拦截器对不带该标记的 401 会触发 clearAuthState →
+    // wipeOfflineData，把整个队列连同草稿一起清空——这正是「401 暂停队列
+    // 等待重新登录」设计要避免的。重放请求必须自带标记，让 401 落到
+    // outbox 自己的暂停分支（上一条用例）。
+    const send = vi.fn().mockRejectedValue(httpError(401));
+    setOutboxSender(send);
+
+    await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
+      method: "post",
+      url: "/v1/timeline",
+      data: JSON.stringify({ content: "hi" }),
+      headers: {},
+    });
+    await flushOutbox();
+
+    expect(send).toHaveBeenCalled();
+    expect(send.mock.calls[0][0].skipAuthInvalidation).toBe(true);
+  });
+
   it("backs off on network failures and dead-letters after max attempts", async () => {
     const send = vi.fn().mockRejectedValue(networkError());
     setOutboxSender(send);
