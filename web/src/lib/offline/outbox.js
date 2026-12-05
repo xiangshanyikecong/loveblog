@@ -150,6 +150,7 @@ async function nextDispatchable() {
   const s = await store();
   if (!s) return null;
   const uid = currentUid();
+  await adoptOrphans(s, uid);
   const items = (await s.getAll()).filter(
     (item) => item.status === "pending" && belongsToCurrentAccount(item, uid),
   );
@@ -159,12 +160,30 @@ async function nextDispatchable() {
 }
 
 /**
+ * 认领 ownerUid 为空的遗留记录。
+ *
+ * 两种来源：v1 没有归属字段；以及登录成功但 /v1/auth/me 失败时入队的记录。
+ * 只要当前账号确定（uid 非空）就归属给它——此时会话已建立，这些写入本来
+ * 就是在该会话里产生的。不做这一步，它们会永远卡在队列里无法重放。
+ *
+ * 前提是登录流程已经保证「换账号前先清掉旧 uid」（见 LoginView.completeLogin），
+ * 所以此刻的 uid 一定是产生这些写入的那个账号。
+ */
+async function adoptOrphans(s, uid) {
+  if (!uid) return;
+  const orphans = (await s.getAll()).filter(
+    (item) => item.status === "pending" && item.ownerUid == null,
+  );
+  for (const item of orphans) {
+    await s.put({ ...item, ownerUid: uid });
+  }
+}
+
+/**
  * 队列项是否属于当前登录账号。
  *
- * 队列文件在 401 暂停后会保留，而登录页允许不登出直接换账号。若不校验，
- * A 遗留的正文会用 B 的会话提交，服务端记在 B 名下。ownerUid 缺失的是
- * 旧版本写入的记录：只在未登录时放行，登录后一律视为不属于当前账号，
- * 交由登出清库或用户手动处理。
+ * 队列在 401 暂停后会保留，而登录页允许不登出直接换账号。若不校验，
+ * A 遗留的正文会用 B 的会话提交，服务端记在 B 名下。
  */
 function belongsToCurrentAccount(item, uid) {
   if (item.ownerUid == null) return uid == null;
@@ -334,11 +353,20 @@ async function handleReplayFailure(item, error) {
   }
 
   if (status === 409 && error?.response?.data?.detail?.code === "idempotency_conflict") {
-    // 同一 key 的并发创建竞争：服务端已创建了胜出的那条资源，本次请求是
-    // 重复品。这不是错误，直接按成功收尾，否则会被下面的 4xx 分支当死信，
-    // 用户看到一条永远无法重放的失败记录。
-    await s.delete(item.id);
-    return "done";
+    // 同一 key 的并发创建竞争：服务端已创建胜出的那条资源，本条是重复品。
+    // 不能直接丢弃：胜出请求的文章已提交，但它的上传引用同步在另一个事务
+    // 里，可能还没跑或失败。保留一次补同步机会——服务端的重放路径会幂等地
+    // 重建引用。这里改标 conflict，让用户可见而不是静默删掉。
+    const fresh = await s.get(item.id);
+    if (fresh) {
+      await s.put({
+        ...fresh,
+        status: "conflict",
+        lastError: "idempotency_conflict",
+        duplicateOf: error.response.data.detail.resource_id || null,
+      });
+    }
+    return "conflict";
   }
 
   if (status === 404 && (item.kind === "article.delete" || item.kind === "moment.delete")) {
@@ -388,7 +416,11 @@ async function handleUpdateConflict(item) {
       skipAuthInvalidation: true, // 同 replayItem：401 交给暂停逻辑，不清离线数据
     });
     current = response?.data ?? null;
-  } catch {
+  } catch (error) {
+    // 401 说明会话已失效：必须让队列整体暂停等重新登录，否则会每 2 秒
+    // 重试一次 PUT+GET 空转（skipAuthInvalidation 已挡住全局处理，这里
+    // 就得自己回 "auth"）。其余失败（离线/5xx）按可重试处理。
+    if (error?.response?.status === 401) return "auth";
     return "retry";
   }
 

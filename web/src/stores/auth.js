@@ -90,6 +90,10 @@ export function useAuth() {
         // transient network/5xx failure must not silently log the user out.
         if (generation === authGeneration && error?.response?.status === 401) {
           clearAuthState();
+        } else if (generation === authGeneration) {
+          // 没拿到会话就没有可归属的账号：清掉残留 uid，否则离线队列会把
+          // 上一个账号的待重放写入当成当前账号的派发出去。
+          localStorage.removeItem("love_uid");
         }
         return generation === authGeneration ? isAuth.value : false;
       })
