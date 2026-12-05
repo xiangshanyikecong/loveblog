@@ -223,24 +223,16 @@ def create_article(
                 .first()
             )
             if existing_locked is not None:
+                # 关联数据在锁内加载：引用重建要读取 blocks 的内容来推导文件
+                # 路径，必须在持有行锁时读到最新版本。
+                db.refresh(existing_locked, attribute_names=["author", "blocks"])
                 # 首次创建时引用同步发生在第二个事务里：若它或第二次 commit
                 # 失败，文章已落库但 UploadReference 仍停留在 pending。客户端
                 # 用同一个 key 重放时会走到这里，若直接返回就再也不会补同步，
                 # 宽限期后孤儿清理会删掉这些媒体。这里幂等地重建一次引用。
                 sync_article_upload_references(db, existing_locked)
                 db.commit()
-                # 提交后再按正常路径重新读出完整详情（含 joinedload 关联），
-                # 避免把手持锁的会话对象直接序列化。
-                existing = (
-                    db.query(Article)
-                    .options(
-                        joinedload(Article.author), joinedload(Article.blocks).joinedload(ArticleBlock.author)
-                    )
-                    .filter(Article.id == existing_locked.id, Article.deleted_at.is_(None))
-                    .first()
-                )
-                if existing is not None:
-                    return _article_to_detail(existing, current_user, db)
+                return _article_to_detail(existing_locked, current_user, db)
 
     password_hash = _password_hash_for_visibility(
         visibility=payload.visibility,
@@ -444,15 +436,21 @@ def update_article(
     # 可见性快照随后由 sync_article_upload_references 写入。幂等重放路径也会
     # 重建引用，两边需要串行，否则会用陈旧的可见性覆盖对方的结果（例如把已
     # 改为私密的文章引用写回公开）。
+    #
+    # 锁只加在 articles 这一张表上：带 joinedload 时 SQLAlchemy 的
+    # with_for_update() 会对所有被 JOIN 的表（users / article_blocks）一起
+    # 加锁，PostgreSQL 下会因外连接锁而报错，也把无关行拖进锁等待。因此先
+    # 裸查加锁，再单独取关联数据。
     article = (
         db.query(Article)
-        .options(joinedload(Article.author), joinedload(Article.blocks).joinedload(ArticleBlock.author))
         .filter(Article.aid == aid, Article.deleted_at.is_(None))
-        .with_for_update()
+        .with_for_update(of=Article)
         .first()
     )
     if article is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Article not found")
+    # 关联数据在拿到行锁之后再加载，供后续权限判断与响应构建使用。
+    db.refresh(article, attribute_names=["author", "blocks"])
 
     if not can_co_edit(article.author.uid, article.partner_can_edit, current_user):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No permission to edit article")
@@ -538,15 +536,16 @@ def patch_article(
     current_user: User = Depends(get_current_user),
 ) -> ArticleDetailResponse:
     # 同 update_article：PATCH 也可能改 visibility / status，需与引用重建串行。
+    # 锁同样只落在 articles 表上（理由见 update_article）。
     article = (
         db.query(Article)
-        .options(joinedload(Article.author), joinedload(Article.blocks).joinedload(ArticleBlock.author))
         .filter(Article.aid == aid, Article.deleted_at.is_(None))
-        .with_for_update()
+        .with_for_update(of=Article)
         .first()
     )
     if article is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Article not found")
+    db.refresh(article, attribute_names=["author", "blocks"])
 
     if not can_co_edit(article.author.uid, article.partner_can_edit, current_user):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No permission to edit article")

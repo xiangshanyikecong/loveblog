@@ -335,7 +335,10 @@ renew_ssl() {
         # 续期失败不该让整站不可用）。
         if [ "$nginx_running" = true ]; then
             echo -e "${YELLOW}   恢复 nginx（沿用仍然有效的旧证书）...${NC}"
-            $COMPOSE -f docker-compose.prod.yml up -d nginx || true
+            # 用 start 而不是 up -d：up -d 会连带 reconcile depends_on 里的
+            # backend，可能在新配置下重建它——而此刻还没做部署前备份。start
+            # 只把刚才被 stop 的容器重新启动，不改变任何配置。
+            $COMPOSE -f docker-compose.prod.yml start nginx || true
         fi
         return 1
     fi
