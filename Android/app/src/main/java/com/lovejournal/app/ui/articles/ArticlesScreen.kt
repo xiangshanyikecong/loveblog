@@ -49,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,6 +84,15 @@ fun ArticlesScreen(viewModel: ArticlesViewModel = hiltViewModel()) {
     var editingAid by rememberSaveable { mutableStateOf<String?>(null) }
     var creatingNew by rememberSaveable { mutableStateOf(false) }
     val editing = creatingNew || editingAid != null
+
+    // 进程重建后只有 aid 被 rememberSaveable 保住，detail 在新 ViewModel 里
+    // 是 null。必须主动把目标文章加载回来，否则恢复出的编辑器没有可编辑对象。
+    LaunchedEffect(editingAid) {
+        val aid = editingAid
+        if (aid != null && state.detail?.aid != aid) {
+            viewModel.open(aid)
+        }
+    }
     var deleting by remember { mutableStateOf(false) }
     BackHandler(state.detail != null) { viewModel.closeDetail() }
 
@@ -98,11 +108,12 @@ fun ArticlesScreen(viewModel: ArticlesViewModel = hiltViewModel()) {
     )
     if (editing) ArticleEditor(state.detail, state.saving, onDismiss = { editingAid = null; creatingNew = false }, onSave = { title, excerpt, content, published, tags ->
         // 编辑目标尚未加载回来时不得保存：detail 为 null 会让 save() 走 create
-        // 分支，把这次编辑写成新文章。
+        // 分支，把这次编辑写成新文章。此时保持编辑器打开，别丢掉用户已输入
+        // 的内容——加载完成（LaunchedEffect 已发起 open）后即可正常保存。
         if (creatingNew || state.detail != null) {
             viewModel.save(title, excerpt, content, published, tags)
+            editingAid = null; creatingNew = false
         }
-        editingAid = null; creatingNew = false
     })
 
     Scaffold(

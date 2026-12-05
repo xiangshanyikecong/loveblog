@@ -454,11 +454,20 @@ docker-compose -f docker-compose.prod.yml exec postgres psql -U love love_node -
    FCM_PUSH_ENABLED=true
    FCM_SERVICE_ACCOUNT_JSON=<上一步得到的单行 JSON>
    ```
-4. 重启：`docker compose --env-file .env.production -f docker-compose.prod.yml up -d`
+4. 重启：直接执行部署脚本，不要手敲 compose 命令
 
-   > 必须同时带 `-f` 与 `--env-file`：仓库里还有开发用的 `docker-compose.yml`，
-   > 只跑 `docker compose up -d` 会解析到开发栈；生产密码与密钥又都在
-   > `.env.production`，只写 `.env` 会以缺失变量重建生产服务。
+   ```bash
+   ./deploy.sh
+   ```
+
+   > `deploy.sh` 逐行解析 `.env.production` 并 `export`，值按字面处理；
+   > 而 `docker compose --env-file` 会对**未加引号**的值做 `$NAME` 展开——
+   > 密码里含 `$` 时两者结果不同（例如 `longpassword$FOO` 在 `$FOO` 未定义时
+   > 会被 Compose 截成 `longpassword`）。脚本还校验了必需变量与变量名合法性，
+   > 并锁定 `-f docker-compose.prod.yml`，避免误打到开发栈。
+   >
+   > 如果你必须手敲命令，请确认密码等值在 `.env.production` 里用单引号包住，
+   > 否则 `$` 会被展开。
 5. 验证：登录后访问 `GET /v1/push/status`（**需登录**，匿名返回 401），
    `fcm.runtime_ready` 应为 `true`。
 

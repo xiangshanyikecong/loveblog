@@ -93,7 +93,13 @@ fun WishlistScreen(viewModel: WishlistViewModel = hiltViewModel()) {
                     }
                 state.items.isEmpty() ->
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        LoveEmptyState("💝", "还没有心愿", "写下想一起实现的心愿", actionLabel = "添加心愿", onAction = { editorOpen = true })
+                        // 必须清掉编辑意图：先编辑再删光后，残留的 editingId 会让
+                        // 「添加心愿」被当成编辑，保存时既不新建也不更新。
+                        LoveEmptyState(
+                            "💝", "还没有心愿", "写下想一起实现的心愿",
+                            actionLabel = "添加心愿",
+                            onAction = { editingId = null; editorOpen = true },
+                        )
                     }
                 else -> LazyColumn(
                     modifier = Modifier.fillMaxSize().padding(16.dp),
