@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -54,6 +56,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,9 +90,11 @@ fun ArticlesScreen(viewModel: ArticlesViewModel = hiltViewModel()) {
 
     // 进程重建后只有 aid 被 rememberSaveable 保住，detail 在新 ViewModel 里
     // 是 null。必须主动把目标文章加载回来，否则恢复出的编辑器没有可编辑对象。
-    LaunchedEffect(editingAid) {
+    // 只在「编辑既有文章」时加载：一旦用户改用新建，就不能让这个异步加载
+    // 晚到把 detail 填上，否则保存会覆盖掉那篇文章。
+    LaunchedEffect(editingAid, creatingNew) {
         val aid = editingAid
-        if (aid != null && state.detail?.aid != aid) {
+        if (!creatingNew && aid != null && state.detail?.aid != aid) {
             viewModel.open(aid)
         }
     }
@@ -106,19 +111,39 @@ fun ArticlesScreen(viewModel: ArticlesViewModel = hiltViewModel()) {
         confirmButton = { TextButton(onClick = { deleting = false; viewModel.deleteCurrent() }) { Text("删除") } },
         dismissButton = { TextButton(onClick = { deleting = false }) { Text("取消") } },
     )
-    if (editing) ArticleEditor(state.detail, state.saving, onDismiss = { editingAid = null; creatingNew = false }, onSave = { title, excerpt, content, published, tags ->
-        // 编辑目标尚未加载回来时不得保存：detail 为 null 会让 save() 走 create
-        // 分支，把这次编辑写成新文章。此时保持编辑器打开，别丢掉用户已输入
-        // 的内容——加载完成（LaunchedEffect 已发起 open）后即可正常保存。
-        if (creatingNew || state.detail != null) {
+    // 编辑目标是否已就绪。为 false 时绝不渲染可编辑表单：编辑器各字段用
+    // remember(detail?.aid) 初始化，详情晚到时会把加载期间输入的文本覆盖成
+    // 服务端内容（save 又被守卫挡住，用户白打一遍字）。
+    val targetReady = creatingNew || (editingAid != null && state.detail?.aid == editingAid)
+    if (editing && !targetReady) {
+        // 正在把恢复出的编辑目标加载回来：给出明确的加载态而不是空表单。
+        ArticleEditorLoading(onDismiss = {
+            editingAid = null; creatingNew = false
+            viewModel.closeDetail()
+        })
+    } else if (editing) ArticleEditor(
+        state.detail, state.saving,
+        onDismiss = { editingAid = null; creatingNew = false },
+        onSave = { title, excerpt, content, published, tags ->
+            // targetReady 已保证这里不会把编辑误当新建。
             viewModel.save(title, excerpt, content, published, tags)
             editingAid = null; creatingNew = false
-        }
-    })
+        },
+    )
 
     Scaffold(
         floatingActionButton = {
-            if (state.detail == null) ExtendedFloatingActionButton(onClick = { creatingNew = true }, icon = { Icon(Icons.Default.Add, null) }, text = { Text("写文章") })
+            if (state.detail == null) ExtendedFloatingActionButton(
+                onClick = {
+                    // 清掉可能残留的编辑目标与正在进行的加载：否则晚到的
+                    // detail 会被当成新建内容的初值，保存时覆盖那篇文章。
+                    editingAid = null
+                    viewModel.closeDetail()
+                    creatingNew = true
+                },
+                icon = { Icon(Icons.Default.Add, null) },
+                text = { Text("写文章") },
+            )
         },
     ) { padding ->
         if (state.detail != null) ArticleDetailContent(
@@ -145,7 +170,11 @@ fun ArticlesScreen(viewModel: ArticlesViewModel = hiltViewModel()) {
                         title = "还没有文章",
                         subtitle = "写下你们的第一个故事",
                         actionLabel = "写文章",
-                        onAction = { creatingNew = true },
+                        onAction = {
+                            editingAid = null
+                            viewModel.closeDetail()
+                            creatingNew = true
+                        },
                     )
                 }
                 items(state.articles, key = { it.aid }) { article ->
@@ -259,6 +288,22 @@ private fun ArticleDetailContent(
             onDismiss = { pendingRollback = null },
         )
     }
+}
+
+@Composable
+private fun ArticleEditorLoading(onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("正在载入文章…") },
+        text = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(12.dp))
+                Text("恢复编辑前需要先取回原文，避免覆盖成一篇新文章。")
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
 }
 
 @Composable
