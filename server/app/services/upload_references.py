@@ -139,7 +139,25 @@ def _article_ref_rows(article: Article) -> list[UploadReference]:
                     partner_can_edit=bool(article.partner_can_edit),
                 )
             )
-    return rows
+    # 同一张图被多个 block 引用时会生成多条完全相同的
+    # (file_path, content_kind, content_id, slot) 行，撞上
+    # uq_upload_reference_target 唯一约束，整批同步必然失败。旧实现只有首次
+    # 创建路径会踩到；现在幂等重放也走这里，不去重会让每次重放都失败并最终
+    # 被离线队列判为死信。按约束键去重，保留首次出现的行。
+    return _dedupe_ref_rows(rows)
+
+
+def _dedupe_ref_rows(rows: list[UploadReference]) -> list[UploadReference]:
+    """按 uq_upload_reference_target 的列去重，保持出现顺序。"""
+    seen: set[tuple[str, str, int, str]] = set()
+    unique: list[UploadReference] = []
+    for row in rows:
+        key = (row.file_path, row.content_kind, row.content_id, row.slot)
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(row)
+    return unique
 
 
 def _moment_ref_rows(moment: Moment) -> list[UploadReference]:

@@ -330,6 +330,13 @@ renew_ssl() {
 
     if [ "$ok" != true ]; then
         echo -e "${RED}❌ 错误：SSL 证书自动续期失败，请检查网络与 80 端口后重试${NC}"
+        # standalone 路径为释放 80 端口停过 nginx，续期与重新签发都失败时
+        # 必须把服务拉起来，否则脚本退出后站点一直离线（旧证书其实还能用，
+        # 续期失败不该让整站不可用）。
+        if [ "$nginx_running" = true ]; then
+            echo -e "${YELLOW}   恢复 nginx（沿用仍然有效的旧证书）...${NC}"
+            $COMPOSE -f docker-compose.prod.yml up -d nginx || true
+        fi
         return 1
     fi
 

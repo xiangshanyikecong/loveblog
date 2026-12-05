@@ -626,7 +626,9 @@ class DashboardVisibilityRegressionTests(DatabaseTestCase):
             from app.db.redis import get_redis
 
             client = get_redis()
-            keys = list(client.scan_iter("dashboard:v1:*"))
+            # 覆盖所有版本命名空间：缓存键升版后只清 v1 会让本测试读到上一轮
+            # 运行留下的 v2 快照（空 dashboard），断言随之失败。
+            keys = list(client.scan_iter("dashboard:*"))
             if keys:
                 client.delete(*keys)
         except Exception:
@@ -879,6 +881,49 @@ class RestoreUploadsWhitelistTests(DatabaseTestCase):
         self.assertEqual(
             sorted(missing), [], msg=f"恢复白名单缺少上传端会产出的扩展名：{sorted(missing)}"
         )
+
+    def test_article_ref_rows_dedupe_repeated_upload(self) -> None:
+        """同一张图被多个 block 引用时，引用行必须去重。
+
+        `uq_upload_reference_target` 约束 (file_path, content_kind, content_id,
+        slot)，两个 block 用同一个 /uploads 路径会生成两条完全相同的行，
+        整批同步抛 IntegrityError。首次创建时只是同步失败；幂等重放也走
+        这条路径后，每次重放都会失败，离线队列重试 8 次后判死信。
+        """
+        from app.models.article import Article, ArticleBlock
+        from app.models.upload_reference import UploadReference
+        from app.services.upload_references import sync_article_upload_references
+
+        author = self.create_user(username="dedupe_author", role=UserRole.partner_a, nickname="A")
+        article = Article(
+            author_id=author.id,
+            title="同一张图出现两次",
+            status=ArticleStatus.published,
+            is_encrypted=False,
+            visibility=ContentVisibility.public,
+        )
+        self.db.add(article)
+        self.db.flush()
+        same = '<img src="/uploads/same.jpg">'
+        self.db.add_all([
+            ArticleBlock(article_id=article.id, author_id=author.id, block_type="Paragraph",
+                         content=same, sort_order=0),
+            ArticleBlock(article_id=article.id, author_id=author.id, block_type="Paragraph",
+                         content=same, sort_order=1),
+        ])
+        self.db.commit()
+        self.db.refresh(article)
+
+        # 不应抛 IntegrityError。
+        sync_article_upload_references(self.db, article)
+        self.db.commit()
+
+        rows = (
+            self.db.query(UploadReference)
+            .filter(UploadReference.content_kind == "article", UploadReference.content_id == article.id)
+            .all()
+        )
+        self.assertEqual(len(rows), 1, msg="重复的同一文件应只保留一条引用")
 
     def test_restore_skips_disallowed_upload_extensions(self) -> None:
         # 回归：恢复路径曾把 ZIP 内 uploads/ 树原样拷贝，零扩展名校验——
