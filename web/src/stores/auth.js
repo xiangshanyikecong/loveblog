@@ -60,6 +60,7 @@ export function useAuth() {
         }
         if (user?.uid) {
           localStorage.setItem("love_uid", user.uid);
+          localStorage.setItem("love_outbox_uid", user.uid);
         }
         setAuthToken("legacy", user.role);
         return true;
@@ -69,11 +70,11 @@ export function useAuth() {
         // transient network/5xx failure must not silently log the user out.
         if (generation === authGeneration && error?.response?.status === 401) {
           clearAuthState();
-        } else if (generation === authGeneration) {
-          // 没拿到会话就没有可归属的账号：清掉残留 uid，否则离线队列会把
-          // 上一个账号的待重放写入当成当前账号的派发出去。
-          localStorage.removeItem("love_uid");
         }
+        // 非 401 的失败（离线、5xx）不能清 love_uid：它同时是聊天草稿的
+        // 分 key，清掉会让该账号的草稿被当成匿名内容存取，恢复网络后也读不
+        // 回来。换账号的清理由 LoginView.completeLogin 负责（登录成功即清），
+        // 那条路径才有"确定换了人"的依据。
         return generation === authGeneration ? isAuth.value : false;
       })
       .finally(() => {
@@ -111,6 +112,8 @@ export function useAuth() {
     localStorage.removeItem("love_is_auth");
     localStorage.removeItem("love_role");
     localStorage.removeItem("love_uid");
+    // 离线队列的归属 key 单独维护（见 LoginView.completeLogin 的说明）。
+    localStorage.removeItem("love_outbox_uid");
     // 按账号隔离的本地草稿（聊天/编辑器）一并清除，共享电脑不留前任账号内容。
     try {
       const keys = Object.keys(localStorage);

@@ -74,10 +74,16 @@ export class OutboxQueuedError extends Error {
 
 // ---- 响应式状态（模块级单例，与 stores/auth.js 同一模式） ----
 
-/** 当前登录账号的 uid；未登录或无法取得时为 null（登录时由 LoginView 写入）。 */
+/**
+ * 队列归属账号。
+ *
+ * 与聊天草稿用的 `love_uid` 分开存：草稿在重载失败（离线/5xx）时必须保住
+ * 原账号的 key，而队列在换账号时必须立刻失效——两个需求的时机相反，共用
+ * 一个 key 会让其中一边出错。
+ */
 function currentUid() {
   try {
-    return globalThis.localStorage?.getItem("love_uid") || null;
+    return globalThis.localStorage?.getItem("love_outbox_uid") || null;
   } catch {
     return null;
   }
