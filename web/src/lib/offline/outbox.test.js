@@ -46,6 +46,19 @@ beforeEach(async () => {
   await resetOfflineDbForTests();
   outboxState.authPaused.value = false;
   setOutboxSender(() => Promise.reject(new Error("sender not configured in test")));
+  // node 环境没有 localStorage；outbox 用 love_uid 判定队列归属。
+  globalThis.localStorage = {
+    _data: new Map(),
+    getItem(k) {
+      return this._data.has(k) ? this._data.get(k) : null;
+    },
+    setItem(k, v) {
+      this._data.set(k, String(v));
+    },
+    removeItem(k) {
+      this._data.delete(k);
+    },
+  };
 });
 
 afterEach(() => {
@@ -216,6 +229,28 @@ describe("outbox replay engine", () => {
     expect(await listOutboxItems()).toHaveLength(0);
   });
 
+  it("treats a create-scoped idempotency conflict as already created", async () => {
+    // 同一 key 并发创建时，服务端 409 + detail.code=idempotency_conflict 表示
+    // 胜出者已建好资源。排队这一条属于重复品，必须按成功收尾，不能被 4xx
+    // 分支打成死信（否则用户看到一条永远无法重放的失败项）。
+    const send = vi.fn().mockRejectedValue(
+      httpError(409, {
+        detail: { code: "idempotency_conflict", resource_type: "article", resource_id: "aa" },
+      }),
+    );
+    setOutboxSender(send);
+
+    await enqueueFailedRequest(matchQueueable("post", "/v1/articles"), {
+      method: "post",
+      url: "/v1/articles",
+      data: JSON.stringify({ title: "offline draft", blocks: [] }),
+      headers: { "Idempotency-Key": "race-key" },
+    });
+    await flushOutbox();
+
+    expect(await listOutboxItems()).toHaveLength(0);
+  });
+
   it("marks a real 409 conflict when server content differs", async () => {
     const send = vi.fn((config) => {
       if (config.method === "GET") {
@@ -248,6 +283,36 @@ describe("outbox replay engine", () => {
       headers: {},
     });
     expect(item).toBeNull();
+    expect(await listOutboxItems()).toHaveLength(0);
+  });
+
+  it("never replays a queued write under a different account", async () => {
+    // A 的离线写入在 401 暂停后保留；登录页允许不登出直接换成 B。
+    // 若不校验归属，这条正文会在重放时以 B 的 cookie 提交、记在 B 名下。
+    globalThis.localStorage.setItem("love_uid", "uid-a");
+    await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
+      method: "post",
+      url: "/v1/timeline",
+      data: JSON.stringify({ content: "A 写的正文" }),
+      headers: {},
+    });
+
+    const send = vi.fn().mockResolvedValue({ data: {} });
+    setOutboxSender(send);
+
+    // 换成 B：A 的队列项不得被派发。
+    globalThis.localStorage.setItem("love_uid", "uid-b");
+    await flushOutbox();
+    expect(send).not.toHaveBeenCalled();
+
+    const still = await listOutboxItems();
+    expect(still).toHaveLength(1);
+    expect(still[0].status).toBe("pending");
+
+    // 换回 A：可以正常重放并清空。
+    globalThis.localStorage.setItem("love_uid", "uid-a");
+    await flushOutbox();
+    expect(send).toHaveBeenCalledTimes(1);
     expect(await listOutboxItems()).toHaveLength(0);
   });
 });
