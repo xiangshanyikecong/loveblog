@@ -4,7 +4,7 @@
 # Love Journal 生产环境部署脚本
 # ============================================
 
-set -eu  # 遇到错误立即退出；引用未定义变量也视为错误
+set -euo pipefail  # 遇错即退；未定义变量视为错误；管道任一环失败即整体失败（防 pg_dump 失败被 gzip 掩盖成"备份成功"）
 
 # 无论从哪里调用，都以脚本所在目录作为 Compose 项目根目录。
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -466,10 +466,11 @@ if [ -d "server/uploads" ] && [ "$(ls -A server/uploads)" ]; then
     # 备份轮换：仅保留最近 5 份部署快照，避免长期累积占满磁盘。
     # 目录名含固定格式时间戳，字典序降序即时间从新到旧。
     KEEP_COUNT=5
+    # 无旧快照时 ls 返回非零，pipefail 下需显式容忍（轮换是尽力而为）。
     ls -1d backups/uploads_* 2>/dev/null | sort -r | tail -n +$((KEEP_COUNT + 1)) | while IFS= read -r old; do
         echo -e "${YELLOW}🗑️  清理旧部署快照：$old${NC}"
         rm -rf "$old"
-    done
+    done || true
 fi
 
 # 先拉取/构建新版本。旧容器保持运行，拉取或构建失败时不会主动制造停机。
@@ -529,7 +530,7 @@ fi
 ls -1t "${PREDEPLOY_BACKUP_DIR}"/db_*.sql.gz 2>/dev/null | tail -n +6 | while IFS= read -r old; do
     echo -e "${YELLOW}🗑️  清理旧数据库备份：$old${NC}"
     rm -f "$old"
-done
+done || true
 
 # ---------- 迁移失败回滚 ----------
 # 新镜像启动失败（常见诱因：Alembic 迁移出错/健康检查不过）时，把部署前记录
