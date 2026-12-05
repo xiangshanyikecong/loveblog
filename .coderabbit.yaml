@@ -1,0 +1,280 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+#
+# CodeRabbit 配置 —— Love Journal
+#
+# 生效条件：本文件需位于**默认分支**（main）才会对 PR 生效。CodeRabbit 读取
+# PR 目标分支上的配置，因此在其他分支改本文件不会立刻生效。
+# 字段定义以官方 schema 为准：https://coderabbit.ai/integrations/schema.v2.json
+#
+# 与本仓库约定的对应关系：
+# - 代码风格以 CONTRIBUTING.md 为准（Python flake8/pylint 行长 120；JS/Vue eslint +
+#   stylelint + prettier；Kotlin 官方规范）
+# - 提交信息遵循 Conventional Commits，subject 用英文
+# - AGPL-3.0-only，新增源文件需带 license header
+
+language: zh-CN
+early_access: false
+enable_free_tier: true
+
+reviews:
+  # chill：只对值得关注的问题发声，不逐行挑刺。仓库体量大（server 3k+ 文件、
+  # Android 客户端），assertive 会产生大量噪声。
+  profile: chill
+
+  # 审查结束后在 PR 上给出总体摘要与走查；时序图对 WebSocket 双向流程很有用。
+  high_level_summary: true
+  high_level_summary_in_walkthrough: true
+  changed_files_summary: true
+  sequence_diagrams: true
+  estimate_code_review_effort: true
+  collapse_walkthrough: false
+  review_status: true
+
+  # 不用诗歌/自动标题这类花活，保持审查输出克制。
+  poem: false
+  in_progress_fortune: false
+  auto_title_placeholder: "@coderabbitai"
+
+  # 自动审查：忽略草稿；草稿转正式时再触发。标题含 WIP 的 PR 跳过。
+  auto_review:
+    enabled: true
+    drafts: false
+    auto_incremental_review: true
+    auto_pause_after_reviewed_commits: 0
+    ignore_title_keywords:
+      - "WIP"
+      - "DO NOT MERGE"
+
+  # 只审查实际源码；生成物、依赖、构建产物、上传目录一律跳过。
+  path_filters:
+    - "!**/node_modules/**"
+    - "!**/__pycache__/**"
+    - "!**/.venv/**"
+    - "!**/.venv_test/**"
+    - "!web/dist/**"
+    - "!Android/.gradle/**"
+    - "!Android/**/build/**"
+    - "!server/uploads/**"
+    - "!**/*.min.js"
+    - "!**/package-lock.json"
+    - "!server/requirements.lock"
+    - "!.wheels-tmp/**"
+
+  path_instructions:
+    - path: "server/app/api/**/*.py"
+      instructions: |
+        这是 FastAPI 路由层，安全要求最高。请重点核对：
+        1. 每个需要身份的端点是否都经过 `Depends(get_current_user)` 或
+           `Depends(get_optional_user)`；是否存在漏鉴权、越权（伴侣间 `ensure_partner`
+           / `can_co_edit` 误用）的问题。
+        2. 可见性过滤：`Public` / `PartnersOnly` / `Encrypted` 三档必须按当前用户角色
+           正确过滤，公开端点不得返回伴侣私密内容或未脱敏字段。
+        3. 客户端 IP 只能通过 `app.core.net.get_real_client_ip` 获取，禁止直接读取
+           `X-Forwarded-For` 的第一段（可被伪造，会绕过限流与打卡定位校验）。
+        4. 写操作是否校验入参所有权（资源归属当前用户/伴侣），避免 IDOR。
+        5. 错误响应不得泄漏堆栈、SQL、内部路径或 token。
+
+    - path: "server/app/main.py"
+      instructions: |
+        应用入口：路由注册、中间件顺序、CORS、异常处理与启动自检。请核对新增路由是否
+        挂在正确的 `api/v1` 前缀下、中间件顺序是否会绕过鉴权或限流、CORS 是否被放宽成
+        通配、以及启动自检是否覆盖新增的必需配置项。
+
+    - path: "server/app/api/v1/cottage_*_ws.py"
+      instructions: |
+        这些是 WebSocket 端点（一起听 / 一起看 / 聊天 / 画板 / 小游戏）。
+        请重点核对：
+        1. token 只允许来自 `access_token` cookie 或 `Authorization: Bearer` 头，
+           **禁止**从 query string 读取（会进入日志与 Referer）。
+        2. 连接时是否校验 origin（`websocket_origin_allowed`）、是否接入
+           `close_when_session_revoked` 会话吊销看门狗。
+        3. 连接关闭/异常分支是否清理订阅与后台任务，避免协程泄漏。
+        4. 广播消息是否只发给同一对伴侣的连接，不做全量广播。
+
+    - path: "server/app/core/**/*.py"
+      instructions: |
+        核心基础设施（配置 / 安全 / 限流 / 反代 IP / 启动自检）。请重点核对：
+        1. 密钥、cookie、token 的默认值不得为弱默认或硬编码；启动自检是否覆盖生产模式。
+        2. 比较 token/签名时是否使用常量时间比较。
+        3. 限流键是否可被客户端伪造（依赖可信 IP 与用户身份）。
+        4. 配置新增项需同步 `.env.example` 与 `.env.production.example`。
+
+    - path: "server/app/{models,schemas}/**/*.py"
+      instructions: |
+        SQLAlchemy 2.0 模型与 Pydantic v2 schema。请核对：
+        1. 新增列是否有合理的 `nullable` / 默认值 / 索引；关系是否配置级联与
+           `lazy` 策略，避免 N+1。
+        2. Pydantic schema 是否用 `model_config` 与类型约束（而非裸 dict），响应模型
+           是否会意外暴露内部字段（如密码哈希、加密密钥）。
+        3. 枚举值命名与现有 `Visibility`、`UserRole` 等保持一致。
+
+    - path: "server/app/services/**/*.py"
+      instructions: |
+        业务服务层。请核对事务边界（多写操作是否在同一事务内）、并发下的竞态
+        （如计数、去重、版本号 `content_version`）、以及外部调用失败时的回滚/重试。
+
+    - path: "server/migrations/versions/**/*.py"
+      instructions: |
+        Alembic 迁移。请核对 upgrade/downgrade 是否对称、是否会造成数据丢失
+        （删列/改类型前需确认已有数据）、新增非空列是否给了 `server_default` 或在
+        迁移中分步填充，以及在大表上是否会长时间锁表。
+
+    - path: "web/src/**/*.{vue,js}"
+      instructions: |
+        Vue 3 + Vite 前端。请核对：
+        1. 使用 Composition API（`<script setup>`）与项目既有写法保持一致。
+        2. `v-html` 只允许渲染经 DOMPurify 处理的内容或内置静态文案；新增 `v-html`
+           必须说明来源可信。
+        3. 用户可见文案一律走 i18n（`vue-i18n`），不要硬编码中文/英文；新增 key 需在
+           `zh-CN.json`、`en-US.json`、`ja-JP.json` 三份语言包同时补齐。
+        4. 请求失败、离线、超时都要有用户可见反馈，不要静默 catch。
+
+    - path: "web/src/lib/offline/**/*.js"
+      instructions: |
+        离线队列（outbox）。请重点核对幂等性（重放是否会重复创建资源）、顺序保证、
+        冲突处理、以及队列持久化失败时的降级路径。修改这里必须同步更新对应
+        `*.test.js`。
+
+    - path: "web/src/stores/**/*.js"
+      instructions: |
+        Pinia store。请核对状态是否只经由 action 变更、是否有乐观更新后的回滚路径、
+        以及登出时是否清理敏感状态（token、伴侣私密数据）。
+
+    - path: "web/src/locales/*.json"
+      instructions: |
+        语言包。请核对三份语言包的 key 集合是否完全一致（`ja-JP.json` 历史上允许
+        缺键回退，但新增 key 必须三份齐全），且插值占位符（如 `{count}`）在各语言中
+        保持一致。
+
+    - path: "Android/**/*.kt"
+      instructions: |
+        Android 客户端（Kotlin + Jetpack Compose）。请核对：
+        1. 遵循 Kotlin 官方编码规范；Compose 组件保持无状态优先，状态上提到
+           ViewModel。
+        2. 敏感数据（token、cookie）必须存放在 `EncryptedSharedPreferences`
+           （见 `AuthCookieJar`），禁止明文 SharedPreferences 或日志输出。
+        3. 网络层不得开启全局明文流量；日志中禁止打印请求头与响应体中的凭证。
+        4. 协程作用域要与生命周期绑定，避免泄漏；Compose 中避免在重组期间做副作用。
+
+    - path: "netease-api/**/*.js"
+      instructions: |
+        内置的 NeteaseCloudMusicApi 维护分支（第三方代码，尽量少改）。若确有改动，
+        请确认与上游行为的差异是必要的，并更新 `netease-api/NOTICE` 与
+        `THIRD_PARTY_LICENSES.md`。
+
+    - path: ".github/workflows/*.yml"
+      instructions: |
+        GitHub Actions。本仓库要求 actions 用完整 commit SHA pin（注释标明版本），
+        workflow 顶层设置最小 `permissions`。请核对是否引入未 pin 的 action、是否
+        提升了权限、是否把 secret 写进了可被 PR 触发的上下文（`pull_request_target`
+        风险）、以及是否缺少 `concurrency` 取消旧运行。
+
+    - path: "**/Dockerfile*"
+      instructions: |
+        容器构建。请核对：基础镜像是否固定 tag/digest、是否以非 root 用户运行、
+        是否使用多阶段构建剔除构建期依赖、是否把 `.env`/密钥/`.git` 复制进镜像。
+
+    - path: "nginx/**"
+      instructions: |
+        生产反代配置。请核对：安全响应头（HSTS/CSP/X-Content-Type-Options）、
+        上传体积与超时上限、WebSocket 升级头透传、以及 `X-Real-IP` /
+        `X-Forwarded-For` 的覆盖语义是否与 `app.core.net` 的信任假设一致。
+
+    - path: "**/*.md"
+      instructions: |
+        文档以简体中文为主，可保留英文摘要。请检查：命令与路径是否与仓库现状一致
+        （不要写不存在的脚本）、示例中的密钥/主机名是否是占位符而非真实值、
+        以及同一条规则散落在多个文档时是否互相矛盾。
+
+    - path: "server/tests/**/*.py"
+      instructions: |
+        测试。请核对：新功能是否有覆盖、断言是否真正验证行为（而非仅跑通）、
+        是否存在依赖执行顺序的用例、以及回归测试是否精确对应历史 bug。
+
+  # 合并前检查：与 CONTRIBUTING.md 的「提交/PR 规范」对齐。
+  # 目前用 warning，等 CI 与分支保护稳定后可改 error。
+  pre_merge_checks:
+    title:
+      mode: warning
+      requirements: |
+        PR 标题遵循 Conventional Commits：`<type>(<scope>): <subject>`，
+        type 取 feat/fix/docs/style/refactor/perf/test/chore/ci/revert 之一；
+        subject 用英文祈使句（如 "add playlist shuffle"），不超过 72 字符；
+        不得以句号结尾。
+    description:
+      mode: warning
+    issue_assessment:
+      mode: "off"
+    custom_checks:
+      - name: i18n key parity
+        mode: warning
+        instructions: |
+          若 PR 修改了 web/src/locales/ 下的任一语言包，则 zh-CN.json、en-US.json、
+          ja-JP.json 三份文件的 key 路径集合必须完全一致（新增 key 必须同时在
+          三份中补齐）。仅修改文案值、不增删 key 的 PR 直接通过。
+
+  tools:
+    # 与仓库实际使用的工具链保持一致，未使用的工具关掉以免规则冲突。
+    flake8:
+      enabled: true
+    pylint:
+      enabled: true
+    ruff:
+      enabled: false # 仓库未使用 ruff，风格以 flake8 + .flake8 配置为准
+    eslint:
+      enabled: true
+    stylelint:
+      enabled: true
+    biome:
+      enabled: false
+    oxc:
+      enabled: false
+    detekt:
+      enabled: false # Android 未配置 detekt，默认规则噪声大；接入 detekt 后再开
+    swiftlint:
+      enabled: false # iOS 端尚无 .swiftlint.yml；补上配置后可开启
+    hadolint:
+      enabled: true
+    actionlint:
+      enabled: true
+    zizmor:
+      enabled: true
+    yamllint:
+      enabled: true
+    shellcheck:
+      enabled: true
+    markdownlint:
+      enabled: true
+    htmlhint:
+      enabled: false # 前端是 Vue SFC，不是裸 HTML
+    gitleaks:
+      enabled: true
+    semgrep:
+      enabled: true
+    trivy:
+      enabled: true
+    checkov:
+      enabled: true
+    osvScanner:
+      enabled: true
+    dotenvLint:
+      enabled: true
+    vale:
+      enabled: false # 文档以中文为主，英文散文规则不适用
+    github-checks:
+      enabled: true
+
+chat:
+  auto_reply: true
+  art: false
+  allow_non_org_members: true
+
+knowledge_base:
+  web_search:
+    enabled: true
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - "CONTRIBUTING.md"
+      - "SECURITY.md"
+      - "docs/PROJECT_GUIDE_ZH.md"
