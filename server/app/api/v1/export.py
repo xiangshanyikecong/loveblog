@@ -3130,6 +3130,10 @@ async def restore_backup(
                 detail={
                     "schema_version": manifest.get("schema_version", "unknown"),
                     "restored_uploads": restored_uploads,
+                    # 被拒/跳过的文件数必须进审计日志：否则运维只看到"恢复成功"，
+                    # 不知道有媒体因扩展名不在白名单或已存在而被丢弃。
+                    "skipped_uploads": skipped_uploads,
+                    "rejected_uploads": rejected_uploads,
                     "database_import": database_import,
                 },
             )
@@ -3147,6 +3151,7 @@ async def restore_backup(
             "counts": manifest.get("counts"),
             "restored_uploads": restored_uploads,
             "skipped_uploads": skipped_uploads,
+            "rejected_uploads": rejected_uploads,
             "database_import": database_import,
             "database_error": database_error,
             "warnings": report["warnings"],
@@ -3166,11 +3171,23 @@ async def restore_backup(
         else:
             message = "备份恢复完成：媒体文件已更新（备份中无数据库内容）。"
 
+        # 有文件被白名单拒绝时必须让运维看到，而不是笼统的"完成"。
+        if rejected_uploads:
+            message += (
+                f" 注意：有 {rejected_uploads} 个文件的扩展名不在允许列表内，未写入磁盘"
+                "（备份可能被篡改，或来自更高版本系统）。"
+            )
+        if skipped_uploads:
+            message += f" 另有 {skipped_uploads} 个文件因服务器上已存在而跳过。"
+
         return {
             "ok": database_error is None,
             "message": message,
             "restored_uploads": restored_uploads,
             "skipped_uploads": skipped_uploads,
+            # 被拒文件数：扩展名不在白名单（可能意味着备份被篡改）。运维需要
+            # 看到这个数，否则界面上"恢复成功"却不知道有媒体缺失。
+            "rejected_uploads": rejected_uploads,
             "database_import": database_import,
             "database_error": database_error,
             "warnings": report["warnings"],

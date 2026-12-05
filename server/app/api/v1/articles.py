@@ -212,20 +212,35 @@ def create_article(
     if idempotency_key is not None:
         existing_aid = find_created_resource_id(db, current_user, "article", idempotency_key)
         if existing_aid is not None:
-            existing = (
+            # with_for_update：重放会重建上传引用，而引用行带有 visibility /
+            # status / is_encrypted 快照（媒体端点按它鉴权）。若这里读到旧值、
+            # 期间并发的 PATCH 已把文章改成私密并写入私密引用，本次重建会用
+            # 公开的陈旧快照覆盖回去，造成越权可读。锁住文章行让两者串行。
+            existing_locked = (
                 db.query(Article)
-                .options(joinedload(Article.author), joinedload(Article.blocks).joinedload(ArticleBlock.author))
                 .filter(Article.aid == existing_aid, Article.deleted_at.is_(None))
+                .with_for_update()
                 .first()
             )
-            if existing is not None:
+            if existing_locked is not None:
                 # 首次创建时引用同步发生在第二个事务里：若它或第二次 commit
                 # 失败，文章已落库但 UploadReference 仍停留在 pending。客户端
                 # 用同一个 key 重放时会走到这里，若直接返回就再也不会补同步，
                 # 宽限期后孤儿清理会删掉这些媒体。这里幂等地重建一次引用。
-                sync_article_upload_references(db, existing)
+                sync_article_upload_references(db, existing_locked)
                 db.commit()
-                return _article_to_detail(existing, current_user, db)
+                # 提交后再按正常路径重新读出完整详情（含 joinedload 关联），
+                # 避免把手持锁的会话对象直接序列化。
+                existing = (
+                    db.query(Article)
+                    .options(
+                        joinedload(Article.author), joinedload(Article.blocks).joinedload(ArticleBlock.author)
+                    )
+                    .filter(Article.id == existing_locked.id, Article.deleted_at.is_(None))
+                    .first()
+                )
+                if existing is not None:
+                    return _article_to_detail(existing, current_user, db)
 
     password_hash = _password_hash_for_visibility(
         visibility=payload.visibility,
@@ -425,10 +440,15 @@ def update_article(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> ArticleDetailResponse:
+    # with_for_update：修改正文会改写 visibility / status 等字段，而上传引用的
+    # 可见性快照随后由 sync_article_upload_references 写入。幂等重放路径也会
+    # 重建引用，两边需要串行，否则会用陈旧的可见性覆盖对方的结果（例如把已
+    # 改为私密的文章引用写回公开）。
     article = (
         db.query(Article)
         .options(joinedload(Article.author), joinedload(Article.blocks).joinedload(ArticleBlock.author))
         .filter(Article.aid == aid, Article.deleted_at.is_(None))
+        .with_for_update()
         .first()
     )
     if article is None:
@@ -517,10 +537,12 @@ def patch_article(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> ArticleDetailResponse:
+    # 同 update_article：PATCH 也可能改 visibility / status，需与引用重建串行。
     article = (
         db.query(Article)
         .options(joinedload(Article.author), joinedload(Article.blocks).joinedload(ArticleBlock.author))
         .filter(Article.aid == aid, Article.deleted_at.is_(None))
+        .with_for_update()
         .first()
     )
     if article is None:

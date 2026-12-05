@@ -150,7 +150,12 @@ class PushApiTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 401, msg=resp.text)
 
     def test_push_status_defaults_to_disabled(self) -> None:
-        resp = self.client.get("/v1/push/status")
+        # 与 unconfigured 用例同理：两个凭据来源都要清空，否则测试环境中
+        # 若配置了 file，这里读到的 configured 会是 true。
+        with patch.object(settings, "fcm_service_account_json", ""), patch.object(
+            settings, "fcm_service_account_file", ""
+        ):
+            resp = self.client.get("/v1/push/status")
 
         self.assertEqual(resp.status_code, 200, msg=resp.text)
         body = resp.json()
@@ -179,8 +184,12 @@ class PushApiTests(unittest.TestCase):
         self.assertTrue(body["fcm"]["runtime_ready"])
 
     def test_push_status_skips_runtime_probe_when_unconfigured(self) -> None:
+        # fcm_configured 检查 file 与 json 两个来源；只清 json 时若测试环境
+        # 恰好配置了 file，会走「已配置」分支去探测运行时，与本用例意图相反。
         with patch.object(settings, "fcm_push_enabled", True), patch.object(
             settings, "fcm_service_account_json", ""
+        ), patch.object(
+            settings, "fcm_service_account_file", ""
         ), patch(
             "app.api.v1.push.fcm_runtime_ready",
             side_effect=AssertionError("runtime probe must be skipped"),

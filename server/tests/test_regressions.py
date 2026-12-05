@@ -951,6 +951,9 @@ class RestoreUploadsWhitelistTests(DatabaseTestCase):
             self.assertFalse((uploads_root / "evil.html").exists())
             self.assertFalse((uploads_root / "plain.txt").exists())
             self.assertTrue(response["restored_uploads"])
+            # 被拒数量必须回传给运维：否则界面只说"完成"，用户不知道媒体缺失。
+            self.assertEqual(response["rejected_uploads"], 2, msg="evil.html 与 plain.txt 都应计入")
+            self.assertIn("2 个文件", response["message"])
 
 
 class MessagePolicyRegressionTests(DatabaseTestCase):
