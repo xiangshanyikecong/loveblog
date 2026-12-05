@@ -74,6 +74,15 @@ export class OutboxQueuedError extends Error {
 
 // ---- 响应式状态（模块级单例，与 stores/auth.js 同一模式） ----
 
+/** 当前登录账号的 uid；未登录或无法取得时为 null（登录时由 LoginView 写入）。 */
+function currentUid() {
+  try {
+    return globalThis.localStorage?.getItem("love_uid") || null;
+  } catch {
+    return null;
+  }
+}
+
 const pendingCount = ref(0);
 const flushing = ref(false);
 const authPaused = ref(false);
@@ -140,16 +149,35 @@ export async function listOutboxItems() {
 async function nextDispatchable() {
   const s = await store();
   if (!s) return null;
-  const items = (await s.getAll()).filter((item) => item.status === "pending");
+  const uid = currentUid();
+  const items = (await s.getAll()).filter(
+    (item) => item.status === "pending" && belongsToCurrentAccount(item, uid),
+  );
   items.sort((a, b) => a.id - b.id);
   const now = Date.now();
   return items.find((item) => (item.nextAttemptAt || 0) <= now) || null;
 }
 
+/**
+ * 队列项是否属于当前登录账号。
+ *
+ * 队列文件在 401 暂停后会保留，而登录页允许不登出直接换账号。若不校验，
+ * A 遗留的正文会用 B 的会话提交，服务端记在 B 名下。ownerUid 缺失的是
+ * 旧版本写入的记录：只在未登录时放行，登录后一律视为不属于当前账号，
+ * 交由登出清库或用户手动处理。
+ */
+function belongsToCurrentAccount(item, uid) {
+  if (item.ownerUid == null) return uid == null;
+  return item.ownerUid === uid;
+}
+
 async function clearBackoffs() {
   const s = await store();
   if (!s) return;
-  const items = (await s.getAll()).filter((item) => item.status === "pending");
+  const uid = currentUid();
+  const items = (await s.getAll()).filter(
+    (item) => item.status === "pending" && belongsToCurrentAccount(item, uid),
+  );
   for (const item of items) {
     if (item.nextAttemptAt && item.nextAttemptAt > Date.now()) {
       await s.put({ ...item, nextAttemptAt: 0 });
@@ -185,6 +213,10 @@ export async function enqueueFailedRequest(kind, config) {
     contentType: headers["Content-Type"] || headers["content-type"] || "application/json",
     ifMatch: headers["If-Match"] || headers["if-match"] || null,
     idempotencyKey: config.__outboxKey || null,
+    // 归属账号：队列可能在登出后保留（401 暂停），而登录页允许不登出直接
+    // 换账号。重放时必须确认当前登录者就是当初写这条的人，否则 A 的正文
+    // 会以 B 的身份提交。
+    ownerUid: currentUid(),
     createdAt: Date.now(),
     attempts: 0,
     nextAttemptAt: 0,
@@ -299,6 +331,14 @@ async function handleReplayFailure(item, error) {
 
   if (status === 409 && (item.kind === "article.update")) {
     return handleUpdateConflict(item);
+  }
+
+  if (status === 409 && error?.response?.data?.detail?.code === "idempotency_conflict") {
+    // 同一 key 的并发创建竞争：服务端已创建了胜出的那条资源，本次请求是
+    // 重复品。这不是错误，直接按成功收尾，否则会被下面的 4xx 分支当死信，
+    // 用户看到一条永远无法重放的失败记录。
+    await s.delete(item.id);
+    return "done";
   }
 
   if (status === 404 && (item.kind === "article.delete" || item.kind === "moment.delete")) {
