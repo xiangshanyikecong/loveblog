@@ -28,6 +28,7 @@ import com.lovejournal.app.data.repository.PushRepository
 import com.lovejournal.app.push.FirebaseRuntimeConfig
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -36,6 +37,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 推送配置状态卡 + 引导向导的共享状态（见 docs/design/FCM_IN_APP_SETUP_DESIGN.md）。
@@ -97,7 +99,10 @@ class PushSetupViewModel @Inject constructor(
         _state.update { it.copy(busy = true, importError = null) }
         viewModelScope.launch {
             try {
-                firebaseRuntime.importConfig(uri)
+                // importConfig 会读取并解析所选文档、写入 firebase_config.json，
+                // 是阻塞 IO。viewModelScope 默认跑在 Main 上，不切线程会在导入
+                // 大文件时卡住 UI。
+                withContext(Dispatchers.IO) { firebaseRuntime.importConfig(uri) }
             } catch (e: Exception) {
                 _state.update { it.copy(busy = false, importError = e.message ?: "导入失败") }
                 return@launch
