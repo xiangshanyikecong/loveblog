@@ -90,13 +90,24 @@ class FirebaseRuntimeConfig @Inject constructor(
         val tmp = File(target.parentFile, "${target.name}.tmp")
         tmp.writeText(text)
         if (!tmp.renameTo(target)) {
-            // rename 在部分文件系统上会因目标已存在失败：退化为删除后重试，
-            // 仍失败则抛出让上层显示错误，绝不留下半写的配置。
-            target.delete()
+            // rename 在部分文件系统上会因目标已存在而失败。此时**不能先删
+            // 目标再重试**：若第二次 rename 也失败，旧配置已被删掉，用户会
+            // 从"有配置但导入失败"变成"配置彻底丢失"。改为把旧文件挪到
+            // .bak，重试成功后才清掉备份，任何一步失败都能回滚。
+            val backup = File(target.parentFile, "${target.name}.bak")
+            backup.delete()
+            val hadOld = target.exists()
+            if (hadOld && !target.renameTo(backup)) {
+                tmp.delete()
+                throw IOException("无法替换配置文件，请重试")
+            }
             if (!tmp.renameTo(target)) {
+                // 回滚：把旧配置放回去，保持导入前的状态。
+                if (hadOld) backup.renameTo(target)
                 tmp.delete()
                 throw IOException("无法写入配置文件，请重试")
             }
+            backup.delete()
         }
         lastInitError = null
         val app = FirebaseApp.initializeApp(context, options)
@@ -106,7 +117,9 @@ class FirebaseRuntimeConfig @Inject constructor(
     }
 
     /** 移除导入的配置并注销当前进程内的 Firebase 实例（设置页「移除推送配置」）。 */
-    fun removeImportedConfig() {
+    fun removeImportedConfig() = synchronized(importLock) {
+        // 与 importConfig 共用同一把锁：否则用户在导入进行中点「移除」，
+        // 导入末尾的 rename 会把配置写回来，移除就白做了。
         configFile().delete()
         FirebaseApp.getApps(context).forEach { app ->
             runCatching { app.delete() }
