@@ -312,7 +312,7 @@ async function loadArticle() {
     editRevision = 0;
     hasUnsavedChanges.value = false;
     lastSaved.value = null;
-    await maybeRestoreLocalDraft(null, null, generation);
+    await maybeRestoreLocalDraft(null, {}, generation);
     return;
   }
 
@@ -338,7 +338,12 @@ async function loadArticle() {
     serverUpdatedAt.value = data.updated_at || null;
     editRevision = 0;
     hasUnsavedChanges.value = false;
-    await maybeRestoreLocalDraft(aid, data.updated_at || null, generation);
+    // 恢复判定按版本与内容标识，不再拿本地时钟和服务端时间比大小。
+    await maybeRestoreLocalDraft(aid, {
+      serverVersion: baseVersion.value,
+      savedTitle: article.value.title,
+      savedContent: article.value.content,
+    }, generation);
   } catch (_error) {
     if (generation !== loadGeneration) return;
     await alertDialog(t('articleEditor.loadFailed'));
@@ -374,13 +379,14 @@ function scheduleLocalDraft() {
 }
 
 /**
- * 加载完成后检查本地草稿：比服务端已知版本新时提示恢复。恢复会把标题/
- * 正文/封面回填进编辑器并标记未保存，后续保存走既有 If-Match 冲突流程。
+ * 加载完成后检查本地草稿：草稿的基版本与服务端当前版本不同、或版本相同但
+ * 内容确实不同时才提示恢复。恢复会把标题/正文/封面回填进编辑器并标记未保存，
+ * 后续保存走既有 If-Match 冲突流程。
  */
-async function maybeRestoreLocalDraft(aid, updatedIso, generation) {
+async function maybeRestoreLocalDraft(aid, serverState, generation) {
   const draft = await loadArticleDraft(aid);
   if (generation !== loadGeneration) return;
-  if (!draft || !draftIsWorthRestoring(draft, updatedIso)) return;
+  if (!draft || !draftIsWorthRestoring(draft, serverState)) return;
   const time = new Date(draft.updatedAt).toLocaleString();
   const restore = await confirmDialog(
     t('articleEditor.localDraftFound', { time }),
