@@ -160,6 +160,69 @@ function collectVisibilityNodes(value, out = [], depth = 0) {
   return out;
 }
 
+// ---- 受保护资源的标识（§7.1 的跨快照清理）----
+//
+// 一篇文章改成密码保护后，它的明文摘要不止躺在 `article:<aid>` 那一份详情快照里：
+// 文章列表、时光轴、仪表盘的 latest_articles 都带着同一条 `aid` 和 excerpt。只删详情
+// 键等于列表快照仍然离线可读，"改动即刻生效"的隐私承诺从列表这条路漏出去。
+// 因此判定为受保护时，按载荷里出现的**资源标识**把本账号作用域内所有提到它们的快照
+// 一起删掉；一个标识都认不出来时（整份载荷被判受保护却没有可比对的 id），退化成清掉
+// 本作用域的全部快照——宁可用户重新联网拉一次，也不留一份"可能含它"的副本。
+const RESOURCE_ID_FIELDS = ["aid", "alb_id", "mid", "eid", "cid", "pid", "jid"];
+
+function collectResourceIds(value, out = new Set(), depth = 0) {
+  if (depth > 6 || value == null || typeof value !== "object") return out;
+  if (Array.isArray(value)) {
+    for (const entry of value) collectResourceIds(entry, out, depth + 1);
+    return out;
+  }
+  for (const [field, inner] of Object.entries(value)) {
+    if (RESOURCE_ID_FIELDS.includes(field)) {
+      if (typeof inner === "string" || typeof inner === "number") {
+        const text = String(inner).trim();
+        if (text) out.add(text);
+      }
+      continue; // 标识字段本身是字符串，不再往里递归
+    }
+    collectResourceIds(inner, out, depth + 1);
+  }
+  return out;
+}
+
+function payloadReferencesIds(value, ids, depth = 0) {
+  if (depth > 6 || value == null || typeof value !== "object") return false;
+  if (Array.isArray(value)) return value.some((entry) => payloadReferencesIds(entry, ids, depth + 1));
+  for (const [field, inner] of Object.entries(value)) {
+    if (RESOURCE_ID_FIELDS.includes(field) && ids.has(String(inner).trim())) return true;
+    if (payloadReferencesIds(inner, ids, depth + 1)) return true;
+  }
+  return false;
+}
+
+/**
+ * 删掉本账号作用域里提到这些资源标识的快照，返回被清理用到的标识列表。
+ *
+ * 只在「载荷已判为受保护」时调用，所以宁可多删。作用域过滤是必要的：A 的密级变更
+ * 不该顺手删掉 B 的公开快照（那会把别人的离线可用性弄没，也超出这次判定的授权）。
+ */
+async function purgeSnapshotsReferencing(payload) {
+  const ids = collectResourceIds(payload);
+  const store = await offlineStore("snapshots");
+  if (!store) return [...ids];
+  const prefix = snapshotScope();
+  try {
+    const records = (await store.getAll()) || [];
+    const doomed = records.filter((record) => {
+      if (!record || typeof record.key !== "string" || !record.key.startsWith(prefix)) return false;
+      return ids.size === 0 ? true : payloadReferencesIds(record.payload, ids);
+    });
+    await Promise.all(doomed.map((record) => store.delete(record.key)));
+  } catch {
+    // 尽力而为：删不动也不能把受保护载荷写回去（调用方照样返回 false）。
+  }
+  return [...ids];
+}
+
 /** 把一条资源路径规整成登记表用的形式（去掉查询串/哈希，保证绝对路径）。 */
 function toRegistryPath(value) {
   const raw = String(value || "").trim();
@@ -214,21 +277,25 @@ export function clearPublicAssetMarks() {
 }
 
 /**
- * 判定变更后请 SW 清掉本机可能存过的媒体副本，并丢弃登记表。
+ * 判定变更后请 SW 清掉本机可能存过的媒体副本与运行时 JSON 副本，并丢弃登记表。
  *
  * 一篇内容从公开改成密码保护后，SW 只看得到那份**已隐去配图地址**的受保护响应，
  * 靠载荷里的引用删不干净它当年缓存过的那批图。整批清媒体是可接受的代价：触发点
  * 必然在线（刚拿到一次响应），损失只是重新拉图。清完还立一道短栅栏，挡住仍在途的
  * 图片响应把副本写回来（sw.js 的 LOVE_PURGE_MEDIA_CACHE）。
  *
+ * `ids` 是这次判定涉及的资源标识（`purgeSnapshotsReferencing()` 抠出来的那一批）：
+ * SW 的运行时缓存按 URL 索引，列表响应里那条摘要跟详情响应是两份独立副本，只删详情
+ * URL 会留下列表那份。带上标识后 SW 会把正文提到它们的 JSON 条目一起删掉。
+ *
  * 与 stores/auth.js 的登出清库同样只走 best-effort：worker 没接管时用注册表的
  * active worker，都拿不到就放弃（IndexedDB 侧的删除不受影响）。
  */
-export function purgeCachedPublicMedia() {
+export function purgeCachedPublicMedia(ids = []) {
   const paths = [...publicAssetPaths];
   clearPublicAssetMarks();
   if (typeof navigator === "undefined" || !navigator.serviceWorker) return;
-  const message = { type: "LOVE_PURGE_MEDIA_CACHE", paths };
+  const message = { type: "LOVE_PURGE_MEDIA_CACHE", paths, ids };
   if (navigator.serviceWorker.controller) {
     navigator.serviceWorker.controller.postMessage(message);
     return;
@@ -328,8 +395,9 @@ export function resetSnapshotSealForTests() {
 /**
  * 保存一份快照。返回是否成功（存储不可用/被禁用时 false，调用方忽略）。
  *
- * 受保护内容拒写，并顺手删掉同一 key 的旧快照——文章改成密码保护后，本机
- * 之前存的明文副本不能继续留在离线库里。
+ * 受保护内容拒写，并顺手删掉同一 key 的旧快照**以及本账号作用域里任何提到这些资源
+ * 标识的快照**——文章改成密码保护后，本机之前存的明文副本不能继续留在离线库里，
+ * 而列表快照/仪表盘快照里的摘要与详情快照是两份独立数据（§7.1）。
  *
  * `issuedAt` 是**这份响应对应的请求发出的时刻**（调用方在 fetch 前记下的
  * `Date.now()`）。没有它就无法判断"这条写入是新是老"（§7.1 的封口规则）：不传按
@@ -344,9 +412,11 @@ export async function saveSnapshot(key, payload, { issuedAt = 0 } = {}) {
   if (!store) return false;
   const scoped = scopedKey(key);
   if (isProtectedContentPayload(payload)) {
-    // 拒写 + 删本机旧快照 + 请 SW 清掉它当年缓存过的公开媒体副本（§7.1）。
+    // 拒写 + 删本机旧快照 + 清掉**任何提到这些资源**的快照（列表/仪表盘里的摘要同样是
+    // 明文副本）+ 请 SW 清掉它当年缓存过的公开配图与运行时 JSON 列表（§7.1）。
+    const ids = await purgeSnapshotsReferencing(payload);
     await deleteSnapshot(key);
-    purgeCachedPublicMedia();
+    purgeCachedPublicMedia(ids);
     sealProtectionChange();
     return false;
   }

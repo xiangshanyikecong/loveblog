@@ -309,6 +309,9 @@ describe("snapshot account scoping", () => {
     expect(posts).toHaveLength(1);
     expect(posts[0].type).toBe("LOVE_PURGE_MEDIA_CACHE");
     expect(posts[0].paths).toEqual(["/uploads/articles/a1.jpg"]);
+    // 标识也要交给 SW：列表 URL 里那条摘要与详情 URL 是两份独立副本，
+    // 只给图片路径的话列表那份明文还留在运行时缓存里。
+    expect(posts[0].ids).toEqual(["a1"]);
 
     // 登记表同时作废：清过一次之后，客户端不能再拿这些路径声称"公开"。
     purgeCachedPublicMedia();
@@ -363,5 +366,59 @@ describe("snapshot protection seal (§7.1 提交前校验)", () => {
     expect(await saveSnapshot("article:a4", { aid: "a4", visibility: "public" }, { issuedAt: Date.now() + 1000 })).toBe(true);
     expect(await loadSnapshot("article:a4")).not.toBeNull();
     expect(s).toBeTruthy();
+  });
+});
+
+describe("snapshot cross-key purge (§7.1 其它副本)", () => {
+  it("deletes every snapshot that mentions the resource that became protected", async () => {
+    // 一篇文章的明文摘要不止在详情快照里：列表、时光轴、仪表盘的 latest_articles
+    // 各存了一份。只删 `article:a1` 这个键，离线时列表照样读得到正文摘要。
+    await saveSnapshot("articles:published", {
+      items: [
+        { aid: "a1", visibility: "public", excerpt: "列表里的明文摘要" },
+        { aid: "a2", visibility: "public", excerpt: "无关的那篇" },
+      ],
+    });
+    await saveSnapshot("dashboard", { latest_articles: [{ aid: "a1" }], counts: { articles: 2 } });
+    await saveSnapshot("albums", { items: [{ alb_id: "b1", visibility: "public" }] });
+
+    expect(await saveSnapshot("article:a1", { aid: "a1", visibility: "password_protected" })).toBe(false);
+
+    expect(await loadSnapshot("articles:published")).toBeNull();
+    expect(await loadSnapshot("dashboard")).toBeNull();
+    expect(await loadSnapshot("article:a1")).toBeNull();
+    // 没提到该资源的快照不受影响：清理的范围是"含它"，不是"整库"。
+    expect(await loadSnapshot("albums")).not.toBeNull();
+  });
+
+  it("matches nested and numeric identifiers", async () => {
+    await saveSnapshot("timeline:page:1", { dates: [{ moments: [{ mid: 7, content: "明文" }] }] });
+    expect(await saveSnapshot("moment:7", { mid: 7, visibility: "Encrypted" })).toBe(false);
+    expect(await loadSnapshot("timeline:page:1")).toBeNull();
+  });
+
+  it("falls back to a bulk purge of the scope when no identifier can be read", async () => {
+    // 载荷被整体判为受保护（只带了访问密码）却认不出任何资源标识：无法界定关联范围，
+    // 就把本作用域的快照全清掉。留下"可能含它"的那一份不是折中，是泄漏。
+    await saveSnapshot("articles", { items: [{ aid: "a9", visibility: "public" }] });
+    await saveSnapshot("timeline", { items: [{ mid: "m1" }] });
+
+    expect(await saveSnapshot("secret:form", { title: "t", password: "hunter2" })).toBe(false);
+
+    expect(await loadSnapshot("articles")).toBeNull();
+    expect(await loadSnapshot("timeline")).toBeNull();
+    const keys = (await (await offlineStore("snapshots", "readonly")).getAllKeys()).sort();
+    expect(keys).toEqual([]);
+  });
+
+  it("leaves another account's snapshots alone", async () => {
+    await saveSnapshot("articles", { items: [{ aid: "a1", visibility: "public" }] });
+
+    stubUid("u2");
+    await saveSnapshot("article:a1", { aid: "a1", visibility: "password_protected" });
+
+    // A 的密级变更不能顺手把 B 的离线数据删了：那超出了这次判定的授权范围。
+    stubUid("u1");
+    expect(await loadSnapshot("articles")).not.toBeNull();
   });
 });

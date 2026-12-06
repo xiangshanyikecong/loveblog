@@ -172,6 +172,10 @@ function isImagePathResponse(res) {
 // 页面重新拉取，判据会重新算一遍。
 const PROTECTED_FENCE_MS = 30000;
 const protectedFences = new Map();
+// 密级变更后的一小段窗口内，非媒体（API JSON）响应一律不落运行时缓存：刚被清掉的
+// 列表副本可能正有一份"判定之前发出、判定之后返回"的旧响应在途，放行它就等于把明文
+// 重新写回来。窗口只影响这 30s 内的缓存积累，不影响页面拿真实响应。
+let jsonFenceUntil = 0;
 const UPLOAD_REF_PATTERN = /\/uploads\/[^"'()\s<>?#,;&=\\]*/g;
 
 function fenceKeyOf(rawUrl) {
@@ -214,6 +218,90 @@ function collectUploadRefs(value, out = [], depth = 0) {
   return out;
 }
 
+/**
+ * 受保护载荷里的资源标识（§7.1 的跨副本清理）。与 src/lib/offline/snapshots.js 的
+ * RESOURCE_ID_FIELDS 保持一致：一篇文章改成密码保护后，它的摘要同时存在于详情 URL 与
+ * 列表 URL 两份独立缓存条目里，只删触发那条响应会留下列表那份明文。
+ */
+const RESOURCE_ID_FIELDS = ["aid", "alb_id", "mid", "eid", "cid", "pid", "jid"];
+
+function collectResourceIds(value, out = new Set(), depth = 0) {
+  if (depth > 6 || value == null || typeof value !== "object") return out;
+  if (Array.isArray(value)) {
+    for (const entry of value) collectResourceIds(entry, out, depth + 1);
+    return out;
+  }
+  for (const [field, inner] of Object.entries(value)) {
+    if (RESOURCE_ID_FIELDS.includes(field)) {
+      if (typeof inner === "string" || typeof inner === "number") {
+        const text = String(inner).trim();
+        if (text) out.add(text);
+      }
+      continue;
+    }
+    collectResourceIds(inner, out, depth + 1);
+  }
+  return out;
+}
+
+/**
+ * 把资源标识编成正文匹配式：带引号出现（JSON 字符串值）最可靠，长标识额外允许裸出现
+ * 一次（数字 id 序列化成 `"mid": 12` 时没有引号）。短数字不做裸匹配——满屏的 `3`
+ * 会把整个缓存误删成"看起来清干净了"。
+ */
+function idPatterns(ids) {
+  const out = [];
+  for (const raw of ids || []) {
+    const id = String(raw).trim();
+    if (!id) continue;
+    const esc = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out.push(new RegExp(`["']${esc}["']`));
+    if (id.length >= 8) out.push(new RegExp(`(^|[^0-9A-Za-z])${esc}([^0-9A-Za-z]|$)`));
+  }
+  return out;
+}
+
+/** 标识认不出来时整批清 JSON 副本：宁可重新联网拉一次，也不留"可能含它"的那份。 */
+async function purgeRuntimeJsonCopies(ids, { fence = false } = {}) {
+  try {
+    const cache = await caches.open(RUNTIME_CACHE_NAME);
+    const entries = await cache.keys();
+    const patterns = idPatterns(ids);
+    // 只有"应用确认刚刚发生了密级变更"那条路才立全局 JSON 栅栏（LOVE_PURGE_MEDIA_CACHE）。
+    // SW 自己判定为受保护的响应每次都立栅栏的话，一条常年含加密项的列表就会把 JSON 缓存
+    // 永久关死——离线可浏览性没换来额外的隐私，那份响应本来也不会被缓存。
+    if (fence) jsonFenceUntil = Math.max(jsonFenceUntil, Date.now() + PROTECTED_FENCE_MS);
+    await Promise.all(
+      entries.map(async (entry) => {
+        let url;
+        try {
+          url = new URL(entry.url);
+        } catch {
+          return false;
+        }
+        if (url.origin !== self.location.origin) return false;
+        // 媒体由 purgeCachedMedia 按路径处理，这里只管 API 响应。
+        if (url.pathname.startsWith("/uploads/")) return false;
+        const res = await cache.match(entry);
+        if (!res) return false;
+        if (!String(res.headers.get("content-type") || "").includes("json")) return false;
+        if (patterns.length) {
+          let text = "";
+          try {
+            text = await res.clone().text();
+          } catch {
+            text = "";
+          }
+          if (!patterns.some((pattern) => pattern.test(text))) return false;
+        }
+        return cache.delete(entry);
+      }),
+    );
+  } catch {
+    // 清理失败不阻塞真实响应；下一次判定还会再清。
+  }
+}
+
 async function purgeProtectedCopies(req, payload, epoch = cacheEpoch) {
   fenceProtectedResource(req.url);
   if (epoch !== cacheEpoch) return;
@@ -237,6 +325,8 @@ async function purgeProtectedCopies(req, payload, epoch = cacheEpoch) {
   } catch {
     // 清理失败不阻塞真实响应；下一次判定还会再清。
   }
+  // 同一资源的其它副本（列表 URL 里的那条摘要）按标识一起清掉。
+  await purgeRuntimeJsonCopies(collectResourceIds(payload));
 }
 
 function fenceProtectedResource(rawUrl) {
@@ -246,6 +336,14 @@ function fenceProtectedResource(rawUrl) {
 async function putRuntimeCache(req, res, epoch = cacheEpoch) {
   if (epoch !== cacheEpoch) return;
   if (isFenced(req.url)) return; // 该资源刚被判为受保护：在途旧响应不许写回
+  let isMedia = false;
+  try {
+    isMedia = new URL(req.url).pathname.startsWith("/uploads/");
+  } catch {
+    return;
+  }
+  // 刚发生过密级变更：JSON 副本整批暂停落盘，挡住在途的旧列表响应把明文写回来。
+  if (!isMedia && Date.now() < jsonFenceUntil) return;
   const cache = await caches.open(RUNTIME_CACHE_NAME);
   // caches.open 期间可能刚好登出：再核对一次，避免把缓存重新建回来。
   if (epoch !== cacheEpoch) return;
@@ -315,12 +413,13 @@ self.addEventListener("activate", (event) => {
 // 登出清库联动：页面通过 postMessage 通知 SW 清空运行时缓存（图片 +
 // 只读 API 快照）。应用壳是公开静态资源，无需清理。覆盖共享电脑场景。
 /**
- * 清掉运行时缓存里的媒体（应用发来 LOVE_PURGE_MEDIA_CACHE 时）。
+ * 清掉运行时缓存里的媒体与相关 JSON 副本（应用发来 LOVE_PURGE_MEDIA_CACHE 时）。
  * 应用是唯一知道"这篇内容刚刚变成受保护"的地方：SW 只能看到那一份响应体，
  * 而受保护响应通常已经不含配图地址，靠载荷里的引用删不干净。整批清媒体是
  * 可接受的代价——触发点必然在线（刚拿到响应），代价只是重新拉一次图片。
+ * `ids` 带上时顺带清掉正文提到这些资源的 API 副本（列表快照那条路径）。
  */
-async function purgeCachedMedia(paths) {
+async function purgeCachedMedia(paths, ids) {
   fenceAllMedia(paths);
   const cache = await caches.open(RUNTIME_CACHE_NAME);
   const keys = await cache.keys();
@@ -338,6 +437,7 @@ async function purgeCachedMedia(paths) {
       })
       .map((entry) => cache.delete(entry)),
   );
+  await purgeRuntimeJsonCopies(Array.isArray(ids) ? ids : [], { fence: true });
 }
 
 /** 应用登记的公开媒体在判定变更后一律立栅栏，挡住仍在途的图片响应写回。 */
@@ -352,7 +452,7 @@ function fenceAllMedia(paths) {
 
 self.addEventListener("message", (event) => {
   if (event.data?.type === "LOVE_PURGE_MEDIA_CACHE") {
-    event.waitUntil(purgeCachedMedia(event.data?.paths).catch(() => {}));
+    event.waitUntil(purgeCachedMedia(event.data?.paths, event.data?.ids).catch(() => {}));
   }
   if (event.data?.type === "LOVE_CLEAR_OFFLINE_CACHE") {
     cacheEpoch += 1;
