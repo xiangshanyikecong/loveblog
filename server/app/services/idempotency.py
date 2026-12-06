@@ -128,6 +128,14 @@ def remember_created_resource(
     The second case raises :class:`IdempotencyConflict` carrying the winner's
     id, so the route can drop its own row and return the winner instead of
     committing a duplicate.
+
+    A replacement (``replaced_resource_id`` set) is additionally conditional:
+    the mapping row is locked with ``FOR UPDATE`` and re-pointed with an
+    ``UPDATE ... WHERE resource_id = <replaced>`` guard. If a competing replay
+    already moved the mapping off the deleted resource, the guard matches no
+    row and this request raises :class:`IdempotencyConflict` with the current
+    (winning) id instead of silently re-pointing the winner's mapping; the
+    caller's freshly created resource rolls back with its transaction.
     """
     record = (
         db.query(IdempotencyRecord)
@@ -136,6 +144,7 @@ def remember_created_resource(
             IdempotencyRecord.idempotency_key == idempotency_key,
             IdempotencyRecord.resource_type == resource_type,
         )
+        .with_for_update()
         .first()
     )
     if record is not None:
@@ -143,7 +152,29 @@ def remember_created_resource(
             # Another request registered this key while we were creating — it
             # won the race and its resource is the canonical one.
             raise IdempotencyConflict(resource_type, idempotency_key, record.resource_id)
-        record.resource_id = resource_id
+        # Stale-replacement guard: the conditional UPDATE only re-points the
+        # mapping while it still references the resource we believe was
+        # deleted. SQLite ignores FOR UPDATE (tests), but this single
+        # statement stays atomic there too; PostgreSQL serializes on the lock.
+        replaced = (
+            db.query(IdempotencyRecord)
+            .filter(
+                IdempotencyRecord.id == record.id,
+                IdempotencyRecord.resource_id == replaced_resource_id,
+            )
+            .update({IdempotencyRecord.resource_id: resource_id})
+        )
+        if replaced == 0:
+            # The mapping no longer points at replaced_resource_id: another
+            # replay already replaced it, and its resource is the winner.
+            # Raising before the caller's commit discards the loser's freshly
+            # created resource together with its transaction.
+            current_resource_id = (
+                db.query(IdempotencyRecord.resource_id)
+                .filter(IdempotencyRecord.id == record.id)
+                .scalar()
+            )
+            raise IdempotencyConflict(resource_type, idempotency_key, current_resource_id)
         return
     db.add(
         IdempotencyRecord(
