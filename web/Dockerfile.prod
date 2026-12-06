@@ -5,7 +5,7 @@
 # （amd64/arm64）的 nginx 运行镜像。
 # 构建阶段用 Node 22 LTS：vue-i18n 11.4 / @intlify 的 engines 要求 node >= 22，
 # 停在 Node 20 会让 npm ci 报 EBADENGINE，且 Node 20 已退出维护。
-FROM --platform=$BUILDPLATFORM node:22.23.2-alpine3.24 AS builder
+FROM --platform=$BUILDPLATFORM node:22.23.5-alpine3.24 AS builder
 
 WORKDIR /app
 
