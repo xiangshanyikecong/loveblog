@@ -95,6 +95,10 @@ class ArticleSummaryResponse(BaseModel):
     aid: str
     title: str
     excerpt: str | None
+    # 编辑器把封面地址当作可编辑字段回显并在 PUT 时原样提交；响应里缺这个字段
+    # 会让前端在加载时丢掉它（保存即清空），也让离线写队列的 409 消歧无法比对
+    # 该字段（见 docs/design/WEB_OFFLINE_WEAK_NETWORK_DESIGN.md §6.3）。
+    cover_url: str | None = None
     status: ArticleStatus
     is_encrypted: bool
     is_co_created: bool = False
