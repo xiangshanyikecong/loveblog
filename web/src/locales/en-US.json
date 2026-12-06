@@ -1214,6 +1214,8 @@
     "localDraftFound": "Found a local draft that never reached the server ({time}). Restore it?",
     "localDraftHint": "Saved on this device only, not yet synced to the server",
     "localSaved": "Saved locally {time}",
+    "draftNotStored": "No local draft for this article",
+    "draftNotStoredHint": "Password-protected or encrypted content is never written to this device: closing the editor without saving loses these changes.",
     "restore": "Restore draft",
     "discard": "Delete draft (cannot be undone)",
     "saved": "✓ Saved",

@@ -1702,6 +1702,8 @@
     "localDraftFound": "发现未上传到服务器的本地草稿（{time}），要恢复吗？",
     "localDraftHint": "内容已保存在这台设备上，尚未同步到服务器",
     "localSaved": "本地已保存 {time}",
+    "draftNotStored": "本文不在本机留草稿",
+    "draftNotStoredHint": "密码保护或加密内容不会写入这台设备：不保存就关闭编辑器，这些改动会丢失。",
     "restore": "恢复草稿",
     "discard": "删除草稿（不可恢复）",
     "saved": "✓ 已保存",
