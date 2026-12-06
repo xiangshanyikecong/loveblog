@@ -1184,6 +1184,84 @@ class ContentProtectionRegressionTests(DatabaseTestCase):
         self.assertEqual(updated.blocks[0].bid, created.blocks[0].bid)
         self.assertNotEqual(updated.blocks[1].bid, created.blocks[1].bid)
 
+    def test_article_update_without_bid_keeps_each_block_author(self) -> None:
+        # Web 编辑器提交的是拍平后的 markdown，段落里没有 bid。若 PUT 一律把每个块归给
+        # 当前保存者，作者一次普通保存就会抹掉伴侣那一段的署名，协作标记也跟着失真。
+        # 服务端得能为"不带 bid 的现有客户端"保住作者：逐字相同的段落沿用原行。
+        author = self.create_user(username="bidless_author", role=UserRole.partner_a, nickname="Author")
+        partner = self.create_user(username="bidless_partner", role=UserRole.partner_b, nickname="Partner")
+        created = create_article(
+            payload=ArticleCreateRequest(
+                title="Shared draft",
+                partner_can_edit=True,
+                blocks=[ArticleBlockCreateRequest(content="作者写的段落", sort_order=0)],
+            ),
+            db=self.db,
+            current_user=author,
+        )
+
+        # 伴侣追加一段（回传时同样不带 bid）：旧段落仍是作者的，新段落归伴侣。
+        partner_saved = update_article(
+            aid=created.aid,
+            payload=ArticleCreateRequest(
+                title="Shared draft",
+                blocks=[
+                    ArticleBlockCreateRequest(content="作者写的段落", sort_order=0),
+                    ArticleBlockCreateRequest(content="伴侣写的段落", sort_order=1),
+                ],
+            ),
+            db=self.db,
+            current_user=partner,
+            response=Response(),
+            if_match=str(created.version),
+        )
+        self.assertEqual(
+            [b.author_uid for b in partner_saved.blocks], [author.uid, partner.uid]
+        )
+        partner_bids = [b.bid for b in partner_saved.blocks]
+
+        # 作者随后保存，把新段落改成自己的话：伴侣那段没动，署名必须留着，
+        # bid 也必须是同一批（客户端拿它做锚点）。
+        author_saved = update_article(
+            aid=created.aid,
+            payload=ArticleCreateRequest(
+                title="Shared draft v3",
+                blocks=[
+                    ArticleBlockCreateRequest(content="作者写的段落", sort_order=0),
+                    ArticleBlockCreateRequest(content="伴侣写的段落", sort_order=1),
+                    ArticleBlockCreateRequest(content="作者新增段", sort_order=2),
+                ],
+            ),
+            db=self.db,
+            current_user=author,
+            response=Response(),
+            if_match=str(partner_saved.version),
+        )
+        self.assertEqual(
+            [b.author_uid for b in author_saved.blocks], [author.uid, partner.uid, author.uid]
+        )
+        self.assertEqual([b.bid for b in author_saved.blocks][:2], partner_bids)
+
+        # 真正改写伴侣那一段时，署名要落到当前用户（不能靠"内容相似"替别人保留）。
+        rewritten = update_article(
+            aid=created.aid,
+            payload=ArticleCreateRequest(
+                title="Shared draft v4",
+                blocks=[
+                    ArticleBlockCreateRequest(content="作者写的段落", sort_order=0),
+                    ArticleBlockCreateRequest(content="作者替伴侣改了这一段", sort_order=1),
+                    ArticleBlockCreateRequest(content="作者新增段", sort_order=2),
+                ],
+            ),
+            db=self.db,
+            current_user=author,
+            response=Response(),
+            if_match=str(author_saved.version),
+        )
+        self.assertEqual(
+            [b.author_uid for b in rewritten.blocks], [author.uid, author.uid, author.uid]
+        )
+
     def test_article_update_reuses_each_bid_at_most_once(self) -> None:
         # bid 在全表唯一。payload 里重复回传同一个 bid、或回传别篇文章的 bid 时，
         # 一律认回去会直接撞 unique 约束（500），或把别篇段落的标识搬到本篇来。
