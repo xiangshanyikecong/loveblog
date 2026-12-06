@@ -38,6 +38,26 @@ function completePendingLogout() {
   localStorage.removeItem(LOGOUT_PENDING_KEY);
 }
 
+/**
+ * 通知 Service Worker 清空运行时缓存（私有只读快照 + 图片）。
+ *
+ * 只走 `navigator.serviceWorker.controller` 会漏掉一种常见时序：页面在后台
+ * 刚打开、worker 还没接管当前标签页（controller 为 null）时用户登出，消息
+ * 发不出去，上一个账号的私有 JSON 就留在共享电脑的缓存里。拿不到 controller
+ * 时退回注册表的 active worker；清库消息是幂等的，多发一次没有副作用。
+ */
+function notifyServiceWorkerClearCache() {
+  if (typeof navigator === "undefined" || !navigator.serviceWorker) return;
+  const message = { type: "LOVE_CLEAR_OFFLINE_CACHE" };
+  if (navigator.serviceWorker.controller) {
+    navigator.serviceWorker.controller.postMessage(message);
+    return;
+  }
+  Promise.resolve(navigator.serviceWorker.getRegistration?.())
+    .then((registration) => registration?.active?.postMessage(message))
+    .catch(() => {});
+}
+
 export function useAuth() {
   async function initAuth() {
     if (initPromise) {
@@ -142,10 +162,7 @@ export function useAuth() {
     // 隐私边界：显式登出即清空本机离线数据（草稿/写队列/只读快照）与 SW
     // 运行时缓存，覆盖共享电脑场景。存储不可用时静默跳过。
     wipeOfflineData().catch(() => {});
-    // navigator 在 Node 20 及以下不存在，测试环境按缺失处理。
-    if (typeof navigator !== "undefined" && navigator.serviceWorker?.controller) {
-      navigator.serviceWorker.controller.postMessage({ type: "LOVE_CLEAR_OFFLINE_CACHE" });
-    }
+    notifyServiceWorkerClearCache();
   }
 
   async function logout() {
