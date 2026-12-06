@@ -457,7 +457,9 @@ class AuthFlowRegressionTests(DatabaseTestCase):
 
         token = create_access_token(visitor.uid, session_version=visitor.session_version)
         with self.assertRaises(HTTPException) as auth_ctx:
-            get_current_user(db=self.db, token=token)
+            # get_current_user 现在先过一遍离线队列归属校验，需要真实 Request。
+            # 这里不带 X-Offline-Owner 头，校验直通，断言的仍是封号账号返回 401。
+            get_current_user(request=_make_request(), db=self.db, token=token)
         self.assertEqual(auth_ctx.exception.status_code, 401)
 
     def test_update_visitor_keeps_ban_flags_in_sync(self) -> None:
