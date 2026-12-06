@@ -214,9 +214,17 @@ services:
     tmpfs:
       - /var/cache/nginx
       - /var/run
+      - /run
       - /var/log/nginx
+    # 不能 cap_drop: ALL。镜像自带的 main 配置以 root master 启动、再按
+    # `user nginx;` 把 worker 降权：setgid()/setuid() 需要 SETUID/SETGID，
+    # 缺失时 worker 初始化直接终止（ngx_worker_process_init），服务起不来。
+    # 只丢弃其余能力，保留降权所需的这两个。
     cap_drop:
       - ALL
+    cap_add:
+      - SETUID
+      - SETGID
     security_opt:
       - no-new-privileges:true
     networks:
@@ -242,14 +250,20 @@ services:
       - "${HTTP_PORT:-80}:80"
       - "${HTTPS_PORT:-443}:443"
     # nginx 只服务静态内容与反代：只读根文件系统（conf 全部 :ro 挂载），
-    # 丢弃全部 capabilities，禁止提权。写路径（缓存/日志/pid）用 tmpfs。
+    # 写路径（缓存/日志/pid）用 tmpfs。不能 cap_drop: ALL —— nginx.conf 里
+    # `user nginx;` 要求 root master 能 setuid/setgid 降到 worker 用户，
+    # 否则 worker 初始化即失败。保留这两个能力，其余全部丢弃。
     read_only: true
     tmpfs:
       - /var/cache/nginx
       - /var/run
+      - /run
       - /var/log/nginx
     cap_drop:
       - ALL
+    cap_add:
+      - SETUID
+      - SETGID
     security_opt:
       - no-new-privileges:true
     volumes:
