@@ -12,14 +12,14 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | Package | Version | Declared license(s) | License source | Project source |
 | --- | --- | --- | --- | --- |
 | @asamuzakjp/css-color | 3.2.0 | MIT | Not declared | <https://github.com/asamuzaK/cssColor> |
-| @borewit/text-codec | 0.2.2 | MIT | Not declared | <https://github.com/Borewit/text-codec> |
+| @borewit/text-codec | 0.2.3 | MIT | Not declared | <https://github.com/Borewit/text-codec> |
 | @csstools/color-helpers | 5.1.0 | MIT-0 | Not declared | <https://github.com/csstools/postcss-plugins> |
 | @csstools/css-calc | 2.1.4 | MIT | Not declared | <https://github.com/csstools/postcss-plugins> |
 | @csstools/css-color-parser | 3.1.0 | MIT | Not declared | <https://github.com/csstools/postcss-plugins> |
 | @csstools/css-parser-algorithms | 3.0.5 | MIT | Not declared | <https://github.com/csstools/postcss-plugins> |
 | @csstools/css-tokenizer | 3.0.4 | MIT | Not declared | <https://github.com/csstools/postcss-plugins> |
-| @neteasecloudmusicapienhanced/api | 4.40.1 | MIT | Not declared | <https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced> |
-| @neteasecloudmusicapienhanced/unblockmusic-utils | 0.4.4 | MIT | Not declared | <https://github.com/NeteaseCloudMusicApiEnhanced/UnblockNeteaseMusic-utils> |
+| @neteasecloudmusicapienhanced/api | 4.42.0 | MIT | Not declared | <https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced> |
+| @neteasecloudmusicapienhanced/unblockmusic-utils | 0.4.6 | MIT | Not declared | <https://github.com/NeteaseCloudMusicApiEnhanced/UnblockNeteaseMusic-utils> |
 | @tokenizer/inflate | 0.4.1 | MIT | Not declared | <https://github.com/Borewit/tokenizer-inflate> |
 | @tokenizer/token | 0.3.0 | MIT | Not declared | <https://github.com/Borewit/tokenizer-token> |
 | @tootallnate/quickjs-emscripten | 0.23.0 | MIT | Not declared | <https://github.com/justjake/quickjs-emscripten> |
@@ -33,7 +33,7 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | agent-base | 7.1.4 | MIT | Not declared | <https://github.com/TooTallNate/proxy-agents> |
 | ansi-regex | 5.0.1 | MIT | Not declared | chalk/ansi-regex |
 | ansi-regex | 5.0.1 | MIT | Not declared | chalk/ansi-regex |
-| ansi-regex | 6.3.0 | MIT | Not declared | chalk/ansi-regex |
+| ansi-regex | 6.6.0 | MIT | Not declared | chalk/ansi-regex |
 | ansi-styles | 3.2.1 | MIT | Not declared | chalk/ansi-styles |
 | ansi-styles | 4.3.0 | MIT | Not declared | chalk/ansi-styles |
 | ansi-styles | 4.3.0 | MIT | Not declared | chalk/ansi-styles |
@@ -43,10 +43,10 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | ast-types | 0.13.4 | MIT | Not declared | <https://github.com/benjamn/ast-types> |
 | asynckit | 0.4.0 | MIT | Not declared | <https://github.com/alexindigo/asynckit> |
 | atomic-sleep | 1.0.0 | MIT | Not declared | <https://github.com/davidmarkclements/atomic-sleep> |
-| axios | 1.20.0 | MIT | Not declared | <https://github.com/axios/axios> |
-| basic-ftp | 5.3.1 | MIT | Not declared | <https://github.com/patrickjuchli/basic-ftp> |
-| body-parser | 1.20.8 | MIT | Not declared | expressjs/body-parser |
-| body-parser | 2.3.0 | MIT | Not declared | expressjs/body-parser |
+| axios | 1.22.0 | MIT | Not declared | <https://github.com/axios/axios> |
+| basic-ftp | 6.2.6 | MIT | Not declared | <https://github.com/patrickjuchli/basic-ftp> |
+| body-parser | 1.20.9 | MIT | Not declared | expressjs/body-parser |
+| body-parser | 2.4.0 | MIT | Not declared | expressjs/body-parser |
 | busboy | 1.6.0 | MIT | <http://github.com/mscdex/busboy/raw/master/LICENSE> | <http://github.com/mscdex/busboy> |
 | bytes | 3.1.2 | MIT | Not declared | visionmedia/bytes.js |
 | call-bind-apply-helpers | 1.0.2 | MIT | Not declared | <https://github.com/ljharb/call-bind-apply-helpers> |
@@ -65,10 +65,8 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | colorette | 2.0.20 | MIT | Not declared | jorgebucaran/colorette |
 | combined-stream | 1.0.8 | MIT | Not declared | <https://github.com/felixge/node-combined-stream> |
 | content-disposition | 0.5.4 | MIT | Not declared | jshttp/content-disposition |
-| content-disposition | 1.1.0 | MIT | Not declared | jshttp/content-disposition |
+| content-disposition | 2.0.1 | MIT | Not declared | jshttp/content-disposition |
 | content-type | 1.0.5 | MIT | Not declared | jshttp/content-type |
-| content-type | 2.0.0 | MIT | Not declared | jshttp/content-type |
-| content-type | 2.1.0 | MIT | Not declared | jshttp/content-type |
 | content-type | 2.1.0 | MIT | Not declared | jshttp/content-type |
 | cookie | 0.7.2 | MIT | Not declared | jshttp/cookie |
 | cookie-signature | 1.0.7 | MIT | Not declared | <https://github.com/visionmedia/node-cookie-signature> |
@@ -94,7 +92,7 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | emoji-regex | 10.6.0 | MIT | Not declared | <https://github.com/mathiasbynens/emoji-regex> |
 | emoji-regex | 8.0.0 | MIT | Not declared | <https://github.com/mathiasbynens/emoji-regex> |
 | emoji-regex | 8.0.0 | MIT | Not declared | <https://github.com/mathiasbynens/emoji-regex> |
-| encodeurl | 2.0.0 | MIT | Not declared | pillarjs/encodeurl |
+| encodeurl | 2.0.3 | MIT | Not declared | pillarjs/encodeurl |
 | end-of-stream | 1.4.5 | MIT | Not declared | <https://github.com/mafintosh/end-of-stream> |
 | entities | 6.0.1 | BSD-2-Clause | Not declared | <https://github.com/fb55/entities> |
 | es-define-property | 1.0.1 | MIT | Not declared | <https://github.com/ljharb/es-define-property> |
@@ -109,9 +107,9 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | estraverse | 5.3.0 | BSD-2-Clause | Not declared | <http://github.com/estools/estraverse> |
 | esutils | 2.0.3 | BSD-2-Clause | Not declared | <http://github.com/estools/esutils> |
 | etag | 1.8.1 | MIT | Not declared | jshttp/etag |
-| express | 4.22.2 | MIT | Not declared | expressjs/express |
-| express | 5.2.1 | MIT | Not declared | expressjs/express |
-| express-fileupload | 1.5.2 | MIT | Not declared | richardgirges/express-fileupload |
+| express | 4.22.3 | MIT | Not declared | expressjs/express |
+| express | 5.3.0 | MIT | Not declared | expressjs/express |
+| express-fileupload | 1.6.0 | MIT | Not declared | richardgirges/express-fileupload |
 | fast-redact | 3.5.0 | MIT | Not declared | <https://github.com/davidmarkclements/fast-redact> |
 | fast-safe-stringify | 2.1.1 | MIT | Not declared | <https://github.com/davidmarkclements/fast-safe-stringify> |
 | file-type | 21.3.4 | MIT | Not declared | sindresorhus/file-type |
@@ -119,14 +117,15 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | finalhandler | 2.1.1 | MIT | Not declared | pillarjs/finalhandler |
 | find-up | 4.1.0 | MIT | Not declared | sindresorhus/find-up |
 | flatstr | 1.0.12 | MIT | Not declared | <https://github.com/davidmarkclements/flatstr> |
-| follow-redirects | 1.16.0 | MIT | Not declared | ssh://git@github.com/follow-redirects/follow-redirects |
+| follow-redirects | 1.16.3 | MIT | Not declared | ssh://git@github.com/follow-redirects/follow-redirects |
 | form-data | 4.0.6 | MIT | Not declared | <https://github.com/form-data/form-data> |
 | forwarded | 0.2.0 | MIT | Not declared | jshttp/forwarded |
 | fresh | 0.5.2 | MIT | Not declared | jshttp/fresh |
 | fresh | 2.0.0 | MIT | Not declared | jshttp/fresh |
 | function-bind | 1.1.2 | MIT | Not declared | <https://github.com/Raynos/function-bind> |
+| fzstd | 0.1.1 | MIT | Not declared | <https://github.com/101arrowz/fzstd> |
 | get-caller-file | 2.0.5 | ISC | Not declared | <https://github.com/stefanpenner/get-caller-file> |
-| get-east-asian-width | 1.6.0 | MIT | Not declared | sindresorhus/get-east-asian-width |
+| get-east-asian-width | 1.7.0 | MIT | Not declared | sindresorhus/get-east-asian-width |
 | get-intrinsic | 1.3.0 | MIT | Not declared | <https://github.com/ljharb/get-intrinsic> |
 | get-proto | 1.0.1 | MIT | Not declared | <https://github.com/ljharb/get-proto> |
 | get-uri | 6.0.5 | MIT | Not declared | <https://github.com/TooTallNate/proxy-agents> |
@@ -145,10 +144,10 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | https-proxy-agent | 7.0.6 | MIT | Not declared | <https://github.com/TooTallNate/proxy-agents> |
 | iconv-lite | 0.4.24 | MIT | Not declared | <https://github.com/ashtuchkin/iconv-lite> |
 | iconv-lite | 0.6.3 | MIT | Not declared | <https://github.com/ashtuchkin/iconv-lite> |
-| iconv-lite | 0.7.2 | MIT | Not declared | <https://github.com/pillarjs/iconv-lite> |
+| iconv-lite | 0.7.3 | MIT | Not declared | <https://github.com/pillarjs/iconv-lite> |
 | ieee754 | 1.2.1 | BSD-3-Clause | Not declared | <https://github.com/feross/ieee754> |
 | inherits | 2.0.4 | ISC | Not declared | <https://github.com/isaacs/inherits> |
-| ip-address | 10.7.0 | MIT | Not declared | <https://github.com/beaugunderson/ip-address> |
+| ip-address | 10.7.7 | MIT | Not declared | <https://github.com/beaugunderson/ip-address> |
 | ipaddr.js | 1.9.1 | MIT | Not declared | <https://github.com/whitequark/ipaddr.js> |
 | is-fullwidth-code-point | 3.0.0 | MIT | Not declared | sindresorhus/is-fullwidth-code-point |
 | is-potential-custom-element-name | 1.0.1 | MIT | Not declared | <https://github.com/mathiasbynens/is-potential-custom-element-name> |
@@ -160,7 +159,7 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | lru-cache | 10.4.3 | ISC | Not declared | <https://github.com/isaacs/node-lru-cache> |
 | math-intrinsics | 1.1.0 | MIT | Not declared | <https://github.com/es-shims/math-intrinsics> |
 | media-typer | 0.3.0 | MIT | Not declared | jshttp/media-typer |
-| media-typer | 1.1.0 | MIT | Not declared | jshttp/media-typer |
+| media-typer | 1.1.1 | MIT | Not declared | jshttp/media-typer |
 | media-typer | 2.0.0 | MIT | Not declared | jshttp/media-typer |
 | merge-descriptors | 1.0.3 | MIT | Not declared | sindresorhus/merge-descriptors |
 | merge-descriptors | 2.0.0 | MIT | Not declared | sindresorhus/merge-descriptors |
@@ -175,16 +174,16 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | mri | 1.1.4 | MIT | Not declared | lukeed/mri |
 | ms | 2.0.0 | MIT | Not declared | zeit/ms |
 | ms | 2.1.3 | MIT | Not declared | vercel/ms |
-| music-metadata | 11.15.0 | MIT | Not declared | github:Borewit/music-metadata |
+| music-metadata | 11.16.1 | MIT | Not declared | github:Borewit/music-metadata |
 | negotiator | 0.6.3 | MIT | Not declared | jshttp/negotiator |
-| negotiator | 1.0.0 | MIT | Not declared | jshttp/negotiator |
+| negotiator | 1.1.0 | MIT | Not declared | jshttp/negotiator |
 | netmask | 2.1.1 | MIT | Not declared | <https://github.com/rs/node-netmask> |
-| node-forge | 1.4.0 | (BSD-3-Clause OR GPL-2.0) | Not declared | <https://github.com/digitalbazaar/forge> |
+| node-forge | 1.4.4 | (BSD-3-Clause OR GPL-2.0) | Not declared | <https://github.com/digitalbazaar/forge> |
 | node-windows | 1.0.0-beta.8 | MIT | Not declared | <https://github.com/coreybutler/node-windows> |
 | nwsapi | 2.2.27 | MIT | Not declared | <https://github.com/dperini/nwsapi> |
-| object-inspect | 1.13.4 | MIT | Not declared | <https://github.com/inspect-js/object-inspect> |
+| object-inspect | 1.14.0 | MIT | Not declared | ssh://github.com/inspect-js/object-inspect |
 | on-exit-leak-free | 0.2.0 | MIT | Not declared | <https://github.com/mcollina/on-exit-or-gc> |
-| on-finished | 2.4.1 | MIT | Not declared | jshttp/on-finished |
+| on-finished | 2.4.2 | MIT | Not declared | jshttp/on-finished |
 | once | 1.4.0 | ISC | Not declared | <https://github.com/isaacs/once> |
 | p-limit | 2.3.0 | MIT | Not declared | sindresorhus/p-limit |
 | p-locate | 4.1.0 | MIT | Not declared | sindresorhus/p-locate |
@@ -202,17 +201,17 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | pino-std-serializers | 3.2.0 | MIT | Not declared | ssh://git@github.com/pinojs/pino-std-serializers |
 | pngjs | 5.0.0 | MIT | Not declared | <https://github.com/lukeapage/pngjs> |
 | process-warning | 1.0.0 | MIT | Not declared | <https://github.com/fastify/processs-warning> |
-| proxy-addr | 2.0.7 | MIT | Not declared | jshttp/proxy-addr |
-| proxy-from-env | 2.1.0 | MIT | Not declared | <https://github.com/Rob--W/proxy-from-env> |
+| proxy-addr | 2.0.8 | MIT | Not declared | jshttp/proxy-addr |
 | psl | 1.15.0 | MIT | Not declared | <https://github.com/lupomontero/psl> |
 | pump | 3.0.4 | MIT | Not declared | <https://github.com/mafintosh/pump> |
 | punycode | 2.3.1 | MIT | Not declared | <https://github.com/mathiasbynens/punycode.js> |
 | qrcode | 1.5.4 | MIT | Not declared | <https://github.com/soldair/node-qrcode> |
-| qs | 6.15.3 | BSD-3-Clause | Not declared | <https://github.com/ljharb/qs> |
-| qs | 6.16.0 | BSD-3-Clause | Not declared | <https://github.com/ljharb/qs> |
+| qs | 6.16.2 | BSD-3-Clause | Not declared | <https://github.com/ljharb/qs> |
+| qs | 6.17.1 | BSD-3-Clause | Not declared | <https://github.com/ljharb/qs> |
 | querystringify | 2.2.0 | MIT | Not declared | <https://github.com/unshiftio/querystringify> |
 | quick-format-unescaped | 4.0.4 | MIT | Not declared | <https://github.com/davidmarkclements/quick-format> |
 | range-parser | 1.2.1 | MIT | Not declared | jshttp/range-parser |
+| range-parser | 1.3.0 | MIT | Not declared | jshttp/range-parser |
 | raw-body | 2.5.3 | MIT | Not declared | stream-utils/raw-body |
 | raw-body | 3.0.2 | MIT | Not declared | stream-utils/raw-body |
 | readable-stream | 3.6.2 | MIT | Not declared | <https://github.com/nodejs/readable-stream> |
@@ -220,7 +219,7 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | require-main-filename | 2.0.0 | ISC | Not declared | ssh://git@github.com/yargs/require-main-filename |
 | requires-port | 1.0.0 | MIT | Not declared | <https://github.com/unshiftio/requires-port> |
 | rfdc | 1.4.1 | MIT | Not declared | <https://github.com/davidmarkclements/rfdc> |
-| router | 2.2.0 | MIT | Not declared | pillarjs/router |
+| router | 2.3.0 | MIT | Not declared | pillarjs/router |
 | rrweb-cssom | 0.7.1 | MIT | Not declared | rrweb-io/CSSOM |
 | rrweb-cssom | 0.8.0 | MIT | Not declared | rrweb-io/CSSOM |
 | safe-buffer | 5.2.1 | MIT | Not declared | <https://github.com/feross/safe-buffer> |
@@ -253,24 +252,24 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | string-width | 4.2.3 | MIT | Not declared | sindresorhus/string-width |
 | string-width | 7.2.0 | MIT | Not declared | sindresorhus/string-width |
 | string-width | 7.2.0 | MIT | Not declared | sindresorhus/string-width |
-| string-width | 8.2.2 | MIT | Not declared | sindresorhus/string-width |
-| string_decoder | 1.3.0 | MIT | Not declared | <https://github.com/nodejs/string_decoder> |
+| string-width | 8.3.0 | MIT | Not declared | sindresorhus/string-width |
+| string_decoder | 1.4.0 | MIT | Not declared | <https://github.com/nodejs/string_decoder> |
 | strip-ansi | 6.0.1 | MIT | Not declared | chalk/strip-ansi |
 | strip-ansi | 6.0.1 | MIT | Not declared | chalk/strip-ansi |
 | strip-ansi | 7.2.0 | MIT | Not declared | chalk/strip-ansi |
 | strip-json-comments | 3.1.1 | MIT | Not declared | sindresorhus/strip-json-comments |
-| strtok3 | 10.3.5 | MIT | Not declared | <https://github.com/Borewit/strtok3> |
+| strtok3 | 10.8.0 | MIT | Not declared | <https://github.com/Borewit/strtok3> |
 | supports-color | 5.5.0 | MIT | Not declared | chalk/supports-color |
 | symbol-tree | 3.2.4 | MIT | Not declared | <https://github.com/jsdom/js-symbol-tree> |
 | toidentifier | 1.0.1 | MIT | Not declared | component/toidentifier |
-| token-types | 6.1.2 | MIT | Not declared | <https://github.com/Borewit/token-types> |
+| token-types | 6.2.0 | MIT | Not declared | <https://github.com/Borewit/token-types> |
 | tough-cookie | 4.1.4 | BSD-3-Clause | Not declared | <https://github.com/salesforce/tough-cookie> |
 | tr46 | 5.1.1 | MIT | Not declared | <https://github.com/jsdom/tr46> |
 | tslib | 2.8.1 | 0BSD | Not declared | <https://github.com/Microsoft/tslib> |
 | tunnel | 0.0.6 | MIT | Not declared | <https://github.com/koichik/node-tunnel> |
 | type-is | 1.6.18 | MIT | Not declared | jshttp/type-is |
 | type-is | 2.1.0 | MIT | Not declared | jshttp/type-is |
-| uint8array-extras | 1.5.0 | MIT | Not declared | sindresorhus/uint8array-extras |
+| uint8array-extras | 1.6.0 | MIT | Not declared | sindresorhus/uint8array-extras |
 | universalify | 0.2.0 | MIT | Not declared | <https://github.com/RyanZim/universalify> |
 | unpipe | 1.0.0 | MIT | Not declared | stream-utils/unpipe |
 | url-parse | 1.5.10 | MIT | Not declared | <https://github.com/unshiftio/url-parse> |
@@ -288,7 +287,7 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | wrap-ansi | 7.0.0 | MIT | Not declared | chalk/wrap-ansi |
 | wrap-ansi | 9.0.2 | MIT | Not declared | chalk/wrap-ansi |
 | wrappy | 1.0.2 | ISC | Not declared | <https://github.com/npm/wrappy> |
-| ws | 8.21.3 | MIT | Not declared | <https://github.com/websockets/ws> |
+| ws | 8.23.1 | MIT | Not declared | <https://github.com/websockets/ws> |
 | xml | 1.0.1 | MIT | Not declared | <http://github.com/dylang/node-xml> |
 | xml-name-validator | 5.0.0 | Apache-2.0 | Not declared | jsdom/xml-name-validator |
 | xml2js | 0.6.2 | MIT | Not declared | <https://github.com/Leonidas-from-XIV/node-xml2js> |
@@ -298,7 +297,7 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | y18n | 5.0.8 | ISC | Not declared | yargs/y18n |
 | yargs | 15.4.1 | MIT | Not declared | <https://github.com/yargs/yargs> |
 | yargs | 17.7.3 | MIT | Not declared | <https://github.com/yargs/yargs> |
-| yargs | 18.1.0 | MIT | Not declared | <https://github.com/yargs/yargs> |
+| yargs | 18.2.0 | MIT | Not declared | <https://github.com/yargs/yargs> |
 | yargs-parser | 18.1.3 | ISC | Not declared | <https://github.com/yargs/yargs-parser> |
 | yargs-parser | 21.1.1 | ISC | Not declared | <https://github.com/yargs/yargs-parser> |
 | yargs-parser | 22.0.0 | ISC | Not declared | <https://github.com/yargs/yargs-parser> |
@@ -335,7 +334,7 @@ SOFTWARE.
 
 ### Text 2
 
-Applies to: @borewit/text-codec 0.2.2 (LICENSE.txt)
+Applies to: @borewit/text-codec 0.2.3 (LICENSE.txt)
 
 ```text
 The MIT License (MIT)
@@ -403,7 +402,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### Text 5
 
-Applies to: @neteasecloudmusicapienhanced/api 4.40.1 (LICENSE)
+Applies to: @neteasecloudmusicapienhanced/api 4.42.0 (LICENSE)
 
 ```text
 The MIT License (MIT)
@@ -431,7 +430,7 @@ THE SOFTWARE.
 
 ### Text 6
 
-Applies to: @neteasecloudmusicapienhanced/unblockmusic-utils 0.4.4 (LICENSE)
+Applies to: @neteasecloudmusicapienhanced/unblockmusic-utils 0.4.6 (LICENSE)
 
 ```text
 MIT License
@@ -1437,7 +1436,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### Text 14
 
-Applies to: ansi-regex 6.3.0 (license); ansi-styles 6.2.3 (license); file-type 21.3.4 (license); get-east-asian-width 1.6.0 (license); string-width 7.2.0 (license); string-width 7.2.0 (license); string-width 8.2.2 (license); strip-ansi 7.2.0 (license); strip-json-comments 3.1.1 (license); uint8array-extras 1.5.0 (license); wrap-ansi 7.0.0 (license); wrap-ansi 9.0.2 (license)
+Applies to: ansi-regex 6.6.0 (license); ansi-styles 6.2.3 (license); file-type 21.3.4 (license); get-east-asian-width 1.7.0 (license); string-width 7.2.0 (license); string-width 7.2.0 (license); string-width 8.3.0 (license); strip-ansi 7.2.0 (license); strip-json-comments 3.1.1 (license); uint8array-extras 1.6.0 (license); wrap-ansi 7.0.0 (license); wrap-ansi 9.0.2 (license)
 
 ```text
 MIT License
@@ -1592,7 +1591,7 @@ OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### Text 20
 
-Applies to: axios 1.20.0 (LICENSE)
+Applies to: axios 1.22.0 (LICENSE)
 
 ```text
 # Copyright (c) 2014-present Matt Zabriskie & Collaborators
@@ -1606,7 +1605,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### Text 21
 
-Applies to: basic-ftp 5.3.1 (LICENSE.txt)
+Applies to: basic-ftp 6.2.6 (LICENSE.txt)
 
 ```text
 Copyright (c) 2019 Patrick Juchli
@@ -1632,7 +1631,7 @@ SOFTWARE.
 
 ### Text 22
 
-Applies to: body-parser 1.20.8 (LICENSE); body-parser 2.3.0 (LICENSE); type-is 1.6.18 (LICENSE); type-is 2.1.0 (LICENSE)
+Applies to: body-parser 1.20.9 (LICENSE); body-parser 2.4.0 (LICENSE); type-is 1.6.18 (LICENSE); type-is 2.1.0 (LICENSE)
 
 ```text
 (The MIT License)
@@ -1849,7 +1848,7 @@ THE SOFTWARE.
 
 ### Text 31
 
-Applies to: content-disposition 0.5.4 (LICENSE); content-disposition 1.1.0 (LICENSE); forwarded 0.2.0 (LICENSE); media-typer 1.1.0 (LICENSE); media-typer 2.0.0 (LICENSE); vary 1.1.2 (LICENSE)
+Applies to: content-disposition 0.5.4 (LICENSE); content-disposition 2.0.1 (LICENSE); forwarded 0.2.0 (LICENSE); media-typer 1.1.1 (LICENSE); media-typer 2.0.0 (LICENSE); vary 1.1.2 (LICENSE)
 
 ```text
 (The MIT License)
@@ -1878,7 +1877,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### Text 32
 
-Applies to: content-type 1.0.5 (LICENSE); content-type 2.0.0 (LICENSE); content-type 2.1.0 (LICENSE); content-type 2.1.0 (LICENSE)
+Applies to: content-type 1.0.5 (LICENSE); content-type 2.1.0 (LICENSE)
 
 ```text
 (The MIT License)
@@ -2427,7 +2426,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### Text 52
 
-Applies to: encodeurl 2.0.0 (LICENSE)
+Applies to: encodeurl 2.0.3 (LICENSE)
 
 ```text
 (The MIT License)
@@ -2631,7 +2630,7 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### Text 60
 
-Applies to: etag 1.8.1 (LICENSE); proxy-addr 2.0.7 (LICENSE)
+Applies to: etag 1.8.1 (LICENSE); proxy-addr 2.0.8 (LICENSE)
 
 ```text
 (The MIT License)
@@ -2660,7 +2659,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### Text 61
 
-Applies to: express 4.22.2 (LICENSE); express 5.2.1 (LICENSE)
+Applies to: express 4.22.3 (LICENSE); express 5.3.0 (LICENSE)
 
 ```text
 (The MIT License)
@@ -2691,7 +2690,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### Text 62
 
-Applies to: express-fileupload 1.5.2 (LICENSE)
+Applies to: express-fileupload 1.6.0 (LICENSE)
 
 ```text
 The MIT License (MIT)
@@ -2834,7 +2833,7 @@ SOFTWARE.
 
 ### Text 67
 
-Applies to: follow-redirects 1.16.0 (LICENSE)
+Applies to: follow-redirects 1.16.3 (LICENSE)
 
 ```text
 Copyright 2014–present Olivier Lalonde <olalonde@gmail.com>, James Talmage <james@talmage.io>, Ruben Verborgh
@@ -2941,6 +2940,34 @@ THE SOFTWARE.
 
 ### Text 71
 
+Applies to: fzstd 0.1.1 (LICENSE)
+
+```text
+MIT License
+
+Copyright (c) 2020 Arjun Barrett
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### Text 72
+
 Applies to: get-caller-file 2.0.5 (LICENSE.md)
 
 ```text
@@ -2952,7 +2979,7 @@ Permission to use, copy, modify, and/or distribute this software for any purpose
 THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### Text 72
+### Text 73
 
 Applies to: get-intrinsic 1.3.0 (LICENSE)
 
@@ -2980,7 +3007,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 73
+### Text 74
 
 Applies to: get-proto 1.0.1 (LICENSE)
 
@@ -3008,7 +3035,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 74
+### Text 75
 
 Applies to: gopd 1.2.0 (LICENSE)
 
@@ -3036,7 +3063,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 75
+### Text 76
 
 Applies to: has-symbols 1.1.0 (LICENSE)
 
@@ -3064,7 +3091,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 76
+### Text 77
 
 Applies to: has-tostringtag 1.0.2 (LICENSE)
 
@@ -3092,7 +3119,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 77
+### Text 78
 
 Applies to: hasown 2.0.4 (LICENSE)
 
@@ -3120,7 +3147,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 78
+### Text 79
 
 Applies to: http-errors 2.0.1 (LICENSE)
 
@@ -3149,9 +3176,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 79
+### Text 80
 
-Applies to: iconv-lite 0.4.24 (LICENSE); iconv-lite 0.6.3 (LICENSE); iconv-lite 0.7.2 (LICENSE)
+Applies to: iconv-lite 0.4.24 (LICENSE); iconv-lite 0.6.3 (LICENSE); iconv-lite 0.7.3 (LICENSE)
 
 ```text
 Copyright (c) 2011 Alexander Shtuchkin
@@ -3176,7 +3203,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 80
+### Text 81
 
 Applies to: ieee754 1.2.1 (LICENSE)
 
@@ -3194,7 +3221,7 @@ Redistribution and use in source and binary forms, with or without modification,
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 81
+### Text 82
 
 Applies to: inherits 2.0.4 (LICENSE)
 
@@ -3216,9 +3243,9 @@ OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### Text 82
+### Text 83
 
-Applies to: ip-address 10.7.0 (LICENSE)
+Applies to: ip-address 10.7.7 (LICENSE)
 
 ```text
 Copyright (C) 2011 by Beau Gunderson
@@ -3242,7 +3269,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 83
+### Text 84
 
 Applies to: ipaddr.js 1.9.1 (LICENSE)
 
@@ -3268,7 +3295,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 84
+### Text 85
 
 Applies to: is-promise 4.0.0 (LICENSE)
 
@@ -3294,7 +3321,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 85
+### Text 86
 
 Applies to: joycon 3.1.1 (LICENSE)
 
@@ -3322,7 +3349,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 86
+### Text 87
 
 Applies to: jsdom 24.1.3 (LICENSE.txt)
 
@@ -3351,7 +3378,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 87
+### Text 88
 
 Applies to: lru-cache 10.4.3 (LICENSE)
 
@@ -3373,7 +3400,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
 IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### Text 88
+### Text 89
 
 Applies to: media-typer 0.3.0 (LICENSE)
 
@@ -3402,7 +3429,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 89
+### Text 90
 
 Applies to: merge-descriptors 1.0.3 (LICENSE)
 
@@ -3432,7 +3459,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 90
+### Text 91
 
 Applies to: merge-descriptors 2.0.0 (license)
 
@@ -3450,7 +3477,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 91
+### Text 92
 
 Applies to: methods 1.1.2 (LICENSE)
 
@@ -3480,7 +3507,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 92
+### Text 93
 
 Applies to: mime 1.6.0 (LICENSE)
 
@@ -3508,7 +3535,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 93
+### Text 94
 
 Applies to: mime-db 1.52.0 (LICENSE); mime-db 1.52.0 (LICENSE); mime-db 1.54.0 (LICENSE)
 
@@ -3538,7 +3565,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 94
+### Text 95
 
 Applies to: mri 1.1.4 (license.md)
 
@@ -3566,7 +3593,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 95
+### Text 96
 
 Applies to: ms 2.0.0 (license.md)
 
@@ -3594,7 +3621,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 96
+### Text 97
 
 Applies to: ms 2.1.3 (license.md)
 
@@ -3622,9 +3649,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 97
+### Text 98
 
-Applies to: music-metadata 11.15.0 (LICENSE.txt); token-types 6.1.2 (LICENSE.txt); win-guid 0.2.1 (LICENSE.txt)
+Applies to: music-metadata 11.16.1 (LICENSE.txt); token-types 6.2.0 (LICENSE.txt); win-guid 0.2.1 (LICENSE.txt)
 
 ```text
 The MIT License (MIT)
@@ -3638,9 +3665,9 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 98
+### Text 99
 
-Applies to: negotiator 0.6.3 (LICENSE); negotiator 1.0.0 (LICENSE)
+Applies to: negotiator 0.6.3 (LICENSE); negotiator 1.1.0 (LICENSE)
 
 ```text
 (The MIT License)
@@ -3669,7 +3696,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 99
+### Text 100
 
 Applies to: netmask 2.1.1 (LICENSE.md)
 
@@ -3697,9 +3724,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 100
+### Text 101
 
-Applies to: node-forge 1.4.0 (LICENSE)
+Applies to: node-forge 1.4.4 (LICENSE)
 
 ```text
 You may use the Forge project under the terms of either the BSD License or the
@@ -4034,7 +4061,7 @@ PROGRAMS), EVEN IF SUCH HOLDER OR OTHER PARTY HAS BEEN ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGES.
 ```
 
-### Text 101
+### Text 102
 
 Applies to: node-windows 1.0.0-beta.8 (LICENSE)
 
@@ -4070,7 +4097,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 102
+### Text 103
 
 Applies to: nwsapi 2.2.27 (LICENSE)
 
@@ -4099,9 +4126,9 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 103
+### Text 104
 
-Applies to: object-inspect 1.13.4 (LICENSE)
+Applies to: object-inspect 1.14.0 (LICENSE)
 
 ```text
 MIT License
@@ -4127,7 +4154,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 104
+### Text 105
 
 Applies to: on-exit-leak-free 0.2.0 (LICENSE)
 
@@ -4155,9 +4182,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 105
+### Text 106
 
-Applies to: on-finished 2.4.1 (LICENSE)
+Applies to: on-finished 2.4.2 (LICENSE)
 
 ```text
 (The MIT License)
@@ -4185,7 +4212,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 106
+### Text 107
 
 Applies to: once 1.4.0 (LICENSE); wrappy 1.0.2 (LICENSE)
 
@@ -4207,7 +4234,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
 IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### Text 107
+### Text 108
 
 Applies to: parse5 7.3.0 (LICENSE)
 
@@ -4233,7 +4260,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 108
+### Text 109
 
 Applies to: parseurl 1.3.3 (LICENSE)
 
@@ -4263,7 +4290,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 109
+### Text 110
 
 Applies to: pino 6.14.0 (LICENSE)
 
@@ -4294,7 +4321,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 110
+### Text 111
 
 Applies to: pino-abstract-transport 0.5.0 (LICENSE)
 
@@ -4322,7 +4349,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 111
+### Text 112
 
 Applies to: pino-pretty 7.6.1 (LICENSE)
 
@@ -4352,7 +4379,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 112
+### Text 113
 
 Applies to: pino-std-serializers 3.2.0 (LICENSE)
 
@@ -4366,7 +4393,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 113
+### Text 114
 
 Applies to: pngjs 5.0.0 (LICENSE)
 
@@ -4393,7 +4420,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 114
+### Text 115
 
 Applies to: process-warning 1.0.0 (LICENSE)
 
@@ -4419,33 +4446,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-```
-
-### Text 115
-
-Applies to: proxy-from-env 2.1.0 (LICENSE)
-
-```text
-The MIT License
-
-Copyright (C) 2016-2018 Rob Wu <rob@robwu.nl>
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of
-this software and associated documentation files (the "Software"), to deal in
-the Software without restriction, including without limitation the rights to
-use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
-of the Software, and to permit persons to whom the Software is furnished to do
-so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
-FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
-COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
-IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
-CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
 ### Text 116
@@ -4482,7 +4482,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### Text 118
 
-Applies to: qs 6.15.3 (LICENSE.md); qs 6.16.0 (LICENSE.md)
+Applies to: qs 6.16.2 (LICENSE.md); qs 6.17.1 (LICENSE.md)
 
 ```text
 BSD 3-Clause License
@@ -4574,7 +4574,7 @@ SOFTWARE.
 
 ### Text 121
 
-Applies to: range-parser 1.2.1 (LICENSE)
+Applies to: range-parser 1.2.1 (LICENSE); range-parser 1.3.0 (LICENSE)
 
 ```text
 (The MIT License)
@@ -4633,7 +4633,7 @@ THE SOFTWARE.
 
 ### Text 123
 
-Applies to: readable-stream 3.6.2 (LICENSE); string_decoder 1.3.0 (LICENSE)
+Applies to: readable-stream 3.6.2 (LICENSE); string_decoder 1.4.0 (LICENSE)
 
 ```text
 Node.js is licensed for use as follows:
@@ -4759,7 +4759,7 @@ IN THE SOFTWARE.
 
 ### Text 127
 
-Applies to: router 2.2.0 (LICENSE)
+Applies to: router 2.3.0 (LICENSE)
 
 ```text
 (The MIT License)
@@ -5360,7 +5360,7 @@ THE SOFTWARE.
 
 ### Text 146
 
-Applies to: strtok3 10.3.5 (LICENSE.txt)
+Applies to: strtok3 10.8.0 (LICENSE.txt)
 
 ```text
 MIT License
@@ -5751,7 +5751,7 @@ THIS SOFTWARE.
 
 ### Text 161
 
-Applies to: ws 8.21.3 (LICENSE)
+Applies to: ws 8.23.1 (LICENSE)
 
 ```text
 Copyright (c) 2011 Einar Otto Stangvik <einaros@gmail.com>
@@ -6089,7 +6089,7 @@ THIS SOFTWARE.
 
 ### Text 168
 
-Applies to: yargs 15.4.1 (LICENSE); yargs 17.7.3 (LICENSE); yargs 18.1.0 (LICENSE)
+Applies to: yargs 15.4.1 (LICENSE); yargs 17.7.3 (LICENSE); yargs 18.2.0 (LICENSE)
 
 ```text
 MIT License

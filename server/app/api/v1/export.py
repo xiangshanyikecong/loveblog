@@ -3079,7 +3079,9 @@ async def restore_backup(
                 if src.is_dir():
                     try:
                         dst.mkdir(parents=True, exist_ok=True)
-                    except FileExistsError:
+                    except (FileExistsError, NotADirectoryError):
+                        # 一个已存在的同名文件挡住了目录：Windows 抛 FileExistsError，
+                        # POSIX 在递归创建父目录时抛 NotADirectoryError（errno 20）。
                         blocked_dirs.add(str(rel))
                         logger.info(
                             "Uploads restore skips archive directory %s: blocked by an existing file",
@@ -3105,7 +3107,7 @@ async def restore_backup(
                     continue
                 try:
                     dst.parent.mkdir(parents=True, exist_ok=True)
-                except FileExistsError:
+                except (FileExistsError, NotADirectoryError):
                     blocked_dirs.add(str(rel.parent))
                     skipped_uploads += 1
                     continue
