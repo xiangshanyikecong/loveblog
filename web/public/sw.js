@@ -23,7 +23,10 @@ const CACHE_NAME = "love-node-v1";
 // 改名让 activate 时整份作废，不必等用户手动清缓存。
 // v2 → v3：旧谓词逐字比较 "password_protected"，认不出时光轴/活动那套首字母
 // 大写的枚举 "Encrypted"（见 §2.1），那份响应可能已经落盘。同样靠改名整份作废。
-const RUNTIME_CACHE_NAME = "love-node-runtime-v3";
+// v3 → v4：v3 里的 /uploads/ 图片只凭应用追加的 love_cache=public 查询参数就
+// 落盘过——那是客户端自证，不是服务端证明（见 §7.1）。改用服务端响应头
+// X-Love-Media-Cache: public 作硬条件后，旧条目来源已不可信，整份作废。
+const RUNTIME_CACHE_NAME = "love-node-runtime-v4";
 const RUNTIME_CACHE_MAX_ENTRIES = 300;
 const APP_SHELL = ["/", "/index.html", "/manifest.webmanifest", "/icons/icon.svg", "/icons/icon-maskable.svg"];
 
@@ -102,7 +105,11 @@ function isProtectedVisibilityValue(value) {
   return normalized === PROTECTED_VISIBILITY || normalized === "encrypted" || normalized === "unknown";
 }
 
-/** 响应体里是否含密码保护/加密内容（逐资源判，命中一条即整份视为受保护）。 */
+/**
+ * 响应体里是否含密码保护/加密内容（逐资源判，命中一条即整份视为受保护）。
+ * 与 src/lib/offline/snapshots.js 的同名判定保持一致（SW 是独立脚本，无法 import）。
+ * 载荷自带访问密码字段也算受保护：口令进缓存就是明文躺在本机。
+ */
 function isProtectedContentPayload(value, depth = 0) {
   if (!value || typeof value !== "object" || depth > 6) return false;
   if (Array.isArray(value)) {
@@ -110,7 +117,37 @@ function isProtectedContentPayload(value, depth = 0) {
   }
   if (value.requires_password === true || value.is_encrypted === true) return true;
   if (isProtectedVisibilityValue(value.visibility)) return true;
+  if (hasAccessPasswordField(value, depth)) return true;
   return Object.values(value).some((entry) => isProtectedContentPayload(entry, depth + 1));
+}
+
+const ACCESS_PASSWORD_FIELDS = ["password", "access_password", "content_password"];
+
+function hasAccessPasswordField(value, depth = 0) {
+  if (!value || typeof value !== "object" || depth > 6) return false;
+  if (Array.isArray(value)) {
+    return value.some((entry) => hasAccessPasswordField(entry, depth + 1));
+  }
+  for (const field of ACCESS_PASSWORD_FIELDS) {
+    const raw = value[field];
+    if (typeof raw === "string" && raw.trim()) return true;
+  }
+  return Object.values(value).some((entry) => hasAccessPasswordField(entry, depth + 1));
+}
+
+/**
+ * 媒体能否进运行时缓存：两个条件缺一不可。
+ * 1. 应用按**数据**（visibility === "public" 的响应）标记过这条 URL；
+ * 2. 服务端在响应里自己声明这是匿名可访问的公开媒体
+ *    （`X-Love-Media-Cache: public`，由 /uploads 的逐文件鉴权顺带算出）。
+ * 查询参数只是应用侧的意图提示，**不是**公开性的证明：已登录用户请求私有图片
+ * 同样拿到 200，只认参数就会把私有媒体写进按 URL 索引、跨账号共享的缓存里。
+ * 真正的判据是服务端这条头——它只在"匿名也能访问"时出现。
+ */
+const SERVER_MEDIA_CACHE_HEADER = "x-love-media-cache";
+
+function isServerAttestedPublicMedia(res) {
+  return String(res?.headers?.get(SERVER_MEDIA_CACHE_HEADER) || "").toLowerCase() === "public";
 }
 
 /** 媒体是否由应用显式标记为公开可缓存（标记来自数据，不来自请求头）。 */
@@ -123,8 +160,92 @@ function isImagePathResponse(res) {
   return type.startsWith("image/");
 }
 
+// ---- 受保护响应的善后（§7.1）----
+//
+// "这份内容不许落盘"必须同时做到三件事：拒写新副本、删掉本机之前那份明文副本、
+// 以及挡住更早发出但更晚落盘的在途响应把旧正文写回来。第三条是竞态：文章改成
+// 密码保护之前发出的请求，其响应可能晚于改保护之后的请求到达，没有栅栏的话缓存
+// 会重新出现一份旧正文，network-first 在断网时就会把它交出去。
+//
+// 栅栏是内存里的、按资源路径（去掉 love_uid 变体）计时失效的：只在一段短窗口内
+// 拦截写回，不给"这条资源永远不再被缓存"的副作用。SW 重启即清空——重启意味着
+// 页面重新拉取，判据会重新算一遍。
+const PROTECTED_FENCE_MS = 30000;
+const protectedFences = new Map();
+const UPLOAD_REF_PATTERN = /\/uploads\/[^"'()\s<>?#,;&=\\]*/g;
+
+function fenceKeyOf(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    parsed.searchParams.delete("love_uid"); // 同一资源的账号变体共用一把栅栏
+    return parsed.pathname;
+  } catch {
+    return String(rawUrl || "");
+  }
+}
+
+const ALL_MEDIA_FENCE = "*";
+
+function isFenced(rawUrl) {
+  const now = Date.now();
+  const blanket = protectedFences.get(ALL_MEDIA_FENCE);
+  if (blanket && blanket > now && String(rawUrl).includes("/uploads/")) return true;
+  const until = protectedFences.get(fenceKeyOf(rawUrl));
+  if (!until) return false;
+  if (until > now) return true;
+  protectedFences.delete(fenceKeyOf(rawUrl));
+  return false;
+}
+
+/** 从受保护载荷里抠出它引用过的 /uploads/ 路径，一并清掉本机那份图片副本。 */
+function collectUploadRefs(value, out = [], depth = 0) {
+  if (depth > 6 || value == null) return out;
+  if (typeof value === "string") {
+    for (const match of value.matchAll(UPLOAD_REF_PATTERN)) out.push(match[0]);
+    return out;
+  }
+  if (Array.isArray(value)) {
+    for (const entry of value) collectUploadRefs(entry, out, depth + 1);
+    return out;
+  }
+  if (typeof value === "object") {
+    for (const entry of Object.values(value)) collectUploadRefs(entry, out, depth + 1);
+  }
+  return out;
+}
+
+async function purgeProtectedCopies(req, payload, epoch = cacheEpoch) {
+  fenceProtectedResource(req.url);
+  if (epoch !== cacheEpoch) return;
+  try {
+    const cache = await caches.open(RUNTIME_CACHE_NAME);
+    const target = fenceKeyOf(req.url);
+    const refs = new Set(collectUploadRefs(payload));
+    const keys = await cache.keys();
+    await Promise.all(
+      keys
+        .filter((entry) => {
+          if (fenceKeyOf(entry.url) === target) return true;
+          try {
+            return refs.has(new URL(entry.url).pathname);
+          } catch {
+            return false;
+          }
+        })
+        .map((entry) => cache.delete(entry)),
+    );
+  } catch {
+    // 清理失败不阻塞真实响应；下一次判定还会再清。
+  }
+}
+
+function fenceProtectedResource(rawUrl) {
+  protectedFences.set(fenceKeyOf(rawUrl), Date.now() + PROTECTED_FENCE_MS);
+}
+
 async function putRuntimeCache(req, res, epoch = cacheEpoch) {
   if (epoch !== cacheEpoch) return;
+  if (isFenced(req.url)) return; // 该资源刚被判为受保护：在途旧响应不许写回
   const cache = await caches.open(RUNTIME_CACHE_NAME);
   // caches.open 期间可能刚好登出：再核对一次，避免把缓存重新建回来。
   if (epoch !== cacheEpoch) return;
@@ -143,7 +264,11 @@ function cacheApiResponseUnlessProtected(req, res, epoch = cacheEpoch) {
   return Promise.resolve()
     .then(async () => {
       const payload = await res.clone().json();
-      if (isProtectedContentPayload(payload)) return;
+      if (isProtectedContentPayload(payload)) {
+        // 与快照入口同一套动作：拒写 + 删除既有副本 + 立栅栏（§7.1）。
+        await purgeProtectedCopies(req, payload, epoch);
+        return;
+      }
       await putRuntimeCache(req, res, epoch);
     })
     .catch(() => {});
@@ -189,7 +314,46 @@ self.addEventListener("activate", (event) => {
 
 // 登出清库联动：页面通过 postMessage 通知 SW 清空运行时缓存（图片 +
 // 只读 API 快照）。应用壳是公开静态资源，无需清理。覆盖共享电脑场景。
+/**
+ * 清掉运行时缓存里的媒体（应用发来 LOVE_PURGE_MEDIA_CACHE 时）。
+ * 应用是唯一知道"这篇内容刚刚变成受保护"的地方：SW 只能看到那一份响应体，
+ * 而受保护响应通常已经不含配图地址，靠载荷里的引用删不干净。整批清媒体是
+ * 可接受的代价——触发点必然在线（刚拿到响应），代价只是重新拉一次图片。
+ */
+async function purgeCachedMedia(paths) {
+  fenceAllMedia(paths);
+  const cache = await caches.open(RUNTIME_CACHE_NAME);
+  const keys = await cache.keys();
+  const wanted = Array.isArray(paths) && paths.length ? new Set(paths) : null;
+  await Promise.all(
+    keys
+      .filter((entry) => {
+        try {
+          const pathname = new URL(entry.url).pathname;
+          if (!pathname.startsWith("/uploads/")) return false;
+          return !wanted || wanted.has(pathname);
+        } catch {
+          return false;
+        }
+      })
+      .map((entry) => cache.delete(entry)),
+  );
+}
+
+/** 应用登记的公开媒体在判定变更后一律立栅栏，挡住仍在途的图片响应写回。 */
+function fenceAllMedia(paths) {
+  const until = Date.now() + PROTECTED_FENCE_MS;
+  if (Array.isArray(paths) && paths.length) {
+    for (const path of paths) protectedFences.set(path, until);
+    return;
+  }
+  protectedFences.set(ALL_MEDIA_FENCE, until);
+}
+
 self.addEventListener("message", (event) => {
+  if (event.data?.type === "LOVE_PURGE_MEDIA_CACHE") {
+    event.waitUntil(purgeCachedMedia(event.data?.paths).catch(() => {}));
+  }
   if (event.data?.type === "LOVE_CLEAR_OFFLINE_CACHE") {
     cacheEpoch += 1;
     const epoch = cacheEpoch;
@@ -211,8 +375,11 @@ self.addEventListener("message", (event) => {
 //   Only requests the app marked with love_uid are intercepted, so entries are
 //   partitioned per account; responses whose body marks password-protected
 //   content are never written.
-// - /uploads/ media: cache-first (bounded) **only** when the app itself
-//   marked the URL public (love_cache=public); everything else is never cached.
+// - /uploads/ media: cache-first (bounded) **only** when the app marked the URL
+//   public (love_cache=public) *and* the response itself is attested public by
+//   the server (X-Love-Media-Cache: public); everything else is never cached.
+// - A response whose body is protected purges its own stale copies (JSON +
+//   /uploads/ refs it mentions) and fences the resource against in-flight writes.
 // - Everything else (writes, auth, listen, admin, push, cross-origin):
 //   network only (never cache).
 self.addEventListener("fetch", (event) => {
@@ -242,9 +409,9 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Uploads (images): 默认**不缓存**。只有应用按数据（visibility === "public"）
-  // 显式标记过公开的图片才走 cache-first；私有/密码保护文章的图片既不进缓存，
-  // 也不会被离线回退读出来（缓存键就带不上标记，天然对不上）。
+  // Uploads (images): 默认**不缓存**。要落盘必须同时满足"应用按数据标记过公开"
+  // 与"服务端在这条响应里自己声明匿名可访问"（§7.1）。私有/密码保护文章的图片
+  // 既不进缓存，也不会被离线回退读出来（缓存键就带不上标记，天然对不上）。
   if (url.pathname.startsWith("/uploads/")) {
     if (!isAppMarkedPublicMedia(url)) return;
     const epoch = cacheEpoch;
@@ -252,7 +419,13 @@ self.addEventListener("fetch", (event) => {
       caches.match(req).then((cached) => {
         if (cached) return cached;
         return fetch(req).then((res) => {
-          if (res && res.status === 200 && isImagePathResponse(res)) {
+          if (
+            res &&
+            res.status === 200 &&
+            isImagePathResponse(res) &&
+            isServerAttestedPublicMedia(res) &&
+            !isFenced(req.url)
+          ) {
             event.waitUntil(putRuntimeCache(req, res, epoch).catch(() => {}));
           }
           return res;

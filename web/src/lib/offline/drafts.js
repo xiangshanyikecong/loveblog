@@ -29,8 +29,15 @@
 // 2. **受保护文章的草稿不落盘**：可见性是密码保护/加密（含认不出的取值）时拒写，
 //    并顺手删掉本机已有的那一份——文章改成密码保护之后，之前存的明文草稿不能留下。
 
-import { forgetIdMapping, lookupIdMapping, offlineStore, rememberIdMapping } from "./db";
-import { isProtectedVisibilityValue } from "./snapshots";
+import {
+  currentAccountUid,
+  forgetIdMapping,
+  lookupIdMapping,
+  lookupIdMappingRecord,
+  offlineStore,
+  rememberIdMapping,
+} from "./db";
+import { isProtectedVisibilityValue, normalizeVisibility, purgeCachedPublicMedia } from "./snapshots";
 
 const DRAFT_PREFIX = "article:";
 const ARTICLE_ID_KIND = "article";
@@ -38,11 +45,7 @@ const UID_KEY_PREFIX = "uid:";
 
 /** 草稿键用的账号标识：与聊天草稿同一个 `love_uid`（/v1/auth/me 成功后写入、登出即删）。 */
 function currentDraftUid() {
-  try {
-    return globalThis.localStorage?.getItem("love_uid") || null;
-  } catch {
-    return null;
-  }
+  return currentAccountUid();
 }
 
 /** 本地创作句柄：未落库的新文章统一用 "new"，与草稿键保持同构。 */
@@ -119,8 +122,9 @@ export async function saveArticleDraft({
   if (!key) return false;
   try {
     if (draftContentIsProtected({ visibility, isEncrypted, requiresPassword })) {
-      // 受保护内容拒写，同时清掉旧副本（§5.1）。
+      // 受保护内容拒写，同时清掉旧副本（§5.1）；SW 那边当年存过的公开配图也一起请它清掉。
       await store.delete(key);
+      purgeCachedPublicMedia();
       return false;
     }
     if (!String(title || "").trim() && !String(content || "").trim()) {
@@ -186,13 +190,18 @@ export async function removeArticleDraft(aid) {
  * - 草稿的 `baseVersion` 与服务端当前版本不同：草稿不是从这份服务端内容派生
  *   的，无从证明它已包含服务端的改动 → 提示恢复（保存时走既有 If-Match 冲突
  *   流程，覆盖与否由用户裁决）；
- * - 版本相同：只有内容也确实不同才提示，完全一致说明草稿已经落库过。
+ * - 版本相同：标题/正文/可见性也确实相同才跳过，完全一致说明草稿已经落库过。
+ *
+ * 可见性也参与判定：草稿记的是编辑态的 `visibility`，用户只把文章从公开改成
+ * 私有（没动标题正文）时，服务端版本可能确实没变（改动尚未提交），只比正文会
+ * 把这份唯一未同步的改动静默删掉。受保护取值本来就不落盘（§5.1），这里能比到
+ * 的一定是 public/private/partners_only 这类可落盘的可见性。
  *
  * `serverUpdatedAt` 字段仅作诊断记录，判定不再使用它。
  */
 export function draftIsWorthRestoring(
   draft,
-  { serverVersion = null, savedTitle = null, savedContent = null } = {},
+  { serverVersion = null, savedTitle = null, savedContent = null, serverVisibility = null } = {},
 ) {
   if (!draft) return false;
   const draftTitle = String(draft.title || "");
@@ -200,6 +209,12 @@ export function draftIsWorthRestoring(
   if (!draftTitle.trim() && !draftContent.trim()) return false;
   if (serverVersion == null) return true;
   if (draft.baseVersion == null || draft.baseVersion !== serverVersion) return true;
+  const draftVisibility = draft.visibility == null ? null : String(draft.visibility);
+  const remoteVisibility = serverVisibility == null ? null : String(serverVisibility);
+  if (draftVisibility && remoteVisibility) {
+    // 两边枚举拼法不同源（文章小写下划线），比较前统一归一化。
+    if (normalizeVisibility(draftVisibility) !== normalizeVisibility(remoteVisibility)) return true;
+  }
   if (savedTitle == null && savedContent == null) return false;
   return draftTitle !== String(savedTitle ?? "") || draftContent !== String(savedContent ?? "");
 }
@@ -209,8 +224,9 @@ export function draftIsWorthRestoring(
  *
  * 服务端保存成功后不能无条件删草稿：保存请求发出后用户可能继续输入，防抖
  * 写入的那份草稿比刚保存的内容更新，是唯一副本，删掉等于丢稿。只有内容与
- * 本次保存完全一致时才允许清理。只比较会写进草稿的字段（标题/正文），
- * 标签、可见性等编辑态不落草稿。
+ * 本次保存完全一致时才允许清理。这里只比标题/正文：标签与可见性确实也会
+ * 落草稿（§4.2），但服务端保存成功后响应里带的是**已生效**的那一份，标题正文
+ * 相同而可见性不同的情况由 §5.2 的恢复判据兜住，不影响"能否删键"的判定。
  */
 export function draftMatchesSaved(draft, { title = null, content = null } = {}) {
   if (!draft) return false;
@@ -228,12 +244,18 @@ export function draftMatchesSaved(draft, { title = null, content = null } = {}) 
 // 「草稿句柄 → 服务端 id」写进 IndexedDB，并把草稿键从 article:new 迁到
 // article:<aid>；编辑器和队列后续的写操作都按这个映射改走服务端真实 id。
 
-/** 记录映射并迁移草稿键；服务端 id 缺失或与本地句柄相同时什么都不做。 */
-export async function bindDraftToServerAid(localAid, serverAid) {
+/**
+ * 记录映射并迁移草稿键；服务端 id 缺失或与本地句柄相同时什么都不做。
+ *
+ * `serverVersion` 是创建响应带回的服务端版本号，队列把它当后续更新的
+ * `If-Match`（§5.2）：刚建好的那一篇也是"有基准"的，不带版本就等于放弃乐观锁，
+ * 创建与更新之间若有第三方改动会被静默覆盖。
+ */
+export async function bindDraftToServerAid(localAid, serverAid, serverVersion = null) {
   const from = normalizeLocalAid(localAid);
   const to = serverAid == null || serverAid === "" ? null : String(serverAid);
   if (!to || from === to) return false;
-  const mapped = await rememberIdMapping(ARTICLE_ID_KIND, from, to);
+  const mapped = await rememberIdMapping(ARTICLE_ID_KIND, from, to, { serverVersion });
   await moveArticleDraft(from, to);
   return mapped;
 }
@@ -241,6 +263,16 @@ export async function bindDraftToServerAid(localAid, serverAid) {
 /** 查这次本地创作最终落在服务端的哪个 aid；没有映射时返回 null。 */
 export async function resolveDraftServerAid(localAid) {
   return lookupIdMapping(ARTICLE_ID_KIND, normalizeLocalAid(localAid));
+}
+
+/**
+ * 同上，但带回映射记录的 `serverVersion`，供队列把创建后的更新接上乐观锁。
+ * 账号身份未知或映射属于别人时返回 null（db.js 的键作用域已挡住，这里是二次校验）。
+ */
+export async function resolveDraftServerBinding(localAid) {
+  const record = await lookupIdMappingRecord(ARTICLE_ID_KIND, normalizeLocalAid(localAid));
+  if (!record) return null;
+  return { serverAid: record.serverId ?? null, serverVersion: record.serverVersion ?? null };
 }
 
 /** 映射已被消费（编辑器已接管服务端 id）后删除，避免认领给下一次新建。 */

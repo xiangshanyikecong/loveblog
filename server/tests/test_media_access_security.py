@@ -253,5 +253,115 @@ class MediaAccessSecurityTests(unittest.TestCase):
         self.assertEqual(response.status_code, 401, response.text)
 
 
+    def test_public_media_carries_server_cache_attestation(self) -> None:
+        """公开配图的缓存资格由服务端签名，客户端自证不算（设计文档 §7.1）。
+
+        断网看图要求浏览器缓存与 Service Worker 能把这份文件留在本机；一旦内容其实
+        只对伴侣可见或靠口令打开，响应就必须回到 no-store——否则共享电脑上换一个人
+        登录，就继承了上一个人在本地存下的私密图片。
+        """
+        _public, public_url = self._file("security-tests", f"cache-public-{uuid4().hex}.jpg")
+        _hidden, hidden_url = self._file("security-tests", f"cache-partner-{uuid4().hex}.jpg")
+        db = self.SessionLocal()
+        public_article = Article(
+            aid="cache-public-article",
+            author_id=self.partner_id,
+            title="Public cover",
+            status=ArticleStatus.published,
+            visibility=ContentVisibility.public,
+            cover_url=public_url,
+        )
+        partner_article = Article(
+            aid="cache-partner-article",
+            author_id=self.partner_id,
+            title="Partners only",
+            status=ArticleStatus.published,
+            visibility=ContentVisibility.partners_only,
+            cover_url=hidden_url,
+        )
+        db.add_all([public_article, partner_article])
+        db.commit()
+        sync_article_upload_references(db, public_article)
+        sync_article_upload_references(db, partner_article)
+        db.commit()
+        db.close()
+
+        anon = self.client.get(public_url)
+        self.assertEqual(anon.status_code, 200, anon.text)
+        self.assertEqual(anon.headers.get("x-love-media-cache"), "public")
+        self.assertIn("public", anon.headers.get("cache-control", ""))
+
+        # 伴侣可见：登录用户读得到，但它不是公共内容 → 不给公开缓存资格。
+        owned = self.client.get(hidden_url, headers={"Authorization": f"Bearer {self.token}"})
+        self.assertEqual(owned.status_code, 200, owned.text)
+        self.assertEqual(owned.headers.get("x-love-media-cache"), "private")
+
+    def test_password_gated_media_is_not_marked_publicly_cacheable(self) -> None:
+        """口令会话证明的是"知道密码"，不是"内容公开"。"""
+        _secret, secret_url = self._file("security-tests", f"cache-gated-{uuid4().hex}.jpg")
+        db = self.SessionLocal()
+        gated = Article(
+            aid="cache-gated-article",
+            author_id=self.partner_id,
+            title="Gated",
+            status=ArticleStatus.published,
+            visibility=ContentVisibility.password_protected,
+            password_hash=get_password_hash("correct horse"),
+            cover_url=secret_url,
+        )
+        db.add(gated)
+        db.commit()
+        sync_article_upload_references(db, gated)
+        db.commit()
+        db.close()
+
+        # 口令走一次详情换取访问凭据（与浏览器行为一致），再取配图。
+        challenged = self.client.get(
+            "/v1/articles/cache-gated-article",
+            headers={"X-Content-Password": "correct horse"},
+        )
+        self.assertEqual(challenged.status_code, 200, challenged.text)
+
+        media = self.client.get(secret_url)
+        self.assertEqual(media.status_code, 200, media.text)
+        self.assertEqual(media.headers.get("x-love-media-cache"), "private")
+        self.assertNotIn("public", media.headers.get("cache-control", ""))
+
+    def test_offline_queue_owner_header_is_enforced(self) -> None:
+        """离线写队列必须绑定到入队账号（设计文档 §6.2）。
+
+        客户端"登出即清库"挡不住崩溃、清库失败与多标签页并发：同机换账号后，队列里
+        那些对新账号也合法的写操作会把上一个人在离线时写的正文以新人身份入库。
+        """
+        stale = self.client.post(
+            "/v1/articles",
+            json={"title": "上一个账号的离线草稿"},
+            headers={
+                "Authorization": f"Bearer {self.other_token}",
+                "X-Offline-Owner": self.partner.uid,
+            },
+        )
+        self.assertEqual(stale.status_code, 403, msg=stale.text)
+        self.assertEqual(stale.json()["detail"]["code"], "outbox_owner_mismatch")
+
+        owned = self.client.post(
+            "/v1/articles",
+            json={"title": "自己的离线草稿"},
+            headers={
+                "Authorization": f"Bearer {self.other_token}",
+                "X-Offline-Owner": self.other_partner.uid,
+            },
+        )
+        self.assertEqual(owned.status_code, 201, msg=owned.text)
+
+        # 不带该头 = 普通在线请求，行为不变。
+        plain = self.client.post(
+            "/v1/articles",
+            json={"title": "在线新建"},
+            headers={"Authorization": f"Bearer {self.token}"},
+        )
+        self.assertEqual(plain.status_code, 201, msg=plain.text)
+
+
 if __name__ == "__main__":
     unittest.main()
