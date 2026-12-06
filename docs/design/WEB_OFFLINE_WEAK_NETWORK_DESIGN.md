@@ -107,13 +107,31 @@ flush 引擎（online/visibilitychange/focus 触发）────────�
 
 ```js
 // store: drafts —— 写作草稿（P0）
-{ key: "uid:<love_uid>:article:new" | "uid:<love_uid>:article:<aid>",
+{ key: "uid:<love_uid>:article:local:<localId>" | "uid:<love_uid>:article:<aid>",
                                           // 主键。**必须带账号段**：`love_uid` 由
                                           // stores/auth.js 在 /v1/auth/me 成功后写入、
                                           // 登出即删。不带账号段时，同一浏览器里 A 留下
                                           // 的新建草稿会被 B 打开编辑器时命中并恢复
                                           // （§5.2 的判据只有"键是否存在"）。换账号登录
                                           // 不改键，A 的草稿原地留着等 A 回来，B 读不到。
+                                          // 拿不到 `love_uid` 时**不落盘也不读**（键为
+                                          // null）：共享电脑上宁可少一次自动保存，也不能
+                                          // 让下一个人看到上一个人在写什么。
+                                          // 未落库的新文章用 `article:local:<localId>` 而
+                                          // **不是**共用的 `article:new`：同一账号在两个标
+                                          // 签页各写一篇时，共用键会让后一次保存覆盖前一次，
+                                          // 重开只能找回一篇。句柄由 `useLocalDraftHandle()`
+                                          // 分配，存放在 **sessionStorage**（`love:draft:new-handle`）
+                                          // ——内存句柄活不过刷新/崩溃（正是 P0 要防的场景），
+                                          // localStorage 又回到跨标签页共用；sessionStorage 天
+                                          // 然按标签页隔离，同页刷新后仍找回自己那一篇。拿
+                                          // 到服务端 `aid` 后 `releaseLocalDraftHandle()` 释
+                                          // 放，从"未提交草稿"列表改选另一篇时 `adoptLocalDraftHandle()`
+                                          // 换成被选中那一篇的句柄。旧版本把未落库的新文章
+                                          // 统一写成 `article:new`，这类带账号段的遗留键仍能
+                                          // 被读出并迁到服务端 id，新写入不再产生；不带账号
+                                          // 段的旧键不迁移、不认领，读写草稿时首次触发一次整
+                                          // 批删除（同 §4.2 快照的处置）。
   ownerUid: string | null,                // 写入当时的 uid，与键里的账号段同源；
                                           // 读取时再核对一次，二者不一致一律视为无草稿
   aid: string | null,
@@ -124,6 +142,12 @@ flush 引擎（online/visibilitychange/focus 触发）────────�
   serverUpdatedAt: string | null,         // 打开时服务端 updated_at，仅作诊断记录
   visibility: string | null,              // 编辑态可见性，§5.1 的落盘准入判据
   isEncrypted: boolean,                   // 同上；Moment/Event 无此字段时按 visibility 判定
+  requiresPassword: boolean,              // 同上，且只作判据——口令值本身永不落盘
+  excerpt: string | null,                 // 下面几项与标题正文同属编辑态（§5.1）：编辑器每
+  tags: string[] | null,                  // 次自动保存都带上，"只改标签""只把草稿改成发布"
+  status: string | null,                  // 这类操作也留得下来，不会刷新后回到旧值
+  partnerCanEdit: boolean | null,
+  isCoCreated: boolean | null,
   updatedAt: number }                     // 本地 Date.now()，仅供 UI 文案"保存于 HH:mm"，
                                           // 禁止与服务端时间比较（跨时钟，§5.2）
 
@@ -136,10 +160,18 @@ flush 引擎（online/visibilitychange/focus 触发）────────�
                                           // （§6.2 队首规则）。取值为最终 URL 的资源段
                                           // （`/v1/articles/:aid` → `article:<aid>`、
                                           // `/v1/timeline/:mid` → `moment:<mid>`），创建类取
-                                          // 本地创作句柄 `article:local:<localId>`（拿不到句柄时 `article:local:unknown`，
-                                          // 同一次新建的后续写因此排同一队首）；创建项重放
-                                          // 拿到服务端 id 后，同句柄的后续写操作会被改写成
-                                          // 对既有资源的更新，仍排在同一队列。
+                                          // 本地创作句柄 `article:local:<localId>`（与草稿键
+                                          // 同一个 sessionStorage 句柄，§4.2），句柄缺失时
+                                          // `resourceKeyOf()` 返回 null、**直接拒绝入队**：
+                                          // 旧的共享兜底键 `article:local:unknown` 会把两篇都
+                                          // 没有句柄的新建归到同一组，第一篇创建成功后第二篇
+                                          // 的后续写被改写到第一篇身上（等于用 B 的正文覆盖 A
+                                          // 的文章）。宁可直接失败让用户重发，也不能猜是哪一
+                                          // 篇。无服务端 id 的 Moment/CheckIn 创建按幂等键分组
+                                          // （`moment:new:<key>`、`checkin:new:<key>`），不同创
+                                          // 作之间不该互斥。创建项重放拿到服务端 id 后，同句柄
+                                          // 的后续写操作会被改写成对既有资源的更新，仍排在同一
+                                          // 队列。
   method: "POST" | "PUT" | "PATCH" | "DELETE",
   url: "/v1/...",                        // api.js 相对路径
   body: object | null,
@@ -155,6 +187,8 @@ flush 引擎（online/visibilitychange/focus 触发）────────�
   ownerUid: string | null,               // **请求发出时**已验证的登录 uid（§6.2 账号绑定），
                                          // 不是入队时刻现读的 uid；无法确定归属的请求一律不入队
   status: "pending" | "conflict" | "dead", // 索引字段，仅 pending 参与派发
+  claimedBy: string | null,              // 正在派发这条的标签页 id（§6.2 跨标签页互斥）；
+  claimedAt: number,                     // 认领时刻，超过 TTL(90s) 视为持有者已崩溃可被夺回
   createdAt: number, attempts: number,
   nextAttemptAt: number,                 // 退避到点才派发（§6.2）
   lastError: string | null,              // 冲突来源标记见 §6.2
@@ -193,10 +227,13 @@ flush 引擎（online/visibilitychange/focus 触发）────────�
 ### 5.1 写入时机
 
 - **输入防抖 3s**：监听标题输入与 vditor `input` 事件（vditor 已有关键回调出口，`RichTextEditor.vue:93-232`），内容非空才写。
+- **只有正文参与防抖是不够的，编辑态里的"非文本改动"也要触发一次写入**：可见性下拉、加密开关、共同创作/伴侣可编辑开关、状态（草稿↔发布）、标签、摘要都在 `ArticleEditorView.vue` 里被 watch，任一变化立即调一次 `saveArticleDraft()`（不等 3s，也不要求正文非空）。理由同 §5.2 那条最容易丢的编辑：一次"改成仅自己可见"没有正文变化，若只有输入事件驱动落盘，这次改动在关页前根本不在这份草稿里。
+- **每次写入都带上全部可编辑字段**（`title/content/coverUrl/visibility/isEncrypted/requiresPassword/excerpt/tags/status/partnerCanEdit/isCoCreated`，见 §4.2）：草稿是"这一刻的编辑态快照"而不是增量。只带正文会让"只改了标签"的那一次自动保存把上一次存的标签覆盖回 null，恢复出来反而丢字段。`password` 不在列表里，值永不落盘。
 - **强制 flush**：`beforeunload`、`visibilitychange → hidden`、路由离开守卫（复用 `ArticleEditorView.vue:622-629` 的现有拦截点）三个时机同步写入（IndexedDB 事务在 unload 前发起即可，浏览器会保证已提交事务完成）。
 - 本地草稿与现有 30s 直传自动保存**并存**：本地草稿先落（毫秒级、必成功），网络自动保存失败（`ArticleEditorView.vue:560` 的 `saveError` 分支）时不清本地草稿——这是"关页即丢"问题的直接补丁。
 - **需密码/加密文章的草稿同样永不落盘**（§2.1 的第一、二行，与 §8 表同一条判据）。草稿是明文 markdown，"受保护内容不落盘"这条红线涵盖编辑态正文，不只是已保存的响应；否则一篇密码保护文章的全文会以"未同步草稿"的形式躺在本机 IndexedDB 里，绕过 §7.1 的全部缓存判定。具体规则：
   - 写入前判据 = 编辑态的 `visibility` 归一化后属 `password_protected`/`encrypted`，或 `is_encrypted === true`，或本次会话输入过访问密码 → `saveArticleDraft()` 直接拒写并**删除**该键的旧草稿（用户把一篇公开文章改成密码保护时，之前那份明文草稿必须一起消失）。
+  - "删除旧草稿"必须排在**它之前已提交的那次写入之后**：判据成立时，防抖写入可能已经在 IndexedDB 里排队，直接 delete 会被随后落地的 `put` 把明文重新填回去。实现是同一草稿键上的写操作串行（`drafts.js` 的 `enqueueDraftWrite` 写链，谁后提交谁说了算），且排进行为本身同步——需要读存储的步骤挪进队列任务里，否则"同一毫秒提交的写入→删除"会倒着落地。
   - 因此 §8 表里"文章草稿正文 ✅ drafts"一行仅适用于**非受保护**内容，两处用同一次判定、同一个实现，不允许各写一份条件。
   - 代价如实写明：这类文章的"关页丢稿"问题不在 P0 范围内解决，编辑器要显式提示"密码保护内容不会在本机留存草稿"，让用户自己备份。端到端加密的离线草稿另见 §2 非目标最后一条。
 
@@ -206,7 +243,7 @@ flush 引擎（online/visibilitychange/focus 触发）────────�
 
 | 分支 | 服务端信息 | 判据 |
 | --- | --- | --- |
-| 新建路由（`article-editor`，即 `editor/:aid?` 无 `aid` 或 `aid === "new"`） | 无 | 存在**当前账号**的 `uid:<love_uid>:article:new` 草稿即提示（§4.2：键带账号段，`loadArticleDraft()` 还要求记录的 `ownerUid` 与当前 uid 一致，否则视为无草稿） |
+| 新建路由（`article-editor`，即 `editor/:aid?` 无 `aid` 或 `aid === "new"`） | 无 | 用**本标签页的新建句柄**取键（`useLocalDraftHandle()` → `uid:<love_uid>:article:local:<localId>`，§4.2），存在即提示（`loadArticleDraft()` 还要求记录的 `ownerUid` 与当前 uid 一致，否则视为无草稿）。同页刷新回到同一句柄，所以"写着写着断网刷新"仍找得回；另一个标签页各写各的，不会互相覆盖。另外 `listLocalDrafts()` 会列出当前账号名下所有仍是句柄态的未提交新建，供用户在多篇之间挑选（选中哪篇就 `adoptLocalDraftHandle()` 换成它的句柄），避免"只提示最近一篇、其余永远找不回" |
 | 加载文章**成功** | `version` + `updated_at` | 见下方判定式 |
 | 加载文章**失败**（网络类错误或 5xx） | 无 | 存在当前账号的 `article:<aid>` 草稿即提示，**不得**直接 `goBack()`；正文按草稿回填，`baseVersion` 未知时按下一段的"基准版本"规则处理 |
 
@@ -231,12 +268,17 @@ flush 引擎（online/visibilitychange/focus 触发）────────�
     → 提示恢复（正文按草稿恢复，后续保存带 If-Match，撞 409 走冲突 UI）
   版本相同
     → norm(draft.visibility) 与服务端当前 visibility 不同 → 仍然提示恢复
-    → 否则只有标题/正文也确实不同才提示；三者逐字相同才说明这份草稿已经落库，静默删除 draft key
+    → 否则草稿**实际携带的每一个编辑态字段**都参与比较：tags / status / excerpt /
+      partnerCanEdit / isCoCreated 与标题正文同一判据（各自按提交时的归一化形式比，
+      标签比数组内容与顺序，布尔比真假，status 忽略大小写）
+    → 草稿里为 null/缺省的字段**不参与**比较：缺失是"这次没编辑它"，既不能算"与服务器
+      不同"（会永远提示恢复、删不掉），也不能反过来当作"已同步"
+    → 全部可比字段逐字相同，才说明这份草稿已经落库，静默删除 draft key
 ```
 
-版本相同但**只改了可见性**是最容易丢的一种编辑：用户把一篇公开文章改成"仅自己可见"，一个字正文没动，服务端 `version` 也可能仍未推进（改动只在编辑态，尚未提交）。此时若只比标题正文，恢复判据会得出"草稿已落库"的结论并删掉它——那份唯一未同步的改动静默消失，而它恰恰是隐私相关的。所以 `visibility` 参与判定（比较前两边都过 `normalizeVisibility()`，两套枚举拼法不同源），且草稿里的 `visibility` 落库前已按 §5.1 过滤过受保护取值，能比到的只有 `public`/`private`/`partners_only`/`guest_viewable` 这类可落盘的值。服务端没回可见性（字段缺失）时不据此判定"无改动"。
+版本相同但**只改了可见性**是最容易丢的一种编辑：用户把一篇公开文章改成"仅自己可见"，一个字正文没动，服务端 `version` 也可能仍未推进（改动只在编辑态，尚未提交）。此时若只比标题正文，恢复判据会得出"草稿已落库"的结论并删掉它——那份唯一未同步的改动静默消失，而它恰恰是隐私相关的。所以 `visibility` 参与判定（比较前两边都过 `normalizeVisibility()`，两套枚举拼法不同源），且草稿里的 `visibility` 落库前已按 §5.1 过滤过受保护取值，能比到的只有 `public`/`private`/`partners_only`/`guest_viewable` 这类可落盘的值。服务端没回可见性（字段缺失）时不据此判定"无改动"。同一道理推广到其余元数据：只改标签、只把摘要填上、只把"草稿"切成"发布"，都是正文一个字没动的未同步改动，`serverFields` 逐项比（数组比内容与顺序、布尔比真假、status 忽略大小写），任一项不同就照样提示恢复。
 
-`draftIsWorthRestoring(draft, { serverVersion, savedTitle, savedContent, serverVisibility })` 的签名以此为准：**不接受服务端 `updated_at` 作为判据**，它只写进记录里做诊断（§4.2 已把该字段降级）。
+`draftIsWorthRestoring(draft, { serverVersion, savedTitle, savedContent, serverVisibility, serverFields })` 的签名以此为准：**不接受服务端 `updated_at` 作为判据**，它只写进记录里做诊断（§4.2 已把该字段降级）。`serverFields` 是服务端这次响应里可见的元数据（`excerpt/tags/status/partnerCanEdit/isCoCreated`），只比**两侧都知道**的字段：旧版本写的草稿根本没有这些键，硬比会让每次打开都弹恢复提示，而它不可能携带一次没落库的元数据编辑。
 
 `draft.updatedAt` 来自本地 `Date.now()`，服务端 `updated_at` 来自服务器时钟，二者不同源，客户端时钟偏慢时会把"有未同步草稿"误判成"无草稿"、偏快时会反向误判。因此该字段**降级为仅用于恢复条文案"保存于 HH:mm"**，任何分支都不得拿它和服务端时间比大小。
 
@@ -244,7 +286,8 @@ flush 引擎（online/visibilitychange/focus 触发）────────�
 
 ### 5.3 清理时机
 
-- 保存成功（含 30s 自动保存、Ctrl+S）**不等于**可以删草稿：只有当"当前编辑态仍与刚提交的那一份完全一致"时才删除对应 draft key。判据用 §5.1 已有的编辑序号——保存请求发出前记 `savedRevision = editRevision`，成功回调里要求 `editRevision === savedRevision` **且** `editorRef.getValue()` 返回的 `title`/`content`/`cover` 与提交的 payload 三者逐字相等，才调 `removeArticleDraft(aid)`。
+- 保存成功（含 30s 自动保存、Ctrl+S）**不等于**可以删草稿：只有当"当前编辑态仍与刚提交的那一份完全一致"时才删除对应 draft key。判据用 §5.1 已有的编辑序号——保存请求发出前记 `savedRevision = editRevision`，成功回调里要求 `editRevision === savedRevision` **且** `draftMatchesSaved(stored, { title, content, fields })` 成立（`title`/`content` 与本次提交的 payload 逐字相等，`fields` 传本次真正提交的 `excerpt/tags/status/partnerCanEdit/isCoCreated`，比对规则同 §5.2 的 `serverFields`），才调 `removeArticleDraft(aid)`。只比标题正文会删掉"提交之后又改了标签"的那份草稿。封面不单列在 `fields` 里：换封面走 `markAsModified()`，`editRevision` 已经前进，第一个条件就把它挡住了。
+- 条件删除要**在提交后重读一次存储**再比（`loadArticleDraft()` 拿最新那份，而不是用请求发出前缓存的编辑态）：在途期间防抖写入可能已经落库，拿旧快照比对会把更新的草稿判成"已同步"。删除与写入同用 §5.1 的按键写链排队，不会被并发的 `put` 反超。
 - 若保存请求在途期间用户继续输入（`editRevision` 已前进或内容有差异），**保留草稿**，只把草稿的 `baseVersion`/`serverUpdatedAt` 更新为本次响应返回的 `version`/`updated_at`，让这份新编辑仍受 §5.2 的保护而不是被静默丢弃。
 - 删除动作因此是"条件删除"，不是"保存即删"；自动保存与 Ctrl+S 走同一个 `saveArticle()` 收口，两条路径都适用。
 - 文章删除成功后顺带无条件删除 `article:<aid>` 草稿（此时不存在更新的编辑）。
@@ -271,7 +314,11 @@ kind.needsKey 为真（创建类 article.create / moment.create / checkin.create
       同时写 config.headers["Idempotency-Key"] = key 与 config.__outboxKey = key
 kind.needsKey 为假（article.update / *.delete）
     → 不加键：更新类的"操作识别"是 §6.3 列出的服务端改造项，尚未落地
+kind 为真且非重放自身（config.__outboxSkip）：
+  该资源在当前账号名下还有 pending/conflict 队列项 → 本次发送改写进入队路径（§6.2）
 ```
+
+创建类还必须带上**本地创作句柄** `config.__outboxLocalId`（`article:create` 取自 `useLocalDraftHandle()`，见 §4.2）。资源键推导依赖它（§4.2 `resourceKeyOf`）：漏传的后果不是"少一条队列项"，而是**这篇新建无法与它自己的后续写归到同一组**——所以宁可拒绝入队，也不退化到共享键。因此每个能建文的入口都得把句柄透传到底：`createArticle(payload, { localId })` 这层 helper 接收调用方给的 `localId`，时光轴/文章列表的快捷新建面板（`ArticlesView.vue`）自己调 `createLocalDraftHandle()` 传进去，连发两篇各得一组键。
 
 调用方已经带键时必须把它接进 `__outboxKey`：漏接的话，入队只读 `config.__outboxKey` 会拿到 `null`，重放时挂一个新键，首次请求已经建好的那份资源就没人认领了——结果是同一篇内容入库两次。凡是允许调用方传 `Idempotency-Key` 的封装（如上传/创建类 helper）都受这条约束。
 
@@ -284,6 +331,7 @@ kind.needsKey 为假（article.update / *.delete）
 且 请求未携带二进制 FormData（v1 限制，见 §6.4）
 且 config.__outboxUid 非空（§4.2 发出时定身份；为空即不入队，不认领给当前账号）
 且 载荷未被 §2.1 判为需密码/加密（不看请求头，看数据本身；带访问密码的写入整条拒绝）
+且 **正文类写入已由调用方绑定密级**（`config.__outboxProtected === false`，见下）
 → idempotencyKey = config.__outboxKey（原样，不重新生成）
   resourceKey = 按 §4.2 从 url / 本地创作句柄推导
   baselineKnown = 该 PUT/PATCH 是否带着可验证的 If-Match
@@ -295,26 +343,47 @@ kind.needsKey 为假（article.update / *.delete）
 
 4xx 校验错误不入队（重放也会失败）；401 不入队（应先登录）。
 
+**载荷里没有密级字段 ≠ 内容不敏感**：`article.update` 的保存载荷只带 `visibility`，服务端文章行上的 `is_encrypted` 不在其中（`ArticleEditorView.vue` 的 payload 不引用它）。因此一篇 `is_encrypted = true`、`visibility = private` 的文章，它的正文更新会**通过**上面那条载荷检查——队列与草稿都是明文 JSON 落盘，等于把加密文章的明文留在本机，违反 §2.1 的第一条。所以入队判定不能只看拿得到的数据，必须由**知道编辑态的人**声明：
+
+- `api.js` 的正文类 helper 接一个 `protection` 选项（`createArticle(payload, { localId, protection })`、`updateArticle(aid, payload, { ifMatch, protection })`、`patchArticle(...)` 同理），非空时写进 `config.__outboxProtected`。
+- 编辑器按当前编辑态算这一个布尔值，判据与草稿完全同源（`draftContentIsProtected({ visibility, isEncrypted, requiresPassword })`）：`visibility` 取用户正在下拉框里选的值、`isEncrypted` 取加载文章时带回来的服务端标记（所以编辑器必须把 `is_encrypted` 存进自己的 state）、`requiresPassword` 取是否填了访问密码。
+- 写队列的三条出路：**`false`**（已确认公开、未加密、不带口令）才允许入队；**`true`** 拒写，联网后由用户重发；**未声明**（helper 没传）同样拒写——未知按受保护处理，与 §2.1 最后一行、§5.2 的未知基准同一套默认拒绝。
+- 只有 `article.create` / `article.update` 受这条约束（`PROTECTION_MUST_BE_BOUND`）：`article.delete` 没有正文，挡住它只会让用户的删除凭空丢失。管理面板（`AdminArticlesView.vue` 的 `patchArticle`）改的是别人的文章，列表响应不带 `is_encrypted`，加密状态无法确认 → 一律声明 `protection: true`，离线时不入本机队列。
+- 快捷新建面板传的是自己表单里的可见性与密码判据（新建文章不可能已带加密状态，`isEncrypted` 恒为 false）。
+
 ### 6.2 重放引擎（`offline/outbox.js`）
 
 - **触发时机**：`window` 的 `online`/`offline` 事件、`visibilitychange → visible`、`focus`、在线状态下每 15s 轻量轮询（对齐 `stores/auth.js` 已有的 online 重试范式）；入队后另有一次约 1s 的补试（瞬断多数能立即重放成功）。监听器全部挂在 `outbox.js` 内，`api.js` 拦截器只负责"首次请求前挂幂等键 + 失败入队"。
-- **账号绑定（前置条件，先于任何派发）**：每条记录的 `ownerUid` 取自**请求发出时**抄下的 `config.__outboxUid`（§4.2），不是入队瞬间现读的 `love_outbox_uid`——后者在"A 发请求 → 切到 B → A 的请求失败"这个窗口里已经是 B 的值，现读会把 A 的正文挂到 B 名下重放。派发前逐条走 `belongsToCurrentAccount(item, uid)`：`item.ownerUid === 当前 love_outbox_uid` 才入选；**`ownerUid` 为空的记录（升级前的旧数据）任何情况下都不派发**——既不能当作"匿名"放行（等于跳过校验），也不能认领给当前登录账号（无法证明归属），只能留在队列里由用户手动处理，或随登出清库消失。因此 A 断网期间的写入绝不会用 B 的会话提交出去。换账号时 `love_outbox_uid` 立刻失效（`LoginView.vue`），A 的条目原地等待 A 重新登录。选单与真正发出之间还隔着 IndexedDB 的 await，所以发送前按当前 uid 复验一次，把竞态窗口收窄到同一段同步代码之内。
+- **账号绑定（前置条件，先于任何派发）**：每条记录的 `ownerUid` 取自**请求发出时**抄下的 `config.__outboxUid`（§4.2），不是入队瞬间现读的 `love_outbox_uid`——后者在"A 发请求 → 切到 B → A 的请求失败"这个窗口里已经是 B 的值，现读会把 A 的正文挂到 B 名下重放。派发前逐条走 `belongsToCurrentAccount(item, uid)`：`item.ownerUid === 当前 love_outbox_uid` 才入选；**`ownerUid` 为空的记录（升级前的旧数据）任何情况下都不派发**——既不能当作"匿名"放行（等于跳过校验），也不能认领给当前登录账号（无法证明归属），只能留在队列里由用户手动处理，或随登出清库消失。因此 A 断网期间的写入绝不会用 B 的会话提交出去。换账号时 `love_outbox_uid` 在**新会话建立的那一刻**就被摘掉（`LoginView.vue` 的 `completeLogin` 先抄下旧 `love_uid` 再删两个 key），随后 `/v1/auth/me` 证明确实换成了别人 → `wipeAfterAccountSwitch()` 把本机离线数据整库清掉（§8：主动登出之外唯一允许清库的一条路）。归属校验因此仍然是**纵深防御**而不是唯一屏障：清库是异步的、可能失败（无痕/配额/关页竞态），崩溃在"新会话已建立"与"清库落地"之间时，A 的条目依然只是不派发、绝不认领给 B。选单与真正发出之间还隔着 IndexedDB 的 await，所以发送前按当前 uid 复验一次，把竞态窗口收窄到同一段同步代码之内。
   复验只能缩小窗口，**不能代替服务端判定**：会话是共享 cookie，另一标签页在请求已经发出、尚未落到后端时把登录态换成 B，服务端按 cookie 认出的就是 B，于是 A 离线写的文章以 B 的身份入库、队列项还被当成成功删掉了。所以每条重放请求额外带 `X-Offline-Owner: <item.ownerUid>`，服务端在 `app/api/deps.py::get_current_user` 里把它和认证出来的账号比对，不一致直接 `403 {"detail": {"code": "outbox_owner_mismatch"}}`。客户端把这种响应按"账号已切换"处理：队列项**保留**（不重试、不转死信），当前账号的派发暂停（`authPaused`）等用户回到正确账号或重新登录。带该头的请求才校验，普通在线流量行为不变。
 - **身份来源**：`uid` 由 `stores/auth.js` 调 `GET /v1/auth/me` 成功后写入，不是本地自造 id。任何带凭证的重放之前都必须已完成这一次 `/v1/auth/me` 校验；校验未通过（未登录/会话已失效）时不发出任何认证请求。
 - **顺序（先定队首，再看它能否派发）**：同一 `resourceKey` 严格串行，保证 `article.create` 先于其 `article.update`、旧更新先于新更新。派发规则三步走（`outbox.js` 的 `nextDispatchable()`）：
 
   1. **先按账号筛**：只在 `ownerUid === 当前登录 uid` 的记录里选（`ownerUid` 为空的旧数据一律不派发）。这一步必须在分组之前——A 和 B 对同一篇文章都有 pending 项时，若先按资源分组，`id` 最小的 A 项会成为该资源的队首，B 登录时它既过不了归属校验、又把 B 自己的项压住，B 的队列从此永久卡死。
-  2. 再按 `resourceKey` 分组，每组取当前账号名下 `id` 最小、且**尚未被冲突冻结**的项作为队首。`dead` 项不占队首（死信不参与重放）；`conflict` 项**继续占住这个资源的队首**：一条更新被判成冲突说明服务端那一版与本地草稿分叉，用户裁决之前，同一资源的后续项（尤其 `article.delete`）绝不能先执行——否则文章在用户还在处理"要不要覆盖"的时候就已经被删了，冲突参照物都不复存在。冻结范围只到该 `resourceKey`，其它资源照常派发。
+  2. 再按 `resourceKey` 分组，每组取当前账号名下 `id` 最小、且**尚未被冻结**的项作为队首。`conflict` 与 `dead` 项**都占住这个资源的队首**：一条更新被判成冲突说明服务端那一版与本地草稿分叉，用户裁决之前，同一资源的后续项（尤其 `article.delete`）绝不能先执行——否则文章在用户还在处理"要不要覆盖"的时候就已经被删了，冲突参照物都不复存在。死信同理，而且理由更硬：`dead` 代表**那一次写没有落到服务端**，越过它就是把后来的内容盖在一段从未入库的改动之上，用户看到"同步完成"而实际丢了中间那一版——同资源严格串行要的正是这件事。冻结范围只到该 `resourceKey`，其它资源照常派发；解冻只有一条路：用户在面板里对该死信选"重试"（回到 `pending`）或"丢弃"（删项），见 §6.5。
   3. 只在"队首自己 `nextAttemptAt <= now`"的队首里，取 `id` 最小的一条发出。
 
   关键点是第 2、3 步的先后：**不能**因为第一条正在退避或已转冲突就跳到同一资源的第二条。若越过队首发第二条，一是违反该资源的写入顺序（第二条可能带的是队首推进前的旧 `If-Match`，撞出一个假冲突），二是队首之后重试时会因第二条已推进版本而产生真实冲突，用户看到的是自己踩自己。第一条阻塞时，其余资源的队首照常派发。
   v1 实现为**全局并发 1**（一次只发一条）；"跨资源并发 ≤ 2" 是后续优化，未实施。
+- **跨标签页互斥（派发租约）**：上面三步只约束单个标签页。队列在 IndexedDB 里，而 `outbox.js` 的监听器每个标签页各有一份（`online` 事件会同时叫醒它们），同一条 `pending` 项可能被两个标签页同时取出：先到的请求推进版本并删项，后到的撞出一个用户从没制造过的 409，再按下一条规则被判成"外部编辑"——冲突面板里多出一条并不存在的并发冲突，而该资源的队首就此被冻住，后面的 `article.delete` 也发不出去。所以**同一队列项在任一时刻只能由一个标签页派发**，机制是记录上的认领租约：
+  - 派发前先认领：把 `claimedBy = <本标签页 id>`、`claimedAt = Date.now()` 写进那条记录，然后才发送。认领与"读出队首"**必须落在同一个 IndexedDB readwrite 事务里**（`db.js` 的 `updateRecord(store, key, mutate)`：`get` → `mutate` → `put`）——`offlineStore()` 每次调用自开一个事务，读和写分属两个事务时另一个标签页完全能挤在中间，两边都"确认没人在用"。`mutate` 是同步函数，返回 `false` 表示"别人持有且未过期 → 什么都不写"。
+  - 标签页 id 存 `sessionStorage`（`love:outbox:tab-id`）：同页刷新后仍是同一身份（自己能回收自己留下的旧租约），不同标签页必然不同（这正是要区分的粒度）；存储不可用时退回模块内随机 id。
+  - **释放条件**：派发结束（成功、转冲突、转死信、退避皆可）在 `finally` 里把 `claimedBy` 清空；持有者中途崩溃或被关掉时没人执行 `finally`，所以租约带 TTL（`CLAIM_TTL_MS = 90s`，远大于 axios 的请求超时），过期后任何标签页都可以夺回。认领失败时**整个资源本轮让位**（不退回同资源第二条，那正是第 2 步要防的"越过队首"）。
+  - **这种 409 的分类**：本标签页从没推进过该资源的版本、而记录上存在另一个标签页的（或刚过期被夺回的）认领痕迹时，不属于 §6.2 末尾说的"真实外部编辑"，而是**同账号自己人的重复派发**。当前实现的处理是：仍按 `external_conflict` 进冲突面板（内容比对已经能证明服务端版本比本地新，用户看到的差异是真的），但队列项保留、不自动覆盖——因为无法区分"另一个标签页发出去了"与"另一人改了"。认领租约的作用是让这种情况**不再发生**，而不是改变它的归类；文档因此把"两个标签页同时派发同一项"列为实现禁止项，而不是待分类的错误。
 - **版本推进（关键，勿漏）**：一条 `article.update` 重放成功后，用响应带回的新版本（`data.__etag ?? data.version`，见 `api.js` 对 ETag 的统一抽取）**回写队列中所有后续同 `resourceKey` 的 pending 项的 `ifMatch`**。不做这一步，同一文章排队的第二次更新必然带着已被自己推进掉的旧版本，撞出一个并非真实并发冲突的 409。
+  推进有两个边界，都不能越：**只推进 `baselineKnown === true` 的项**——那条更新入队时就没有可验证基准，给它一个版本号等于替它伪造基准，随后它会无锁覆盖掉前一条刚写进去的内容（`requireBaseline` 因此看的是"基准是否可验证"而不是"`ifMatch` 是否非空"，否则推进这一步会自己把下一段的冲突规则拆掉）；**删除类不参与推进**——`article.delete` 不需要 `If-Match`，把版本塞给它反而可能顶成一个 409 死信。用户在冲突面板选"覆盖服务端"是显式授权，那条路径自己 GET 最新版本并**同时置 `baselineKnown`**，否则它会永远退回冲突态、点多少次都发不出去。
+- **创建收尾的提交顺序（崩溃必须可恢复）**：`article.create` 重放成功后要做三件事——写「本地句柄 → 服务端 `aid`/`version`」映射（`bindDraftToServerAid()`，同时把草稿键从 `article:local:<handle>` 搬到 `article:<aid>`）、把队列中同句柄的后续写改写成对服务端资源的更新、最后删掉创建项。顺序是硬要求：**映射与草稿搬家必须先落盘，再删创建项**。反过来（先删项后写映射）一旦崩在这两步之间，队列里剩下的那些 `article:local:<handle>` 更新就没人认领了——它们引用的资源在服务端确实存在，客户端却再也对不上号。实现收口在 `outbox.js` 的 `bindResolvedArticle()`：`rememberIdMapping()` + `bindDraftToServerAid()` 都 `await` 完成后才 `markDone(创建项)`。
+  未映射的本地句柄**不得静默丢弃**：派发器在选队首之前先跑一次 `retargetResolvedArticle(item)`，凡是 `article:local:<handle>` 形态的 `resourceKey` 且映射已存在（上一次崩溃前写成功了），就把这条记录的资源键与 `ifMatch` 就地改写为服务端资源，然后照常排队。所以恢复路径是"重算键"而不是"承认丢了"：映射在 → 改键继续；映射不在 → 创建项仍在队列里（因为它是最后才删的），重放靠幂等键命中首次创建的那篇，一样收敛。
+- **在线直发也排在同一资源的未完成项之后**：队列存在期间，用户网络恢复了，新点的"删除这篇"会先于队列里那条旧更新到达服务端；随后旧更新重放就撞上"文章已删除"。同一资源只能有一个执行顺序，而记录这个顺序的地方只有队列。所以 `api.js` 的**请求**拦截器在放行可入队写请求之前先问一次 `hasUnfinishedForResource(config, uid)`：当前账号在该 `resourceKey` 上还有 `pending`/`conflict`/`dead` 项时，这次"看起来在线"的发送直接改写进入队路径（抛 `OutboxQueuedError`，视图按"已加入待同步队列"提示，不当失败处理）。三条限定：
+  - **`dead` 也算未完成**（与上面第 2 步的同一条理由）：死信代表那一次写没落到服务端，让新的在线直发越过它，顺序就散了。冻结只针对该资源，且用户在面板里"重试/丢弃"任一操作都会立刻解除；`blockedResources` 让横幅能说清"有 N 项需要你处理才能继续同步"，不会变成一个看不见的卡死（§6.5）。
+  - **重放自身跳过这道闸**（`config.__outboxSkip`），否则派发器会在自己刚取出的那条队列项面前再排一条，队列永远排不空。
+  - **只有队列真的收下才算 diverted**：`enqueueFailedRequest()` 返回 null（FormData 载荷、受保护内容、归属不明）时照常发出请求。宁可少一次串行保证，也不能把一次合法的写入静默吞掉。
+  跨资源不受影响：别的文章、别的评论照常直发。
 - **无基准的更新转冲突，不定版**：`article.update` 若 `ifMatch` 为空且 `baselineKnown !== true`，派发前不发出任何请求，直接置 `status = "conflict"`、`lastError = "baseline_unknown"`（§5.2）。曾经的做法是"先 GET 一次拿服务端最新版本再发 PUT"，那等于自己把乐观锁拆掉：GET 到的版本可能来自另一人刚提交的改动，草稿带着它必然通过检查，覆盖发生且没有任何提示。由本队列创建而来的更新是唯一例外——它的基准就是创建响应带回的那一版（`selfCreated` 项走 `fetchSelfCreatedVersion()` 补版本，那一篇文章没有第三方改动风险）。
 - **区分"自己推进"与"真实外部编辑"**：`ifMatch` 只可能由本引擎在上一条成功后向前推进过。因此重放仍返回 409 时，判据是：本引擎推进过（记 `lastError = "replayed_advance"`）→ 说明服务端存在本队列之外的写入者，按真实并发冲突处理；从未推进过而服务端版本更高 → 也是真实冲突。两种情况都归 `external_conflict`，与"响应丢失导致的一次自我撞车"（`replay_self_conflict`，见 §6.3 的操作识别）分开标记，前者进冲突 UI、后者由内容比对直接收敛为成功。
 - **退避**：网络失败按 1s/5s/15s/30s/60s/120s 重试（写 `nextAttemptAt`），超过 `OUTBOX_MAX_ATTEMPTS = 8` 次转入死信；恢复在线后立即清掉退避重试一轮。
 - **幂等**：重放携带原 `idempotencyKey`，`ifMatch` 按上一条推进。服务端改造见 §6.3。
-- **重放请求不得触发全局 401 处理**：重放走 `skipAuthInvalidation: true`，否则一次 401 会连带 `wipeOfflineData()` 把还没发出去的队列和草稿一起清空。
+- **重放请求不得触发全局 401 处理**：重放走 `skipAuthInvalidation: true`。401 已经不清离线数据（§8），但全局处理仍会把界面退回登录页、递增 `authGeneration` 并废弃正在跑的派发——一条重放撞上过期会话，不该让整轮同步和用户正在看的页面一起被打断。队列自己按 §6.2 的"只暂停当前账号"处理这一条。
 - **结果处理**：
   - 2xx：删队列项，通知视图刷新对应数据（走既有各视图 onMounted 重拉或事件总线）。
   - 404 且 `kind` 是删除类（`article.delete`/`moment.delete`）：目标已不存在即视为删除早已生效，按成功删项。
@@ -358,12 +427,17 @@ kind.needsKey 为假（article.update / *.delete）
 
 ### 6.5 死信（dead-letter）
 
-- `attempts` 超限或 4xx 校验失败的项置为 dead 状态，不出现在待同步计数里。
-- 在设置页"离线与同步"入口可查看死信列表：显示 kind/摘要/错误，支持"复制内容后丢弃"。防止用户内容以不可见方式滞留。
+- `attempts` 超限或 4xx 校验失败的项置为 dead 状态，**不计入** `pendingCount`（"待同步 N 项"说的是还会自动跑的东西），但**计入** `blockedResources`：它占住该资源的队首，同资源后面的写在用户处理前一律不派发、也不允许在线直发绕过（§6.2 第 2 步）。少报这一项，用户会以为"没有待同步了"，而实际有一版正文从没落到服务端。
+- 在设置页"离线与同步"入口可查看死信列表：显示 kind/摘要/错误，支持"复制内容后丢弃"与"重试"。防止用户内容以不可见方式滞留。
+- **两个动作都会解除冻结**：`retryDeadItem()` 把状态放回 `pending`（同时清 `attempts`/`nextAttemptAt`/`lastError`），`dropOutboxItem()` 直接删项。两者都先过 `belongsToCurrentAccount()`——拿别人的会话（或归属不明的旧记录）重试等于替另一个人提交内容，顺手丢弃等于替另一个人决定"这份没同步出去的正文不要了"。
+- 派发只挑 `pending` 且租约空闲的队首，所以死信本身不会被自动重发；它唯一的作用是**挡住同资源的后续写入**，直到用户裁决。
 
 ### 6.6 全局 UI
 
 - **离线横幅**：`MainLayout` 顶部细条（`navigator.onLine` + SW message 双信号），离线时显示；有待同步项时显示"N 项待同步 · 立即同步"。
+- **被冻住的项必须自己撑起可见性**：`blockedResources > 0` 时横幅在线上也显示（文案 `offline.blocked`："N 项需要你处理才能继续同步"），面板顶部再给一条说明（`offline.blockedNote`：同一篇内容必须按顺序同步，请先重试或丢弃，其它内容不受影响）。否则"整队列只剩死信"这种情况在界面上完全隐形——横幅只在 `pendingCount > 0` 时出现，而 `pendingCount` 恰好是 0。
+- 面板的"立即同步"按钮只在 `pendingCount > 0` 时出现：队列里只剩冻结项时点它不会有任何事发生，摆一个不动的按钮比不摆更让人怀疑同步坏了。
+- 面板列出的条目按当前账号过滤（`listOutboxItems({ ownOnly: true })`）：队列在会话过期后保留，而换账号登录到身份被 `/me` 认出之间有一小段窗口，此时把上一个账号的正文列进面板（还能一键复制）等于当面泄露。计数与派发用同一道归属判定，避免出现"横幅说有 3 项、面板一条都没有"。
 - 入队 toast："已保存在本机，联网后自动同步"。
 - 设置页新增"离线与同步"卡片：队列概览、死信入口、"清除本地离线数据"按钮。
 
@@ -373,7 +447,7 @@ kind.needsKey 为假（article.update / *.delete）
 
 | 匹配 | 策略 | 限额 |
 | --- | --- | --- |
-| `GET /uploads/*`（图片类 content-type） | cache-first，命中即回，后台不刷新；**默认不缓存**，须同时满足：应用把它登记为公开（URL 带 `love_cache=public`）**且**服务端在同一响应上签名 `X-Love-Media-Cache: public`（判据见下） | 与只读 API 响应共用 `love-node-runtime-v4`，合计条目 ≤ `RUNTIME_CACHE_MAX_ENTRIES = 300`，超限按最早写入删除 |
+| `GET /uploads/*`（图片类 content-type） | cache-first，命中即回，后台不刷新；**默认不缓存**，须同时满足：应用把它登记为公开（URL 带 `love_cache=public`）**且**服务端在同一响应上签名 `X-Love-Media-Cache: public`（判据见下）。HTTP 层只拿到**交验资格**（`max-age=0, must-revalidate`）而不是强缓存：SW 负责断网时回退，ETag 负责联网时每次复验可见性，两者互补（见下第 3 条） | 与只读 API 响应共用 `love-node-runtime-v4`，合计条目 ≤ `RUNTIME_CACHE_MAX_ENTRIES = 300`，超限按最早写入删除 |
 | `GET /v1/dashboard`、`/v1/timeline`、`/v1/timeline/memories`、`/v1/articles`、`/v1/articles/:aid`、`/v1/albums`、`/v1/albums/:id`、`/v1/checkins` | network-first，失败回退缓存副本（同时写一份 JSON 进 snapshots store 供视图层标注"离线数据 · HH:mm"）。**只拦截带当前账号标记 `love_uid=<uid>` 的请求**（`api.js` 给这批只读接口统一追加）：缓存键就是完整 URL，未登录/换账号/登出后的请求都对不上上一个账号的条目，既不会被缓存也不会被回退读出 | 单 key 覆盖更新 |
 
 <!-- 缓存名 v2 → v3：旧谓词逐字比较 `"password_protected"`，认不出时光轴/活动用的首字母大写枚举 `"Encrypted"`，那份响应可能已经落盘；靠改名让 SW `activate` 时整份作废（见 §2.1 的枚举归一化）。
@@ -413,14 +487,22 @@ norm(v) = 压小写、去掉下划线/连字符/空格后查别名表，输出 {
 
 强制点（**逐资源判，不是只判响应首层**）：
 
-1. `snapshots.js` 的 `saveSnapshot(key, payload)`：入口即递归校验，`payload` 里任一条目命中 `neverPersist` 直接返回 `false` 不写库，并顺手删掉同 key 的旧快照（文章改成密码保护后，本机之前的明文副本不能继续留着）；视图层（`ArticleDetailView.vue` 等）不得再用 `if (!password)` 这类"本次有没有输密码"的旁路条件代替它。
+1. `snapshots.js` 的 `saveSnapshot(key, payload, { issuedAt })`：入口即递归校验，`payload` 里任一条目命中 `neverPersist` 直接返回 `false` 不写库，并顺手删掉同 key 的旧快照（文章改成密码保护后，本机之前的明文副本不能继续留着）；视图层（`ArticleDetailView.vue` 等）不得再用 `if (!password)` 这类"本次有没有输密码"的旁路条件代替它。
+   **旧响应不得把快照写回来**（提交前校验）。只判载荷自身挡不住这个交错：一篇公开文章的响应还在途中，用户把它改成密码保护，受保护的那次响应先到 → 同 key 快照被删；随后旧响应落地，它带的仍是改动前的**公开**载荷，密级检查放行，明文被重新写入本机。所以密级判定必须绑定"这份数据是什么时候的请求"：
+   - 每次识别到受保护内容，就把本机的**封口时刻**推进到 `Date.now()`（内存态，`snapshots.js` 的 `protectionSealedAt`）。
+   - 写快照的前提是 `issuedAt > 封口时刻`。`issuedAt` 由各视图在 **fetch 之前**取 `Date.now()` 并透传（`AlbumDetailView`/`AlbumsView`/`ArticleDetailView`/`ArticlesView`/`DashboardView`(dashboard + memories)/`TimelineView` 六个入口七处调用）；没传按"发出时刻未知"处理 → 封窗口内一律拒写，宁可少一份快照也不猜。
+   - 封口只在 `SEAL_WINDOW_MS = 5min` 内有效：它要挡的是当时仍在途的那批请求（axios 超时远短于此），过期后继续封口只会让快照永久失效、离线可浏览性白白退化。
+   - 同一时刻还调用 `purgeCachedPublicMedia()`：清公开资源登记表并向 SW 发 `LOVE_PURGE_MEDIA_CACHE`，SW 侧的短栅栏挡住仍在途的图片响应把副本写回来（媒体侧靠那道栅栏，不依赖这里的 `issuedAt`）。
 2. `sw.js` 写运行时缓存前：路径要在 `API_READONLY_CACHE` 白名单内，且请求带当前账号标记（§7.1 末尾），且**解析响应体后递归判定**——列表响应的首层通常只有 `items`/`total`，`visibility` 在每一条列表项里，只查首层等于没查。任一项受保护就整份不缓存（缓存是整份写入的，切不出"只存公开那几条"）。
 3. 携带 `x-content-password` 的请求仍然排除，但只作为**额外一层**，不再作为唯一依据。
 
 **公开性的证明必须由服务端给出，不能由客户端自证。** 应用只能从"自己拿到的响应"推断某张图是否公开，而这条推断天然不可信：已登录用户请求一张**私有**文章配图同样返回 200，此时给 URL 追加 `love_cache=public` 再让 SW 落盘，等于"谁想缓存谁就能缓存"。缓存键又不带账号，切换账号后同一 URL 直接命中上一个人的图片。所以 SW 的媒体准入是**两个独立来源同时点头**：
 
-1. 后端 `serve_upload`（`server/app/main.py`）逐文件鉴权之后，把同一条判据**以匿名身份再走一遍**：只有"未登录也读得到、且背后没有访问口令"的文件（`public` / `guest_viewable` 的文章相册配图、已解开的公开内容）才回 `Cache-Control: public, max-age=3600` + `X-Love-Media-Cache: public`，其余一律 `X-Love-Media-Cache: private`。口令会话（`?access=` / 内容访问 cookie）证明的是"知道密码"，不是"内容公开"，这类文件永远拿不到 public。
-2. nginx 不再对该 location 无条件 `add_header Cache-Control "private, no-store"`，改为 `map $upstream_http_x_love_media_cache $uploads_cache_control`：`public` → `public, max-age=3600`，其它（含头缺失、401/403）→ `private, no-store`，并 `proxy_hide_header Cache-Control` 保证响应里只有一份取值。`proxy_no_cache` / `proxy_cache_bypass` **保留**——nginx 缓存键不含 Cookie，共享代理层仍然一律不缓存，放行的只是**浏览器自己的** HTTP 缓存。
+1. 后端 `serve_upload`（`server/app/main.py`）逐文件鉴权之后，把同一条判据**以匿名身份再走一遍**：只有"未登录也读得到、且背后没有访问口令"的文件（`public` / `guest_viewable` 的文章相册配图、已解开的公开内容）才回 `Cache-Control: public, max-age=0, must-revalidate` + `ETag` + `X-Love-Media-Cache: public`，其余一律 `Cache-Control: private, no-store` + `X-Love-Media-Cache: private`。口令会话（`?access=` / 内容访问 cookie）证明的是"知道密码"，不是"内容公开"，这类文件永远拿不到 public。
+   **公开也只给交验缓存（revalidation），不给强缓存**：`max-age=3600` 意味着作者把文章改成私密之后，旧图还会在浏览器里正常显示整整一小时——这段时间服务端刚做的逐文件鉴权一次都不会被触发，"改动即刻生效"的隐私承诺被缓存层悄悄吃掉，共享电脑上等于留了一小时的私密内容。改成 `max-age=0, must-revalidate` 后，每次使用都要问一次后端，后端带着 cookie 重新鉴权：仍公开就 304（只回头、不回正文，代价很小），已不公开就 401/403 并让浏览器作废该 URL 的副本。断网时这条询问发不出去，Service Worker 仍按本机那份回退——收益没丢，只是把"要不要用本机这份"的最终决定权还给服务端。
+2. nginx 不再对该 location 无条件 `add_header Cache-Control "private, no-store"`，改为 `map $upstream_http_x_love_media_cache $uploads_cache_control`：`public` → `public, max-age=0, must-revalidate`，其它（含头缺失、401/403）→ `private, no-store`，并 `proxy_hide_header Cache-Control` 保证响应里只有一份取值。`proxy_no_cache` / `proxy_cache_bypass` **保留**——nginx 缓存键不含 Cookie，共享代理层仍然一律不缓存，放行的只是**浏览器自己的** HTTP 缓存。
+3. **条件请求排在鉴权之后，不是之前**。`If-None-Match` 命中不能成为绕过可见性变更的通行证：标识（`mtime-size`）没变只说明文件字节没变，不说明"这个人现在还能读它"。所以 `serve_upload` 的顺序是"解析路径 → 逐文件鉴权 → 算公开性 → 最后才比 ETag"，命中 304 时同样带上刚算出的那组 `Cache-Control`/`X-Love-Media-Cache`/`ETag` 头；已变成非公开的条件请求走完整的 401/403 流程，绝不回 304。304 用不带正文的裸响应（Starlette 对 204/304 不写 `Content-Length`，h11 侧安全）。
+4. SW 侧不受影响：`sw.js` 的媒体落盘判据看的是 `X-Love-Media-Cache: public` 这个**服务端签名**，不是 `Cache-Control` 的写法，所以把强缓存换成交验缓存不会让离线回退找不到那份副本；命中 304 时浏览器/ SW 继续用本机已存的正文。
 
 - 应用侧登记（`offline/snapshots.js`）：每次拿到文章/相册/时光轴响应，按 §7.1 的 `canRegisterAsPublicAsset()` 求值——**单对象看自身，列表逐条看每一项**，只有确认 `public` 且不需密码、未加密的那几条里出现的 `/uploads/...` 路径才进登记表。登记表是模块级内存 `Set`，页面刷新、账号切换、登出即清空，不跨会话复用，因此不存在"过期白名单误留"。
 - 标记随请求走（`api.js`）：渲染时给已登记的路径追加查询参数 `love_cache=public`（`PUBLIC_ASSET_CACHE_PARAM`）。这条**只是"应用希望缓存"的提示**（它同时充当缓存键的一部分），不构成资格。
@@ -459,7 +541,8 @@ norm(v) = 压小写、去掉下划线/连字符/空格后查别名表，输出 {
 
 | 数据 | 落盘？ | 说明 |
 | --- | --- | --- |
-| 文章草稿正文（明文 markdown） | ⚠️ 仅**非受保护**内容 | 与 Android 端 Room 明文落盘对等；键按账号隔离（§4.2）、记录写 `ownerUid`；一旦编辑态被判为需密码/加密即拒写并删旧草稿（§5.1）；登出清除 |
+| 文章草稿正文（明文 markdown） | ⚠️ 仅**非受保护**内容 | 与 Android 端 Room 明文落盘对等；键按账号隔离（§4.2）、记录写 `ownerUid`；一旦编辑态被判为需密码/加密即拒写并删旧草稿（§5.1）；登出清除，登录页确认换人同样清除（§8 清库两条路） |
+| 离线写队列（明文 JSON 载荷） | ⚠️ 仅非受保护写入 | 入队前按 §2.1 的判据整条拒绝（带访问密码的写入永不入队，outbox 存的是明文）；`ownerUid` 在请求发出时定身份、派发时逐条复验，服务端再按 `X-Offline-Owner` 兜底（§6.2）；登出/换人清除，**401 会话过期保留**给同一个人重新登录（§8 清库两条路） |
 | 最近日记/时光轴/相册 JSON 快照 | ✅ snapshots | 情侣双账号的**私有**内容（`private`/`partners_only`），存于本机浏览器 profile；键带账号段（§4.2 `uid:<love_uid>:...`，未登录落 `anon:`）、记录写 `ownerUid` 且读写两头都核对，SW 缓存条目另按 `love_uid` 查询参数隔离（§7.1）；旧的不带账号段快照在首次写入时整批删除 |
 | 相册/文章图片 | ⚠️ 仅公开内容 | 判据见 §7.1 的 `canRegisterAsPublicAsset()`：归一化后 `visibility === "public"` 且 `requires_password !== true` 且 `is_encrypted !== true`（`guest_viewable` 不参与登记）；应用按响应数据逐条登记并给 URL 带 `love_cache=public` 标记，**同时**服务端在该文件响应上签名 `X-Love-Media-Cache: public`（匿名也读得到且背后无口令），SW 两个条件齐备才落盘（§7.1）；与 JSON 快照同密级 |
 | **一起听**音频/歌词/签名直链 | ❌ 永不 | R8.4 既有红线，SW 排除 + 视图层不写快照 |
@@ -469,12 +552,18 @@ norm(v) = 压小写、去掉下划线/连字符/空格后查别名表，输出 {
 
 清理联动（登出即彻底清掉私有副本）：`stores/auth.js` 的 `logout()` 在 `clearAuthState` 的 `wipeOffline` 分支里调 `offline/db.js` 的 `wipeOfflineData()` 删 IndexedDB 四个 store（drafts / outbox / snapshots / meta，`love-offline` 库），再 `postMessage({ type: "LOVE_CLEAR_OFFLINE_CACHE" })`，由 SW 删除**整个运行时缓存 `love-node-runtime-v4`**——里面同时装着只读 API 响应副本和 `/uploads/` 图片，因此"缓存私有响应"在登出后不复存在，后续离线请求也命中不到。删缓存前后各自递增一个内存里的**失效代号**并在写入前复核：清库瞬间仍可能有清库之前发出的读请求在落地，代号对不上就丢弃那次写入，避免"清完又被旧请求填回来"。应用壳缓存 `love-node-v1` 只装公开静态资源，不清理。没有 `offline/wipe.js` 这个文件，清库入口只有 `offline/db.js#wipeOfflineData`。
 
-换账号（不登出直接在登录页切到 B）**不等于**登出，因此不能只靠上面的清库兜底，三条各自说清：
+**"清库"只有两条路，判据都是"这台电脑上换了人"**：
 
-- 待同步队列：A 的条目保留但不派发（§6.2 归属校验），等 A 重新登录后由 A 的会话提交。
-- 文章草稿：**不清除，也不给 B 看**。键带账号段（§4.2 `uid:<love_uid>:article:<aid>`），B 打开新建/同一 `aid` 的编辑器时命中的是自己的键，读不到 A 的正文；A 的草稿原地保留等 A 回来。这比"切换即删"更安全——删掉等于把 A 唯一一份未同步稿子扔掉。
-- 快照与运行时缓存：IndexedDB 快照键带账号段（§4.2），B 用 `uid:B:...` 读不到 A 留下的 `uid:A:...`；只读请求的账号标记 `love_uid` 随当前账号变化，SW 的缓存条目同样对不上。公开媒体登记表是内存态，切号即清空，并向 SW 发 `LOVE_PURGE_MEDIA_CACHE` 把本可能继续被离线命中的图片副本一并清掉。
-- 若产品将来要求"换账号前必须先登出"，本节要一并改写；当前实现允许不登出切换，所以上面三条是硬要求而非优化。
+1. **主动登出**（上一条）。含"上次登出没走完"的补救：`initAuth()` 一发现 `LOVE_LOGOUT_PENDING` 就立刻按登出清库，不等接口结果。
+2. **登录页换账号成功**（不登出直接以另一个人登录）。`LoginView.vue` 的 `completeLogin()` 在拿到新会话**之前**先把旧 `love_uid` 抄进局部变量，然后删掉 `love_uid` / `love_outbox_uid`；`GET /v1/auth/me` 回来确认 `uid` 与旧值不同 → `stores/auth.js` 的 `wipeAfterAccountSwitch(previousUid, newUid)` 走与登出完全相同的清库路径（`wipeOfflineData()` + `LOVE_CLEAR_OFFLINE_CACHE`）。判定必须建立在 `/me` 的响应上，不能建立在"用户名输入框里填的是谁"：只有服务端能证明这次进来的是另一个人。`previousUid` 为空（首次登录/存储不可用）或两者相同（同一个人过期后重登）都不清。
+
+   这条路的代价如实写明：**A 未同步的草稿与队列项一起消失**。取舍是有意的——共享电脑（图书馆、家里共用的一台机器）上"上一个人的私密内容留在本机"比"自己的稿子丢了"严重得多，而后者在 A 自己的设备上并不会发生（A 登录同一账号 → uid 相同 → 不清）。清库之前 A 的条目本来也只能等 A 回来（§6.2 归属校验），能读到的只有 A 本人。
+
+**会话过期（401）不清库**：`clearAuthState()` 的 `wipeOffline` 默认 `false`，全局 401 处理只把界面退回未登录。同一个人重新登录必须还能拿回他没同步出去的队列与草稿——被动过期就清库，等于把 P0/P1 的全部收益在最常见的失败场景里丢掉。同理，`initAuth()` 里 `/me` 的失败若非 401（离线、5xx）连会话都不清，`love_uid` 也保留：它是聊天草稿的分 key，清掉会让该账号的草稿被当成匿名内容存取、恢复网络后读不回来。
+
+键隔离（§4.2 的 `uid:<love_uid>:...` 前缀、`ownerUid` 两头核对、`love_outbox_uid` 派发校验、只读请求的 `love_uid` 标记）因此是**纵深防御**，不是清库的替代：清库可能失败或根本不适用（未登录态、多标签页竞态、清库与在途写入交错），这些路径上 B 依然读不到 A 的键。公开媒体登记表是内存态，切号即清空，并向 SW 发 `LOVE_PURGE_MEDIA_CACHE` 把本可能继续被离线命中的图片副本一并清掉。
+
+若产品将来要求"换账号前必须先登出"，本节可简化成只剩第 1 条；当前实现允许不登出切换，所以上面两条是硬要求而非优化。
 
 ## 9. 实施计划
 
@@ -489,18 +578,23 @@ P1 的服务端改动不是"一揽子幂等键改造"，按端点已经拆成三
 
 ## 10. 测试计划
 
-- **单元（vitest + fake-indexeddb）**：草稿写入/恢复/清理时序（含"保存途中继续输入则草稿保留"、"加载失败仍提示恢复"、"需密码/加密文章的草稿被拒写且旧草稿被删"、"草稿键随账号变化：A 的草稿 B 读不到"）；outbox 状态机（网络失败退避、409 保留、401 暂停、4xx 死信、幂等键复用——**包括调用方自带键时 `__outboxKey` 仍等于该键**、无 `ownerUid` 记录不派发、`__outboxUid` 在发出时定身份、同资源 `ifMatch` 向前推进、**同资源队首退避时后续项不得越过、其他资源照常派发**、`baselineKnown: false` 的更新先 GET 定版再发）；密级判定（`neverPersist` / `canRegisterAsPublicAsset` 对 `password_protected`、`PartnersOnly`、`Encrypted`、`public`、未知取值各判一次，列表项嵌套受保护条目时整份拒绝）；SW 排除规则（用请求构造断言，覆盖账号标记 `love_uid` 缺失、`love_cache=public` 缺失、受保护响应体三类取值）。
+- **单元（vitest + fake-indexeddb）**：草稿写入/恢复/清理时序（含"保存途中继续输入则草稿保留"、"加载失败仍提示恢复"、"需密码/加密文章的草稿被拒写且旧草稿被删"、"草稿键随账号变化：A 的草稿 B 读不到"）；outbox 状态机（网络失败退避、409 保留、401 暂停、4xx 死信、幂等键复用——**包括调用方自带键时 `__outboxKey` 仍等于该键**、无 `ownerUid` 记录不派发、`__outboxUid` 在发出时定身份、同资源 `ifMatch` 向前推进、**同资源队首退避时后续项不得越过、其他资源照常派发**、`baselineKnown: false` 的更新**不自动定版而是转冲突**（`lastError: "baseline_unknown"`），且版本推进不会替它补上一个 `ifMatch`）、**在线直发在同资源还有 pending/conflict/dead 项时被改写进队列**（`hasUnfinishedForResource`；重放自身带 `__outboxSkip` 不受影响）、**死信冻住该资源且只冻该资源**（队首是 `dead` 时同资源后面的 pending 项不派发、别的资源照发；`blockedResources` 计入该资源、"重试"或"丢弃"后归零并恢复派发；`pendingCount` 不含它）、**跨标签页派发租约**（同一项被 `claimedBy` 指向别的标签页且未过期时本轮跳过整个资源；TTL 过期后可被夺回；派发结束 `claimedBy` 清空；认领与读队首落在同一事务里）、**正文类写入未声明密级时拒绝入队**（`article.create`/`article.update` 缺 `__outboxProtected` 即拒；显式 `true` 拒；`false` 才入队；`article.delete` 不受该约束）、**创建类缺本地创作句柄时拒绝入队**）；快照封口（受保护响应落地后，`issuedAt` 早于封口时刻的公开载荷写不回同 key 快照；不传 `issuedAt` 时同样拒写；窗口过期后恢复正常写入）；密级判定（`neverPersist` / `canRegisterAsPublicAsset` 对 `password_protected`、`PartnersOnly`、`Encrypted`、`public`、未知取值各判一次，列表项嵌套受保护条目时整份拒绝）；SW 排除规则（用请求构造断言，覆盖账号标记 `love_uid` 缺失、`love_cache=public` 缺失、受保护响应体三类取值）。
 - **手工矩阵**（Chrome DevTools）：
   - Offline + 关标签 → 重开恢复草稿；
   - 断网写时光轴 → 恢复网络自动重放 → 服务端恰好一条（幂等验证：抓包确认同一 Idempotency-Key）；
   - 断网连续两次编辑同一文章 → 重放两条都成功、第二条不再撞自己的 409（版本推进验证）；
   - 断网编辑他人已改的文章 → 重放 409 → 冲突弹窗两个选项各自收敛；
   - 会话过期（清 cookie）→ 队列暂停提示登录 → 重新登录自动重放；
-  - 换账号登录（A 排队未清）→ 切到 B 后 A 的条目保持待同步且不被提交（`ownerUid` 校验），B 打开新建文章时**看不到 A 的草稿**，切回 A 后 A 的草稿仍在（§8 换账号三条）；
-  - 断网打开一篇已有文章（拿不到 version）→ 改标题离线保存 → 恢复网络 → 重放前队列先 GET 定版、带 `If-Match` 发出；期间另一人改过该文则撞 409 进冲突面板，而不是静默覆盖（§5.2）；
+  - 换账号登录（A 排队未清、草稿未提交）→ `/v1/auth/me` 确认换了人 → 本机 IndexedDB 四个 store 与 SW 运行时缓存全空（§8 清库两条路的第 2 条），B 看不到 A 的任何草稿、快照、图片；若清库失败（无痕/配额），A 的条目仍**不会**用 B 的会话发出（归属校验兜底，切回 A 也读不到 B 期间的新增内容）；
+  - 同一个人过期后重登（uid 相同）→ 队列与草稿**保留**并自动重放（与上一条对照，证明清库判据是"换人"而不是"重新登录"）；
+  - 同一浏览器开两个标签页各写一篇新建 → 两份草稿互不覆盖，刷新后各自找得回自己那一篇（sessionStorage 句柄，§4.2）；
+  - 断网编辑**只改了标签/可见性/状态**的文章 → 重开编辑器仍提示恢复、恢复后这些字段一起回来（§5.1 的 watch 触发 + §5.2 的逐字段判定）；把一篇公开文章改成密码保护 → 本机那份明文草稿当场被删；
+  - 断网打开一篇已有文章（拿不到 version）→ 改标题离线保存 → 恢复网络 → 该更新进冲突列表（`baseline_unknown`），**不会**自动定版覆盖；用户在面板选"覆盖服务端"才带最新版本发出（§5.2）；
   - 断网编辑**只改了标签**的文章，另一人同时改了正文 → 重放 409 → 内容比对逐字段判不等 → 保留为冲突，标签改动不丢（§6.3）；
   - 弱网（Slow 3G）→ 请求 15s 超时而非悬挂；
   - 登出 → IndexedDB 四个 store 与 SW 运行时缓存 `love-node-runtime-v4`（API 副本 + `/uploads/` 图片）全空；登出瞬间仍在途的响应不得把缓存重新填回来（失效代号）；
   - owner 直接打开一篇密码保护文章 → 正文、草稿与配图都不进 drafts / snapshots / 运行时缓存（未带 `x-content-password` 也要成立）；
   - 时光轴里有一条 `PartnersOnly`、一条 `Encrypted` → 列表快照与运行时缓存整份拒写；把其中一条改成 `Public` 后它的图片才可能被登记进 `love_cache=public`（枚举大小写判据，§2.1/§7.1）；
+  - 公开文章的配图：首次响应带 `X-Love-Media-Cache: public` + `ETag` + `Cache-Control: public, max-age=0, must-revalidate`；再次访问回 **304 只回头**（DevTools Network 里确认不是 200 全量重传）；把这篇文章改成"仅伴侣可见"后再刷新，**同一张图的条件请求必须变成 401/403**，而不是 304 让浏览器继续用本机那份（§7.1 第 3 条）；
+  - 同一张图配到一篇密码保护文章上 → 即使刚输过口令、能读到内容，响应也带 `X-Love-Media-Cache: private`，SW 不落盘，断网后不破图之外也别把私密图留在本机；断网时公开配图仍能看（SW 副本），非公开配图看不到（登记与签名两个条件缺一即不缓存）；
   - 回归：一起听全流程无 IndexedDB 写入（可加一条自动化断言）。

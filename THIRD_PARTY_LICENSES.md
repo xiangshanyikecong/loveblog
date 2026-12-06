@@ -26481,7 +26481,7 @@ limitations under the License.
 
 Applies to: dijkstrajs 1.0.3 (LICENSE.md)
 
-```text
+````text
 ```
 Dijkstra path-finding functions. Adapted from the Dijkstar Python project.
 
@@ -26501,7 +26501,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
-```
+````
 
 ### Text 133
 
@@ -32770,7 +32770,7 @@ THE SOFTWARE.
 
 Applies to: pillow 13.0.0 (LICENSE)
 
-```text
+````text
 The Python Imaging Library (PIL) is
 
     Copyright © 1997-2011 by Secret Labs AB
@@ -34345,7 +34345,7 @@ LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
 ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-```
+````
 
 ### Text 282
 
