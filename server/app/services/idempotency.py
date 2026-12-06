@@ -28,6 +28,7 @@ column, starting with articles and comments.
 """
 
 from fastapi import HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.idempotency_record import IdempotencyRecord
@@ -184,4 +185,20 @@ def remember_created_resource(
             resource_id=resource_id,
         )
     )
+    try:
+        # 落盘放在独立的 SAVEPOINT 里。SELECT ... FOR UPDATE 锁不住「尚不存在
+        # 的行」，两个并发请求会同时查空、各自建资源，然后在
+        # uq_idempotency_records_user_key（user_id + idempotency_key）上撞唯一
+        # 约束。若把这个冲突留给调用方的 commit 去抛，就是一个 500；这里提前
+        # flush，把竞态翻译成 409 + 赢家 id。
+        with db.begin_nested():
+            db.flush()
+    except IntegrityError:
+        # 撞约束后 session 的这次 flush 已失败，SQLAlchemy 要求先回滚才能再查询。
+        # 回滚整笔事务正是我们想要的：输家刚创建的资源必须随之丢弃，不能留下
+        # 「库里有两个资源、映射只认一个」的状态。调用方都是把本函数放在 commit
+        # 前的最后一步，回滚不会牵连其他已提交的写入。
+        db.rollback()
+        winner_resource_id = find_created_resource_id(db, user, resource_type, idempotency_key)
+        raise IdempotencyConflict(resource_type, idempotency_key, winner_resource_id) from None
     # Committed by the caller together with the resource itself.
