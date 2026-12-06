@@ -134,14 +134,19 @@ function isTotpRequired(error) {
 
 async function completeLogin(payload) {
   const { data } = await api.post("/v1/auth/login", payload);
-  // 新会话一建立，旧账号的 uid 对**离线队列**就失效了：必须先清，否则在
-  // /v1/auth/me 返回前后，队列会把上一个账号的待重放写入用当前会话发出去。
-  // love_uid（聊天草稿）不在这里清：草稿需要保持绑定到账号，即使 /me 因
-  // 网络失败拿不到 uid 也不能让已存在的草稿变成匿名内容。
+  // 新会话一建立，上一个账号的 uid 就两份都不能再用了：
+  // - love_outbox_uid：队列归属，必须立刻失效，否则 A 的待重放写入会用
+  //   当前会话发出去；
+  // - love_uid：聊天草稿的分 key。若不清，/me 失败时新账号的草稿会写进
+  //   旧账号的 key，等于把两个账号的内容混在一起。
+  //
+  // 代价是 /me 失败时草稿暂时落到匿名 key。这比串账号安全：匿名 key 的内容
+  // 不会被当成别人的。等 /me 成功后再写回正确 uid。
   try {
     window.localStorage.removeItem("love_outbox_uid");
+    window.localStorage.removeItem("love_uid");
   } catch (_) {
-    // 存储不可用时队列本来也无法工作，忽略。
+    // 存储不可用时队列与草稿本来也无法工作，忽略。
   }
   setAuthToken(data.access_token, data.role, { newSession: true });
   // 登录即记录 uid，聊天草稿等按账号隔离的本地数据依赖它分 key。
@@ -153,7 +158,7 @@ async function completeLogin(payload) {
     }
   } catch (_) {
     // uid 不是登录的硬性依赖；拿不到时草稿退回匿名 key，不阻塞登录。
-    // love_outbox_uid 保持为空：队列项一律不派发（见 outbox.belongsToCurrentAccount），
+    // 两个 key 都保持为空：队列项一律不派发（见 outbox.belongsToCurrentAccount），
     // 宁可暂不同步，也不能把上一个账号的内容用当前会话提交。
   }
 
