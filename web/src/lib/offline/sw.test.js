@@ -214,7 +214,11 @@ describe("service worker cache policy", () => {
 
   it("revalidates a cached public image online instead of serving it blind", async () => {
     const path = await seedPublicMediaCopy();
-    fetchImpl.mockResolvedValue(fakeResponse({ status: 304 }));
+    // 服务端两个分支都会签 `X-Love-Media-Cache`，公开的 304 也带着它（见
+    // server/app/main.py 的条件请求分支排在鉴权之后）。
+    fetchImpl.mockResolvedValue(
+      fakeResponse({ status: 304, headers: { "x-love-media-cache": "public", etag: '"1-10"' } }),
+    );
 
     const result = await dispatch(path);
 
@@ -227,6 +231,81 @@ describe("service worker cache policy", () => {
     // 304 = 服务端确认仍然公开且内容未变，副本原地保留。
     await settle();
     expect(await runtimeEntries()).toContain(`${ORIGIN}${path}`);
+  });
+
+  it("does not trust a 304 that carries no public attestation", async () => {
+    // 只有服务端明确签过 public 才算"仍然公开"。头被中间层吃掉时宁可多跑一次网络、
+    // 少留一份副本，也不能凭"ETag 没变"就把图交出去并继续留着离线可用。
+    const path = await seedPublicMediaCopy();
+    fetchImpl
+      .mockResolvedValueOnce(fakeResponse({ status: 304 }))
+      .mockResolvedValueOnce(
+        fakeResponse({ contentType: "image/jpeg", headers: { "x-love-media-cache": "public", etag: '"1-10"' } }),
+      );
+
+    const result = await dispatch(path);
+    const res = await result.response;
+
+    expect(res.status).toBe(200);
+    // seedPublicMediaCopy 末尾会 mockReset，所以这里只数复验与补看这两次。
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(fetchImpl.mock.calls.at(-1)[1]?.headers?.["If-None-Match"]).toBeUndefined();
+    await settle();
+    expect(await runtimeEntries()).not.toContain(`${ORIGIN}${path}`);
+  });
+
+  it("treats a 304 marked private as a revoked copy and refetches the full body", async () => {
+    // 文章改成私密不碰文件本身，`mtime-size` 那个 ETag 认不出这次变更，服务端回的
+    // 就是带 `X-Love-Media-Cache: private` 的 304。直接交缓存等于把"服务端已判定
+    // 不再公开"这件事跳过，断网时这张图还交得出去。
+    const path = await seedPublicMediaCopy();
+    fetchImpl
+      .mockResolvedValueOnce(
+        fakeResponse({ status: 304, headers: { "x-love-media-cache": "private", etag: '"1-10"' } }),
+      )
+      .mockResolvedValueOnce(
+        fakeResponse({ contentType: "image/jpeg", headers: { "x-love-media-cache": "private", etag: '"1-10"' } }),
+      );
+
+    const result = await dispatch(path);
+    const res = await result.response;
+
+    // 交给页面的是补看的完整响应（有正文），不是那条 304，也不是刚被判私密的副本。
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-love-media-cache")).toBe("private");
+    const refetch = fetchImpl.mock.calls.at(-1);
+    expect(refetch[0]).toBe(`${ORIGIN}${path}`);
+    expect(refetch[1]?.headers?.["If-None-Match"]).toBeUndefined();
+    expect(refetch[1]?.cache).toBe("no-store");
+    await settle();
+    expect(await runtimeEntries()).not.toContain(`${ORIGIN}${path}`);
+  });
+
+  it("does not let an earlier public response undo a purge triggered by a later 403", async () => {
+    // 同一路径两条并行复验：先发出的那条在密级变更之前上路，晚发出的那条先收到 403。
+    // 只删副本不立栅栏的话，那条迟到的 `public` 200 会把它原样写回去。
+    const path = await seedPublicMediaCopy();
+    let releaseSlow;
+    const slowProbe = new Promise((resolve) => {
+      releaseSlow = resolve;
+    });
+    fetchImpl.mockImplementationOnce(() => slowProbe);
+    const first = dispatch(path);
+    await settle();
+
+    fetchImpl.mockResolvedValueOnce(fakeResponse({ status: 403 }));
+    const second = await dispatch(path);
+    expect((await second.response).status).toBe(403);
+    await settle();
+    expect(await runtimeEntries()).not.toContain(`${ORIGIN}${path}`);
+
+    // 变更之前发出的公开响应现在才回来。
+    releaseSlow(
+      fakeResponse({ contentType: "image/jpeg", headers: { "x-love-media-cache": "public", etag: '"1-10"' } }),
+    );
+    await first;
+    await settle();
+    expect(await runtimeEntries()).not.toContain(`${ORIGIN}${path}`);
   });
 
   it("drops the cached copy when revalidation says the image is no longer reachable", async () => {
