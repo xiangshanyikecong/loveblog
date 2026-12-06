@@ -121,8 +121,14 @@ def get_push_public_key() -> PushPublicKeyResponse:
 
 
 @router.get("/status", response_model=PushStatusResponse)
-def get_push_status() -> PushStatusResponse:
-    """推送配置状态（仅布尔值）：供 Android 应用内 FCM 配置向导判断缺哪一端。"""
+def get_push_status(
+    current_user: User = Depends(get_current_user),
+) -> PushStatusResponse:
+    """推送配置状态（仅布尔值）：供 Android 应用内 FCM 配置向导判断缺哪一端。
+
+    需要登录：这些开关属于部署配置，公网匿名探测可据此推断服务端是否启用了
+    推送及其依赖就绪情况，没有对外暴露的必要。
+    """
     fcm_ready = False
     if settings.fcm_push_enabled and settings.fcm_configured:
         # 仅在开关与凭据齐备时探测运行时（避免未配置时反复尝试初始化刷日志）。

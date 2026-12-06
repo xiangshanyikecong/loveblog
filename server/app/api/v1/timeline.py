@@ -315,7 +315,17 @@ def create_comment(
     db.add(comment)
     db.flush()
     if idempotency_key is not None:
-        remember_created_resource(db, current_user, "comment", idempotency_key, comment.cid)
+        # existing_cid is set only when the mapping pointed at a since-deleted
+        # comment; a mapping appearing now otherwise means a concurrent create
+        # won the race (see remember_created_resource).
+        remember_created_resource(
+            db,
+            current_user,
+            "comment",
+            idempotency_key,
+            comment.cid,
+            replaced_resource_id=existing_cid,
+        )
     db.commit()
 
     created = (
@@ -410,6 +420,40 @@ def list_memories(
 
     visible = [item for item in moments if VisibilityPolicy.can_view_moment(item, current_user)]
     return [_to_response(moment) for moment in visible]
+
+
+@router.get("/{mid}", response_model=MomentResponse)
+def get_moment(
+    mid: str,
+    db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_optional_user),
+) -> MomentResponse:
+    """单条动态（含评论树），可见性与时间轴列表共用同一套 `VisibilityPolicy`。
+
+    离线写队列在幂等冲突之后要靠它复查"赢家那条评论到底在不在"：评论 POST 撞 409 时
+    客户端手里只有 `mid`，而翻时间轴第一页并不能保证命中那条较旧的动态（见
+    `web/src/lib/offline/outbox.js` 的 `completeResolvedComment`）。读不到就 404，
+    不给"存在但对你不可见"这种能被枚举的信号。
+
+    声明位置在 `/memories` 之后：路径参数路由排在前面会把 `/memories` 吞成一条 mid。
+    """
+    moment = (
+        db.query(Moment)
+        .options(
+            joinedload(Moment.author),
+            joinedload(Moment.comments).joinedload(Comment.author),
+            joinedload(Moment.comments).joinedload(Comment.parent),
+        )
+        .filter(
+            Moment.mid == mid,
+            Moment.deleted_at.is_(None),
+            VisibilityPolicy.moment_query_filter(current_user),
+        )
+        .first()
+    )
+    if moment is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Moment not found")
+    return _to_response(moment)
 
 
 @router.delete("/{mid}", status_code=status.HTTP_204_NO_CONTENT, response_model=None)

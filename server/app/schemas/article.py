@@ -29,7 +29,9 @@ if TYPE_CHECKING:
 class ArticleBlockCreateRequest(BaseModel):
     # Optional server-issued block id: clients echoing it back (from a prior
     # GET detail) let update_article preserve per-block authorship across
-    # full-document rewrites. A missing bid means "new block" — the field
+    # full-document rewrites, and a matched block keeps this same bid so
+    # client-side block bookkeeping (comment anchors, offline draft alignment)
+    # survives a save. A missing bid means "new block" — the field
     # must exist on the model, otherwise update_article's `item.bid` lookup
     # raises AttributeError and every block-bearing PUT 500s.
     bid: str | None = Field(default=None, max_length=36)

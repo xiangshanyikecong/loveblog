@@ -66,7 +66,7 @@
           {{ isLoggedInPartner ? t('dashboard.introPartner') : t('dashboard.introGuest') }}
         </p>
       </div>
-      <button class="ghost-btn" @click="reloadDashboard">{{ t('dashboard.refresh') }}</button>
+      <button class="ghost-btn" @click="reloadDashboard()">{{ t('dashboard.refresh') }}</button>
     </div>
 
     <section v-if="!hasCouple" class="guest-summary glass-card">
@@ -255,7 +255,7 @@
 </template>
 
 <script setup>
-import { computed, inject, onMounted, reactive, ref } from "vue";
+import { computed, inject, onMounted, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { ArrowUpRight, BookOpen, CalendarHeart, FileText, Heart, House, Image, MessageCircle } from "@lucide/vue";
 import CountdownCard from "../components/CountdownCard.vue";
@@ -264,12 +264,12 @@ import LoveClockDisplay from "../components/LoveClockDisplay.vue";
 import MessageBoard from "../components/MessageBoard.vue";
 import { fetchDashboard, fetchMemories, resolveAssetUrl } from "../lib/api";
 import { loadSnapshot, saveSnapshot } from "../lib/offline/snapshots";
-import { useAuth } from "../stores/auth";
+import { isLogoutPending, shouldNotifyExpiredSession, shouldRefreshForNewIdentity, useAuth } from "../stores/auth";
 import { eventGradient, eventStatusText, parseError } from "../utils/helpers";
 
 const { t } = useI18n();
 const showMessage = inject("showMessage");
-const { token, canManageContent, currentUserRole } = useAuth();
+const { token, canManageContent, currentUserRole, authEpoch, epochReason, logoutSettled } = useAuth();
 
 const dashboard = reactive({
   love_clock: { days: 0, hours: 0, minutes: 0, seconds: 0 },
@@ -317,6 +317,64 @@ const staleNoticeFrom = computed(() => {
   return times.length ? Math.min(...times) : null;
 });
 
+/**
+ * 身份一变（登出、换账号、被动过期）就把已渲染的私有内容清干净。
+ *
+ * 光挡住"晚到的响应"不够：`handleLogout()` 之后 `router.push("/")` 命中的就是当前这条
+ * 首页路由，组件不会重新挂载，于是 A 的统计数字、文章标题、伴侣昵称会一直留在屏幕上，
+ * 直到下一次真实刷新——共享电脑上这正是登出要解决的那件事。代次是这里唯一的可靠信号：
+ * 三种身份变化都会抬它，而登录后的首次拉取本来就会把公开首页填回来。
+ */
+function clearIdentityBoundView() {
+  dashboard.love_clock = { days: 0, hours: 0, minutes: 0, seconds: 0 };
+  dashboard.stats = { article_count: 0, album_count: 0, event_count: 0, message_count: 0 };
+  dashboard.couple = { partner_a: null, partner_b: null };
+  dashboard.recent_events = [];
+  dashboard.latest_articles = [];
+  dashboard.latest_albums = [];
+  memories.value = [];
+  staleFrom.value = null;
+  memoriesStaleFrom.value = null;
+}
+
+// 清场之后最多为当前身份补看几次。上限存在的理由不是省流量：被动过期每来一个 401 都会
+// 抬一次代次（拦截器不看状态），补看请求自己也可能再撞一个 401，不设上限就会和后端互相
+// 触发。两次足够把"过期后首页空着"这个真实场景救回来，再多就该交给用户手动刷新了。
+const MAX_IDENTITY_REFRESHES = 2;
+let identityRefreshes = 0;
+
+/**
+ * 身份已经换定、且这一刻补看是安全的时候，为**当前**身份重拉一次首页。
+ *
+ * `reloadDashboard()` 内部的代次检查与重试只覆盖"请求还在途时代次变了"；等挂载时那一批
+ * 请求全都跑完，就没有人再管这份被清空的数据了。真实顺序是并行发出 dashboard 与
+ * memories：公开首页已经显示并落盘，memories 随后才回 401，于是代次被抬起来、视图被清空，
+ * 页面停在空状态直到用户手动刷新。判据收在 store 的 `shouldRefreshForNewIdentity` 里，
+ * 和 `reloadDashboard` 用同一份来源，避免两边规则漂开。
+ */
+function refreshForCurrentIdentity() {
+  if (!shouldRefreshForNewIdentity({
+    epochReason: epochReason.value,
+    logoutPending: isLogoutPending(),
+    refreshesDone: identityRefreshes,
+    maxRefreshes: MAX_IDENTITY_REFRESHES,
+  })) {
+    return false;
+  }
+  identityRefreshes += 1;
+  // 这次补看自己不再走 `reloadDashboard` 的内部重试：代次再变会回到这个监听器，由同一个
+  // 上限接着管，免得两条重试链叠起来把次数算花。
+  void reloadDashboard({ retryAfterEpochChange: false });
+  return true;
+}
+
+watch([authEpoch, logoutSettled], ([epoch], [prevEpoch] = []) => {
+  if (epoch !== prevEpoch) clearIdentityBoundView();
+  // 待登出窗口里这一步会被判掉（服务端会话往往还活着），墓碑清掉时 `logoutSettled` 还会
+  // 再进来一次，那时才补——主动登出停在首页上的用户因此也能重新看到公开首页。
+  refreshForCurrentIdentity();
+});
+
 const validCountdownEvent = computed(() => {
   const now = new Date();
   now.setHours(0, 0, 0, 0);
@@ -350,19 +408,59 @@ async function applyDashboardData(data) {
   dashboard.latest_albums = data.latest_albums || [];
 }
 
-async function reloadDashboard() {
+async function reloadDashboard({ retryAfterEpochChange = true } = {}) {
   busy.value = true;
+  // 记录发起时的鉴权代次：若请求在登出（或换账号）之后才返回，结果属于上一个
+  // 会话，既不能渲染也不能写快照——否则会把前任账号/伴侣的首页数据以共享的
+  // "dashboard" key 存下来，被下一个用户看到。
+  const epoch = authEpoch.value;
+  // 代次变了说明这份结果属于上一个身份：不能渲染、也不能写快照。但当前身份（多数
+  // 是刚被 401 打回匿名）本来就看得到公开首页，所以为它重看一次，而不是停在空状态
+  // 等用户手动点刷新——那是加这段代次检查时引入的回归。只重试一次，防止
+  // "重载 → 代次又变 → 再重载" 打转。
+  // 待登出期间**不能**补看：`logout()` 先立墓碑再异步调服务端（5 秒超时，失败还要留到
+  // 下次初始化重试），这段时间服务端会话往往还活着，而请求拦截器不拦 GET。于是这次
+  // "为当前身份"的补看会带着旧 Cookie 拿回上一个账号的首页，并且因为代次已经是新的而
+  // 躲过后面所有封口检查——既渲染进页面，又以匿名作用域落进快照。登出后的刷新交给
+  // 登出流程自己的重新挂载，这里宁可不补。
+  const rerunForCurrentIdentity = () => {
+    if (!retryAfterEpochChange || isLogoutPending()) return null;
+    return reloadDashboard({ retryAfterEpochChange: false });
+  };
   try {
     // 封口判据要用它（§7.1）：这份响应的密级只代表「请求发出那一刻」的状态，
     // 之后用户把内容改成密码保护时，还在途的旧响应必须写不进快照。
     const requestedAt = Date.now();
     const data = await fetchDashboard();
+    if (authEpoch.value !== epoch) {
+      await rerunForCurrentIdentity();
+      return;
+    }
     await applyDashboardData(data);
+    if (authEpoch.value !== epoch) return;
     await saveSnapshot("dashboard", data, { issuedAt: requestedAt });
     staleFrom.value = null;
   } catch (error) {
+    if (authEpoch.value !== epoch) {
+      // 提示规则：只有**这次请求自己**撞上 401，且代次确实是"被动过期"抬起来的，才告诉
+      // 用户"会话已过期"——拦截器只清状态不弹提示，parseError 对 401 给出的正是
+      // errors.authExpired 那句，不弹就是他只能看到一片空白。
+      // 光看状态码不够：用户主动登出（或换账号）后，在途的首页请求也会回一个 401，那时
+      // "退出"是他自己按的，再弹"会话已过期"就是误导。这条判据由 auth store 给出
+      // （`shouldNotifyExpiredSession`），用例覆盖它的真值表。
+      if (shouldNotifyExpiredSession({
+        status: error?.response?.status,
+        epochReason: epochReason.value,
+        logoutPending: isLogoutPending(),
+      })) {
+        showMessage(parseError(error), "error");
+      }
+      await rerunForCurrentIdentity();
+      return;
+    }
     // 离线/请求失败时退回最近一份快照，明确标注数据时间。
     const snapshot = await loadSnapshot("dashboard");
+    if (authEpoch.value !== epoch) return;
     if (snapshot) {
       await applyDashboardData(snapshot.payload);
       staleFrom.value = snapshot.fetchedAt;

@@ -73,7 +73,7 @@ debug 构建默认 `http://10.0.2.2:8000/v1/`（模拟器访问宿主机 localho
 
 FCM 默认未启用。**推荐路径：应用内向导，无需重新构建**：
 
-1. 服务端：把 `FCM_PUSH_ENABLED=true` 和压成单行的 Firebase 服务账号 JSON 追加到 `.env.production`（与 `docker-compose.prod.yml` 同目录，生产栈真正读取的文件；本地开发用的 `.env` 改了不生效），再执行 `./deploy.sh` 重启服务端。手敲命令时必须带 `--env-file`：`docker compose --env-file .env.production -f docker-compose.prod.yml up -d backend`。
+1. 服务端：把 `FCM_PUSH_ENABLED=true` 和压成单行的 Firebase 服务账号 JSON 追加到 `.env.production`（与 `docker-compose.prod.yml` 同目录，生产栈真正读取的文件；本地开发用的 `.env` 改了不生效），再执行 `./deploy.sh` 重启服务端。手敲命令时必须带 `--env-file`，而且要先 `unset FCM_PUSH_ENABLED FCM_SERVICE_ACCOUNT_JSON`：两边的环境优先级是反的——`deploy.sh` 是"文件覆盖 shell"（它逐行 `export`），而 `docker compose --env-file` 是"进程环境覆盖 env 文件"，只要当前 shell 里残留过 `export FCM_PUSH_ENABLED=false`（或先前 source 过旧配置），文件里的 `true` 就会被无声盖掉，命令不报错、推送继续关闭。清完之后仍要带 `--env-file`：`docker compose --env-file .env.production -f docker-compose.prod.yml up -d backend`（漏了这个参数，`${FCM_PUSH_ENABLED:-false}` 直接取默认值 `false`，同样静默关闭）。注意这条手敲路径还有第二个前提：`.env.production` 要过 `DEPLOYMENT_GUIDE.md`「服务端配置（FCM / Android）」那节的手敲自检（七类差异：未加引号或双引号值里的 `$`、行内注释、值首尾空白、缺 `=`、非法变量名、引号值里的反斜杠、未闭合引号），因为 `--env-file` 会展开 `$NAME` 把值截断、把空白后的 `#` 当注释切掉、把 `\'` 吞成一个 `'`，而 `deploy.sh` 是按字面写进去的；`up -d backend` 又不重建数据库容器，两边取值一旦不同就连不上库。判断方法和原因见同一节；不确定就直接用 `./deploy.sh`。**站点若首次部署用的是源码构建，或自定义过 `VITE_API_BASE_URL`，这一步要写成 `./deploy.sh --build`**：默认路径会从 GHCR 拉预构建 Web 镜像，而那份镜像的接口地址在 Actions 里已固化成 `/api`（见 `docker-compose.prod.yml` 中 `web` 服务上方注释），漏掉 `--build` 不是少构建一次，而是顺手把 Web 换成访问错误地址的版本——现象是 App 和网页的接口一起 404，服务端配置看起来却完全正常。两类站点的命令对照见同一节。
 2. Firebase 控制台添加 Android 应用（包名 `com.lovejournal.app`），下载 `google-services.json`。
 3. 在应用「设置 → 通知与推送 → 配置推送」中导入该文件并向导会自动完成注册；向导也会检测服务端状态并给出缺失步骤。
 

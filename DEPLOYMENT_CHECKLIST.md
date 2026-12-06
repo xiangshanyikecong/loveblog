@@ -286,8 +286,26 @@ cat backup.sql | docker-compose -f docker-compose.prod.yml exec -T postgres psql
 tar -xzf uploads_backup.tar.gz -C server/
 
 # 4. 重启服务
+#    手敲之前先清掉 shell 里可能残留的同名变量：--env-file 的优先级低于进程环境，
+#    残留的旧值会无声盖掉 .env.production 里的新值（./deploy.sh 逐行 export，不受影响）
+unset POSTGRES_PASSWORD POSTGRES_USER POSTGRES_DB JWT_SECRET_KEY COOKIE_VAULT_KEY REDIS_PASSWORD FCM_PUSH_ENABLED FCM_SERVICE_ACCOUNT_JSON
 docker-compose --env-file .env.production -f docker-compose.prod.yml up -d
 ```
+
+> 第 4 步优先写 `./deploy.sh`，但**站点若首次部署用的是源码构建、或自定义过 `VITE_API_BASE_URL`，
+> 这里必须写成 `./deploy.sh --build`**：不带 `--build` 时脚本先 `pull` GHCR 预构建镜像，其中 Web
+> 镜像的接口地址已在 Actions 里固化成 `/api`（见 `docker-compose.prod.yml` 中 `web` 服务上方注释），
+> 于是备份恢复完成的同时，Web 也被换成了访问错误地址的版本。
+>
+> 手敲第 4 步那条 `--env-file` 命令有**两个**独立前提。一是 `.env.production` 本身要干净：每行都带
+> `=`、变量名合法、值首尾无空白、未加引号或双引号的值里不含 `$`、未加引号的值后不带 ` # 注释`、
+> 引号值里不含反斜杠、引号成对且闭合引号后没有多余内容——`deploy.sh` 按字面取值，而 Compose 会展开
+> `$`、剪掉空白、切掉 ` #` 之后的内容、吞掉 `\'` 或展开 `\t` 这类转义、把没有 `=` 的行改从进程环境
+> 继承、对未闭合的引号直接报错，两边读出的密码可能根本不是同一个（`docker-compose.prod.yml:23` 与
+> `:136` 都取 `${POSTGRES_PASSWORD}`），而 `up -d` 不重建数据库容器：数据库按脚本那串初始化，
+> backend 拿到的却是另一串。二是当前 shell 里不能残留同名变量——上面那行 `unset` 就是为这件事加的，
+> 进程环境的优先级高于 `--env-file`。逐条判据与自检命令（只打印变量名，不打印值）见
+> `DEPLOYMENT_GUIDE.md` 的「服务端配置（FCM / Android）」一节。
 
 ### 磁盘空间不足
 ```bash

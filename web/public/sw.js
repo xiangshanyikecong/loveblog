@@ -172,10 +172,29 @@ function isImagePathResponse(res) {
 // 页面重新拉取，判据会重新算一遍。
 const PROTECTED_FENCE_MS = 30000;
 const protectedFences = new Map();
+// 栅栏的**设立时刻**另外记一份台账，保留时间比 30s 窗口长得多。`isFenced` 一到期就把
+// protectedFences 里的记录删掉，只靠那张表的话，"检查通过 → 栅栏立起 → 栅栏过期 → 记录被
+// 删 → 写入才提交"这一种交错就认不出来了，副本会在撤权清理之后落回缓存。台账只用于事后补判
+// （`fenceRaisedSince`），不参与"这一刻是否受保护"，所以放宽保留时间不会让任何资源永久不落缓存。
+const FENCE_LEDGER_MS = 10 * 60 * 1000;
+const FENCE_LEDGER_MAX = 256;
+const fenceLedger = new Map(); // 资源键 -> 最近一次立栅栏的时刻
+
+function noteFenceRaised(key, raisedAt) {
+  if (fenceLedger.size >= FENCE_LEDGER_MAX) {
+    const now = Date.now();
+    for (const [entryKey, at] of fenceLedger) {
+      if (now - at > FENCE_LEDGER_MS) fenceLedger.delete(entryKey);
+    }
+  }
+  if (!(fenceLedger.get(key) >= raisedAt)) fenceLedger.set(key, raisedAt);
+}
+
 // 密级变更后的一小段窗口内，非媒体（API JSON）响应一律不落运行时缓存：刚被清掉的
 // 列表副本可能正有一份"判定之前发出、判定之后返回"的旧响应在途，放行它就等于把明文
 // 重新写回来。窗口只影响这 30s 内的缓存积累，不影响页面拿真实响应。
 let jsonFenceUntil = 0;
+let jsonFenceRaisedAt = 0; // 同上：窗口过去之后，在途写入仍要能认出"清理之后才提交"
 const UPLOAD_REF_PATTERN = /\/uploads\/[^"'()\s<>?#,;&=\\]*/g;
 
 function fenceKeyOf(rawUrl) {
@@ -270,7 +289,11 @@ async function purgeRuntimeJsonCopies(ids, { fence = false } = {}) {
     // 只有"应用确认刚刚发生了密级变更"那条路才立全局 JSON 栅栏（LOVE_PURGE_MEDIA_CACHE）。
     // SW 自己判定为受保护的响应每次都立栅栏的话，一条常年含加密项的列表就会把 JSON 缓存
     // 永久关死——离线可浏览性没换来额外的隐私，那份响应本来也不会被缓存。
-    if (fence) jsonFenceUntil = Math.max(jsonFenceUntil, Date.now() + PROTECTED_FENCE_MS);
+    if (fence) {
+      const raisedAt = Date.now();
+      jsonFenceUntil = Math.max(jsonFenceUntil, raisedAt + PROTECTED_FENCE_MS);
+      jsonFenceRaisedAt = Math.max(jsonFenceRaisedAt, raisedAt);
+    }
     await Promise.all(
       entries.map(async (entry) => {
         let url;
@@ -330,12 +353,28 @@ async function purgeProtectedCopies(req, payload, epoch = cacheEpoch) {
 }
 
 function fenceProtectedResource(rawUrl) {
-  protectedFences.set(fenceKeyOf(rawUrl), Date.now() + PROTECTED_FENCE_MS);
+  const now = Date.now();
+  const key = fenceKeyOf(rawUrl);
+  protectedFences.set(key, now + PROTECTED_FENCE_MS);
+  noteFenceRaised(key, now);
+}
+
+/**
+ * 这条 URL 的栅栏是不是在 `sinceMs` 之后才立起来的。用来认出"检查通过之后、写入提交之前"
+ * 才生效的撤权：那种栅栏 `isFenced` 在写入前根本看不见，只能在提交后按**设立时间**补判。
+ * 查的是台账而不是 `protectedFences`：栅栏可能已经到期、记录也已经被 `isFenced` 顺手删掉，
+ * 但它代表的那次撤权判定仍然算数——那一刻在途的写入照样不该留下副本。
+ */
+function fenceRaisedSince(rawUrl, sinceMs) {
+  const raised = (at) => typeof at === "number" && at >= sinceMs;
+  if (String(rawUrl).includes("/uploads/") && raised(fenceLedger.get(ALL_MEDIA_FENCE))) return true;
+  return raised(fenceLedger.get(fenceKeyOf(rawUrl)));
 }
 
 async function putRuntimeCache(req, res, epoch = cacheEpoch) {
   if (epoch !== cacheEpoch) return;
   if (isFenced(req.url)) return; // 该资源刚被判为受保护：在途旧响应不许写回
+  const checkedAt = Date.now(); // 上面这次栅栏判定的生效时刻，提交后要按它复核
   let isMedia = false;
   try {
     isMedia = new URL(req.url).pathname.startsWith("/uploads/");
@@ -347,7 +386,20 @@ async function putRuntimeCache(req, res, epoch = cacheEpoch) {
   const cache = await caches.open(RUNTIME_CACHE_NAME);
   // caches.open 期间可能刚好登出：再核对一次，避免把缓存重新建回来。
   if (epoch !== cacheEpoch) return;
+  // 最后一次 await 之后再确认一次栅栏：`caches.open` 期间同路径可能刚好收到撤权判定。
+  if (isFenced(req.url)) return;
   await cache.put(req, res.clone());
+  // `cache.put` 本身也是一个提交点：它把副本写回去的这一刻，可能正好晚于 `deleteMediaCopies`
+  // 的快照（它只删调用时已存在的条目），于是这次写入逃过了那次清理。按栅栏的**设立时刻**复核，
+  // 命中就把刚写进去的这一条删掉——保证"撤权删除"不可能被一次已在途的写入重新填满。
+  // JSON 那一侧同理：`jsonFenceRaisedAt` 记下整批暂停落盘是什么时候抬起来的，窗口在本次写入
+  // 期间才抬起的话，这份旧正文同样是在撤权清理之后落回缓存的；窗口是否已经过去不影响这个判断。
+  const fenceLanded =
+    fenceRaisedSince(req.url, checkedAt) || (!isMedia && jsonFenceRaisedAt >= checkedAt);
+  if (fenceLanded) {
+    await cache.delete(req);
+    return;
+  }
   const keys = await cache.keys();
   while (keys.length > RUNTIME_CACHE_MAX_ENTRIES) {
     const oldest = keys.shift();
@@ -442,12 +494,17 @@ async function purgeCachedMedia(paths, ids) {
 
 /** 应用登记的公开媒体在判定变更后一律立栅栏，挡住仍在途的图片响应写回。 */
 function fenceAllMedia(paths) {
-  const until = Date.now() + PROTECTED_FENCE_MS;
+  const now = Date.now();
+  const until = now + PROTECTED_FENCE_MS;
   if (Array.isArray(paths) && paths.length) {
-    for (const path of paths) protectedFences.set(path, until);
+    for (const path of paths) {
+      protectedFences.set(path, until);
+      noteFenceRaised(path, now);
+    }
     return;
   }
   protectedFences.set(ALL_MEDIA_FENCE, until);
+  noteFenceRaised(ALL_MEDIA_FENCE, now);
 }
 
 self.addEventListener("message", (event) => {
@@ -467,6 +524,146 @@ self.addEventListener("message", (event) => {
   }
 });
 
+// ── 公开媒体的在线复验 ────────────────────────────────────────────
+//
+// Cache API 的副本不受 HTTP 缓存那套 `must-revalidate` 约束：`caches.match()`
+// 命中就直接返回，服务端根本收不到请求，也就没有 401/403 来告诉它"这张图已经
+// 不公开了"。nginx 那段注释保证的是**浏览器 HTTP 缓存**每次回源（见
+// nginx/conf.d/love-journal.conf），对这里的副本无效。所以在线命中必须自己先问
+// 服务端一次再决定交不交缓存：
+//   304 + public   → 仍然公开且没变，交缓存；
+//   304 + private  → ETag 是按 `mtime-size` 算的，可见性改动不碰文件，所以"没变"
+//                    绝不等于"还公开"：同样按判定收紧处理（删副本 + 栅栏 + 重取）；
+//   200 + public   → 仍然公开但内容换了，交新响应并刷新副本；
+//   401/403/404/410 → 判定已收紧，先给该路径立栅栏再删本机全部同路径副本，把服务端
+//                    的错误透传出去（不立栅栏的话，同一路径上更早发出的那条公开响应
+//                    会在删除之后回来，把旧图原样写回缓存）；
+//   200 但不再 public → 同样删副本（私有图仍可正常返回给这个人）；
+//   其它（5xx、网络失败）→ 服务端没给出"不许看"的判定，保留副本并按离线回退处理。
+// 离线回退本身的隐私策略由设计文档定义，这里不改动它。
+async function deleteMediaCopies(request) {
+  let pathname;
+  try {
+    pathname = new URL(request.url).pathname;
+  } catch {
+    return;
+  }
+  const cache = await caches.open(RUNTIME_CACHE_NAME);
+  const keys = await cache.keys();
+  // 同一张图可能存有带其它账号标记的同路径变体，一起删，别给离线回退留后门。
+  const samePath = keys.filter((entry) => {
+    try {
+      return new URL(entry.url).pathname === pathname;
+    } catch {
+      return false;
+    }
+  });
+  await Promise.all(samePath.map((entry) => cache.delete(entry)));
+}
+
+/** 带 ETag 的复验请求：命中 304 时只回头，不重下正文。 */
+function revalidateMedia(request, cached) {
+  let etag = null;
+  try {
+    etag = cached?.headers?.get("etag") || null;
+  } catch {
+    etag = null;
+  }
+  const headers = etag ? { "If-None-Match": etag } : {};
+  // `no-store`：复验要的是服务端此刻的判定，不能又被本地缓存答一遍。
+  return fetch(request.url, { method: "GET", headers, credentials: "same-origin", cache: "no-store" });
+}
+
+function mediaAccessRevoked(res) {
+  return res.status === 401 || res.status === 403 || res.status === 404 || res.status === 410;
+}
+
+async function servePublicMedia(request, event, epoch) {
+  const cached = await caches.match(request).catch(() => undefined);
+  // 刚立过栅栏（密级变更）：那份副本已经不可信，直接走网络重新判定。
+  if (!cached || isFenced(request.url)) {
+    return fetch(request).then((res) => {
+      if (
+        res &&
+        res.status === 200 &&
+        isImagePathResponse(res) &&
+        isServerAttestedPublicMedia(res) &&
+        !isFenced(request.url)
+      ) {
+        event.waitUntil(putRuntimeCache(request, res, epoch).catch(() => {}));
+      }
+      return res;
+    });
+  }
+  let probe;
+  // 这次复验的发起时刻：请求在路上的这段时间里，同路径的另一个请求可能刚刚收到撤权判定。
+  const probeStartedAt = Date.now();
+  // 这份副本此刻是否已经不可信：栅栏还有效，或是在这次复验发起之后才立起来过——后者哪怕
+  // 窗口已经过去、`protectedFences` 里的记录已被 `isFenced` 顺手删掉也算，台账留着设立时刻。
+  const revokedWhileProbing = () =>
+    isFenced(request.url) || fenceRaisedSince(request.url, probeStartedAt);
+  try {
+    probe = await revalidateMedia(request, cached);
+  } catch {
+    // 断网/请求本身失败：交缓存，这正是它存在的意义。但"这条路径刚被判为受保护"是例外：
+    // 栅栏来自同一路径上另一条请求刚刚收到的撤权判定，那份副本已经被证明不可信，此刻哪怕
+    // 复验没做成也不能再交出去（离线时看到一张破图，比重新看到一张已经收紧权限的图好）。
+    if (revokedWhileProbing()) {
+      event.waitUntil(deleteMediaCopies(request).catch(() => {}));
+      return Response.error();
+    }
+    return cached;
+  }
+  if (probe.status === 304) {
+    // 条件命中不代表"权限没变"：ETag 由文件的 `mtime-size` 拼成，把文章从公开改成私密
+    // 既不重传文件也不改大小，于是服务端回的正是 304——但 304 上照样带着
+    // `X-Love-Media-Cache`。所以这里必须重看那个标记，否则同路径副本会一直留着，
+    // 断网时照旧交得出去，而这跟"服务端还没给判定"的离线回退是两回事。
+    if (isServerAttestedPublicMedia(probe)) {
+      // `304 + public` 只证明服务端**处理那次请求的那一刻**它是公开的。如果在这条复验发出
+      // 之后、304 到达之前，同路径的另一个请求已经收到 403 并清完副本，那 `cached` 这个早就
+      // 读进内存的对象就是撤权前的那份——删除缓存条目撤不回它，交出去等于把已撤权的图又显示一次。
+      if (revokedWhileProbing()) {
+        event.waitUntil(deleteMediaCopies(request).catch(() => {}));
+        // 同样交一次不带条件头的普通请求：还能读的人看到图（私有，不会再落缓存），
+        // 读不到的人拿到 401/403——两种都比交那份旧副本正确。
+        return fetch(request.url, { method: "GET", credentials: "same-origin", cache: "no-store" });
+      }
+      return cached;
+    }
+    fenceProtectedResource(request.url);
+    event.waitUntil(deleteMediaCopies(request).catch(() => {}));
+    // 304 没有正文，交给页面等于一张坏图。补一次不带条件头的普通请求：还能读的人
+    // 看到图（私有，不会再落缓存），读不到的人拿到 401/403——都比交旧副本正确。
+    return fetch(request.url, { method: "GET", credentials: "same-origin", cache: "no-store" });
+  }
+  const readable = probe.status >= 200 && probe.status < 300;
+  const stillPublic = readable && isServerAttestedPublicMedia(probe);
+  if (mediaAccessRevoked(probe) || (readable && !stillPublic)) {
+    // 判定收紧了：要么已经读不到（401/403/404/410 原样透给页面），要么只有这个
+    // 人还能读（私有图照常返回），两种情况本机都不该再留一份可离线交出的副本。
+    // 先立栅栏再删：同一路径上更早发出的那条公开响应可能此刻还在路上，删完再被它
+    // 写回来就等于什么都没做（`putRuntimeCache` 只认栅栏）。窗口是 PROTECTED_FENCE_MS。
+    fenceProtectedResource(request.url);
+    event.waitUntil(deleteMediaCopies(request).catch(() => {}));
+    return probe;
+  }
+  if (stillPublic) {
+    if (probe.status === 200 && isImagePathResponse(probe) && !isFenced(request.url)) {
+      event.waitUntil(putRuntimeCache(request, probe, epoch).catch(() => {}));
+    }
+    return probe;
+  }
+  // 服务端暂时出错（5xx 等）：既不删副本，也不谎称这是刚验过的公开图。
+  // 例外是这条路径刚被同路径的另一个请求判为受保护（含"栅栏已过期但清理就在这期间"）：
+  // 那次撤权才是有效判定，这次的 5xx 只是它之后的抖动，不能拿它当"离线兜底"把已撤权的副本交出去。
+  if (revokedWhileProbing()) {
+    event.waitUntil(deleteMediaCopies(request).catch(() => {}));
+    return probe;
+  }
+  return cached;
+}
+
 // ── Offline caching strategy ──────────────────────────────────────
 // - Navigation requests: network-first, fall back to cached shell.
 // - Same-origin static assets: stale-while-revalidate.
@@ -475,9 +672,13 @@ self.addEventListener("message", (event) => {
 //   Only requests the app marked with love_uid are intercepted, so entries are
 //   partitioned per account; responses whose body marks password-protected
 //   content are never written.
-// - /uploads/ media: cache-first (bounded) **only** when the app marked the URL
-//   public (love_cache=public) *and* the response itself is attested public by
-//   the server (X-Love-Media-Cache: public); everything else is never cached.
+// - /uploads/ media: **only** when the app marked the URL public
+//   (love_cache=public) *and* the response itself is attested public by the
+//   server (X-Love-Media-Cache: public); everything else is never cached.
+//   A cached copy is not served blindly: online hits are revalidated against
+//   the server first (see servePublicMedia), so tightening an article's
+//   visibility takes the stale copy down on the next use instead of after a
+//   reinstall. Only an unreachable server falls back to the copy.
 // - A response whose body is protected purges its own stale copies (JSON +
 //   /uploads/ refs it mentions) and fences the resource against in-flight writes.
 // - Everything else (writes, auth, listen, admin, push, cross-origin):
@@ -512,26 +713,11 @@ self.addEventListener("fetch", (event) => {
   // Uploads (images): 默认**不缓存**。要落盘必须同时满足"应用按数据标记过公开"
   // 与"服务端在这条响应里自己声明匿名可访问"（§7.1）。私有/密码保护文章的图片
   // 既不进缓存，也不会被离线回退读出来（缓存键就带不上标记，天然对不上）。
+  // 命中缓存也不直接返回：先回服务端复验，权限收紧后下一次使用就交不出旧图。
   if (url.pathname.startsWith("/uploads/")) {
     if (!isAppMarkedPublicMedia(url)) return;
     const epoch = cacheEpoch;
-    event.respondWith(
-      caches.match(req).then((cached) => {
-        if (cached) return cached;
-        return fetch(req).then((res) => {
-          if (
-            res &&
-            res.status === 200 &&
-            isImagePathResponse(res) &&
-            isServerAttestedPublicMedia(res) &&
-            !isFenced(req.url)
-          ) {
-            event.waitUntil(putRuntimeCache(req, res, epoch).catch(() => {}));
-          }
-          return res;
-        });
-      }),
-    );
+    event.respondWith(servePublicMedia(req, event, epoch));
     return;
   }
 

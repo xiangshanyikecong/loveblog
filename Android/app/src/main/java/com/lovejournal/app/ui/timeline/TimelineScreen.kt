@@ -82,7 +82,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
 import coil.request.ImageRequest
-import com.lovejournal.app.BuildConfig
 import com.lovejournal.app.data.remote.dto.CommentNodeResponse
 import com.lovejournal.app.data.remote.dto.MomentResponse
 import androidx.compose.runtime.saveable.listSaver
@@ -103,9 +102,6 @@ private fun visibilityLabel(value: String): String = when (value) {
     else -> value
 }
 
-private fun mediaUrl(path: String): String =
-    if (path.startsWith("http")) path else BuildConfig.MEDIA_BASE_URL + path
-
 private val IMAGE_EXT_REGEX = Regex("""\.(jpe?g|png|webp)(\?.*)?$""", RegexOption.IGNORE_CASE)
 
 /** Derives the server-side `_thumb` variant for /uploads image paths
@@ -125,6 +121,9 @@ private fun yearOf(iso: String): Int? = iso.take(4).toIntOrNull()
 fun TimelineScreen(viewModel: TimelineViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    // 媒体 URL 必须跟随用户配置的服务器地址（登录页可改）；编译期占位符
+    // 只对模拟器默认值有效。空解析时回退原路径，保持非空签名。
+    val mediaUrl = { path: String -> viewModel.mediaUrl(path) ?: path }
     var editorOpen by rememberSaveable { mutableStateOf(false) }
     var previewUrl by remember { mutableStateOf<String?>(null) }
     var pendingDelete by remember { mutableStateOf<MomentResponse?>(null) }
@@ -157,6 +156,7 @@ fun TimelineScreen(viewModel: TimelineViewModel = hiltViewModel()) {
             when (state.selectedTab) {
                 TimelineTab.MOMENTS -> MomentsContent(
                     state = state,
+                    mediaUrl = mediaUrl,
                     onRetry = viewModel::refresh,
                     onDelete = { pendingDelete = it },
                     onComment = { mid, content, parentCid -> viewModel.comment(mid, content, parentCid) },
@@ -164,6 +164,7 @@ fun TimelineScreen(viewModel: TimelineViewModel = hiltViewModel()) {
                 )
                 TimelineTab.MEMORIES -> MemoriesContent(
                     state = state,
+                    mediaUrl = mediaUrl,
                     onRetry = viewModel::refresh,
                     onPreviewImage = { previewUrl = it },
                 )
@@ -235,6 +236,7 @@ private fun TimelineModeSwitch(selected: TimelineTab, onSelect: (TimelineTab) ->
 @Composable
 private fun MomentsContent(
     state: TimelineUiState,
+    mediaUrl: (String) -> String,
     onRetry: () -> Unit,
     onDelete: (MomentResponse) -> Unit,
     onComment: (mid: String, content: String, parentCid: String?) -> Unit,
@@ -262,6 +264,7 @@ private fun MomentsContent(
             items(state.items, key = { it.mid }) { moment ->
                 MomentCard(
                     moment = moment,
+                    mediaUrl = mediaUrl,
                     onDelete = { onDelete(moment) },
                     onComment = { content, parentCid -> onComment(moment.mid, content, parentCid) },
                     onPreviewImage = onPreviewImage,
@@ -275,6 +278,7 @@ private fun MomentsContent(
 @Composable
 private fun MomentCard(
     moment: MomentResponse,
+    mediaUrl: (String) -> String,
     onDelete: () -> Unit,
     onComment: (content: String, parentCid: String?) -> Unit,
     onPreviewImage: (String) -> Unit,
@@ -302,7 +306,7 @@ private fun MomentCard(
                 }
             }
 
-            MomentBody(moment = moment, onPreviewImage = onPreviewImage)
+            MomentBody(moment = moment, mediaUrl = mediaUrl, onPreviewImage = onPreviewImage)
 
             if (moment.comments.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
@@ -331,7 +335,11 @@ private fun MomentCard(
 
 /** 动态正文：文字 + 图片行 + 语音胶囊 + 地点 + 标签，动态卡片与回忆卡片共用。 */
 @Composable
-private fun MomentBody(moment: MomentResponse, onPreviewImage: (String) -> Unit) {
+private fun MomentBody(
+    moment: MomentResponse,
+    mediaUrl: (String) -> String,
+    onPreviewImage: (String) -> Unit,
+) {
     moment.content.takeIf { it.isNotBlank() }?.let {
         Spacer(Modifier.height(4.dp))
         Text(it, style = MaterialTheme.typography.bodyMedium)
@@ -342,6 +350,7 @@ private fun MomentBody(moment: MomentResponse, onPreviewImage: (String) -> Unit)
         if (moment.media_urls.size == 1) {
             MomentThumb(
                 path = moment.media_urls.first(),
+                mediaUrl = mediaUrl,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(200.dp)
@@ -356,6 +365,7 @@ private fun MomentBody(moment: MomentResponse, onPreviewImage: (String) -> Unit)
                 moment.media_urls.forEach { path ->
                     MomentThumb(
                         path = path,
+                        mediaUrl = mediaUrl,
                         modifier = Modifier
                             .height(180.dp)
                             .width(140.dp)
@@ -401,6 +411,7 @@ private fun MomentBody(moment: MomentResponse, onPreviewImage: (String) -> Unit)
 @Composable
 private fun MemoriesContent(
     state: TimelineUiState,
+    mediaUrl: (String) -> String,
     onRetry: () -> Unit,
     onPreviewImage: (String) -> Unit,
 ) {
@@ -437,7 +448,7 @@ private fun MemoriesContent(
                 }
             }
             items(state.memories, key = { "memory-${it.mid}" }) { moment ->
-                MemoryCard(moment = moment, onPreviewImage = onPreviewImage)
+                MemoryCard(moment = moment, mediaUrl = mediaUrl, onPreviewImage = onPreviewImage)
             }
         }
     }
@@ -445,7 +456,11 @@ private fun MemoriesContent(
 
 /** 回忆卡片：年份醒目展示，正文只读（无删除 / 评论输入）。 */
 @Composable
-private fun MemoryCard(moment: MomentResponse, onPreviewImage: (String) -> Unit) {
+private fun MemoryCard(
+    moment: MomentResponse,
+    mediaUrl: (String) -> String,
+    onPreviewImage: (String) -> Unit,
+) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(
@@ -468,7 +483,7 @@ private fun MemoryCard(moment: MomentResponse, onPreviewImage: (String) -> Unit)
                 }
             }
 
-            MomentBody(moment = moment, onPreviewImage = onPreviewImage)
+            MomentBody(moment = moment, mediaUrl = mediaUrl, onPreviewImage = onPreviewImage)
 
             if (moment.comments.isNotEmpty()) {
                 Spacer(Modifier.height(6.dp))
@@ -573,7 +588,12 @@ private fun CommentInputBar(
 }
 
 @Composable
-private fun MomentThumb(path: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+private fun MomentThumb(
+    path: String,
+    mediaUrl: (String) -> String,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
     // Prefer the 400px server thumbnail; legacy uploads have none and 404,
     // so fall back to the original image on error (mirrors the web helper).
     var url by remember(path) { mutableStateOf(mediaUrl(deriveThumbnailPath(path))) }

@@ -406,6 +406,26 @@ git pull origin main
 
 更新默认只拉取新镜像并重启，无需在服务器上重新构建，通常一分钟内完成。
 
+#### 只改配置、不升级版本
+
+改完 `.env.production`（开关、密钥、限额等运行期变量）后，若不想顺带把应用升到
+新版本，用 `--no-pull`：脚本跳过 `pull`/`build`，用本地已有镜像重建容器（环境变量
+在建容器时注入，所以必须重建，`restart` 不生效）。
+
+```bash
+# 取出当前正在运行的镜像标签（不是完整引用，只取最后一个冒号之后的部分）
+IMAGE="$(docker inspect --format '{{.Config.Image}}' love-backend-prod)"
+echo "IMAGE_TAG=${IMAGE##*:}"     # 确认取值，必要时写进 .env.production
+
+./deploy.sh --no-pull
+```
+
+`IMAGE_TAG` 为 `latest` 时，`--no-pull` 依赖"本地 `latest` 就是正在跑的那份"这一前提，
+只对当次有效；需要长期停留在一版，就把 `IMAGE_TAG` 固定成不可变标签：推送 `v*`
+版本标签后镜像带语义化版本（`IMAGE_TAG=1.0.2`），或手动触发 Docker Publish 取
+`sha-<提交短 SHA>`（见 `.github/workflows/docker-publish.yml`）。本地缺该标签的镜像时
+`--no-pull` 会直接退出，不会退化成隐式拉取。
+
 ### 数据库维护
 
 ```bash
@@ -454,7 +474,7 @@ docker-compose -f docker-compose.prod.yml exec postgres psql -U love love_node -
    FCM_PUSH_ENABLED=true
    FCM_SERVICE_ACCOUNT_JSON=<上一步得到的单行 JSON>
    ```
-4. 重启：直接执行部署脚本，不要手敲 compose 命令。**用哪条命令取决于本站首次部署用的是哪条**：
+4. 重新部署（注意：这一步不只是重启）：直接执行部署脚本，不要手敲 compose 命令。**用哪条命令取决于本站首次部署用的是哪条**：
 
    ```bash
    # 预构建镜像版（默认，未自定义 VITE_API_BASE_URL）
@@ -472,18 +492,172 @@ docker-compose -f docker-compose.prod.yml exec postgres psql -U love love_node -
    > 写法不会碰 Web 容器，现在仅启用 FCM 也会连带把 Web 换掉——因此这里显式保留
    > `--build`。只想重启而不改镜像时，带 `--build` 同样安全，代价是一次本地构建。
    >
-   > `deploy.sh` 逐行解析 `.env.production` 并 `export`，值按字面处理；而
-   > `docker compose --env-file` 会对**未加引号**的值做 `$NAME` 展开——密码里含
-   > `$` 时两者结果不同（例如 `longpassword$FOO` 在 `$FOO` 未定义时会被 Compose
-   > 截成 `longpassword`），backend 重启后就连不上数据库了。脚本还校验必需变量与
-   > 变量名合法性，并固定 `-f docker-compose.prod.yml --env-file .env.production`
-   > （`deploy.sh:192`、`:194`），既不会误打到开发栈，也不会让
-   > `${FCM_PUSH_ENABLED:-false}` 退回默认值 `false` 把推送静默关掉。
+   > `deploy.sh` 逐行解析 `.env.production` 并 `export`（`deploy.sh:210-225`），值按字面处理；
+   > 而 `docker compose --env-file` 会对**未加引号**的值做 `$NAME` 展开——
+   > 密码里含 `$` 时两者结果不同（例如 `longpassword$FOO` 在 `$FOO` 未定义时
+   > 会被 Compose 截成 `longpassword`），backend 重启后就连不上数据库了。完整的判据与自检
+   > 命令见下面那条前置条件。脚本还校验了必需变量与变量名合法性，
+   > 并锁定 `-f docker-compose.prod.yml`，避免误打到开发栈；`$COMPOSE` 也固定带上
+   > `--env-file .env.production`（`deploy.sh:197`、`:199`），少了这个参数
+   > `${FCM_PUSH_ENABLED:-false}` 取默认值 `false`，推送会静默关闭。
    >
-   > 与 `docs/design/FCM_IN_APP_SETUP_DESIGN.md` 的要求一致：生产栈一律走
-   > `./deploy.sh`。若确实必须手敲，命令要显式带上
-   > `--env-file .env.production -f docker-compose.prod.yml`，并把含 `$` 的值在
-   > `.env.production` 里用单引号包住，两种入口才会读到同一个值。
+   > **两者的环境优先级是反的。** 脚本是"文件覆盖 shell"，而
+   > `docker compose --env-file` 是"**进程环境里已存在的变量覆盖 env 文件**"。
+   > 只要当前 shell 残留过 `export FCM_PUSH_ENABLED=false`（或先前 source 过旧配置），
+   > 手敲那条带 `--env-file` 的命令时 `.env.production` 里的 `true` 会被无声盖掉，
+   > 推送继续关闭。所以手敲前先清干净：
+   >
+   > ```bash
+   > unset FCM_PUSH_ENABLED FCM_SERVICE_ACCOUNT_JSON
+   > docker compose --env-file .env.production -f docker-compose.prod.yml up -d backend
+   > ```
+   >
+   > **上面这条命令还有一串前置条件：`.env.production` 里被 Compose 用到的值不能出现下面几类写法，
+   > 最先撞上的是 `$`。**
+   > `--env-file` 会对未加引号的值做变量展开，`longpassword$FOO` 在 `FOO` 未定义时被截成
+   > `longpassword`。受影响的不只 `POSTGRES_PASSWORD`：`JWT_SECRET_KEY` 被改写会让所有已登录
+   > 会话瞬间失效（值变短时后端还会因密钥长度校验不过直接启动失败），`NETEASE_*`、
+   > `FCM_SERVICE_ACCOUNT_JSON` 这类带特殊字符的值也会以另一副面孔传进容器。而
+   > `up -d backend` 只重建 backend，数据库容器仍用创建时那个旧密码，结果是"配置没改错，
+   > 服务却连不上库"——报错还出现在下一次部署之后，很难联想到这条命令。
+   >
+   > **`$$` 在这条命令里也不算"安全的转义"。** Compose 会把 `$$` 折叠成字面 `$`，而
+   > `deploy.sh` 逐行取值直接 `export`、不折叠（`deploy.sh:224`）。由脚本建立的站点里数据库
+   > 记住的是 `longpassword$$FOO`，手敲这条命令却把 `longpassword$FOO` 交给 backend，
+   > 数据库容器又不会重建，两个值就是连不上。所以判据只有一条：**值里出现任何一个 `$`
+   >（包括成对的 `$$`），这条命令就不要用。**
+   >
+   > 手敲前先扫一遍。只打印变量名和命中原因，不要把值输出到终端——那一行本身就是密码，
+   > 会顺带留在会话记录里：
+   >
+   > ```bash
+   > # 有输出 = 这些行 `deploy.sh` 与 `--env-file` 会读出不同的值，不要手敲，改用 ./deploy.sh
+   > awk -F= '
+   >   /^[[:space:]]*($|#)/ { next }
+   >   {
+   >     p = index($0, "=")
+   >     if (p == 0) { print NR ": 这一行没有 =，两边取值不同"; next }
+   >     key = substr($0, 1, p - 1); v = substr($0, p + 1)
+   >     gsub(/^[ \t]+/, "", key); gsub(/[ \t]+$/, "", key)
+   >     if (key !~ /^[A-Za-z_][A-Za-z0-9_]*$/) { print NR ": 变量名非法（脚本会直接退出）"; next }
+   >     if (v ~ /^[ \t]/ || v ~ /[ \t]$/)      { print key ": 值首尾有空白（含引号外多打的空格）"; next }
+   >     q = substr(v, 1, 1)
+   >     if (q == "\047" || q == "\"") {                      # 整值被引号包住
+   >       n = length(v); body = ""; closed = 0
+   >       for (i = 2; i <= n; i++) {                         # 按 Compose 的规则找收尾引号
+   >         c = substr(v, i, 1)
+   >         if (c == "\\") { body = body c; if (i < n) { body = body substr(v, i + 1, 1); i++ }; continue }
+   >         if (c == q) { closed = i; break }
+   >         body = body c
+   >       }
+   >       if (!closed) { print key ": 引号没有闭合（Compose 报错，脚本原样保留）"; next }
+   >       if (closed < n) { print key ": 闭合引号后面还有内容（Compose 当下一行解析）"; next }
+   >       if (index(body, "\\")) { print key ": 引号值里有反斜杠（Compose 会吞掉或展开）"; next }
+   >       if (q == "\"" && index(body, "$")) { print key ": 双引号值里有 $（Compose 会展开）"; next }
+   >       next
+   >     }
+   >     if (index(v, "$"))  { print key ": 值里有 $（--env-file 会展开或折叠）"; next }
+   >     if (v ~ /[ \t]#/)   { print key ": 值后面跟着行内注释（--env-file 会切掉）"; next }
+   >   }' .env.production
+   > ```
+   >
+   > 七类命中的性质相同：两边**解析规则不一样**，而不是哪种写法更规范。逐条对到源码，只有
+   > "变量名非法"在脚本这边当场退出、"引号没有闭合"在 Compose 这边直接报错，其余五类都是静默分叉：
+   >
+   > - 这一行没有 `=`（漏打了一个等号）：脚本的 `key="${line%%=*}"` 和 `value="${line#*=}"`
+   >   都匹配不到分隔符，于是各自原样返回整行（`deploy.sh:213-214`），结果是
+   >   `export POSTGRES_PASSWORD=POSTGRES_PASSWORD`——键名自己被当成密码，而且它非空、也不是
+   >   模板占位串，`deploy.sh:228-238` 的必需项检查照样放行。Compose 走的是另一条分支：这种行
+   >   判为"继承"，改从**当前进程环境**取值，环境里没有就干脆不设置（compose-go
+   >   `dotenv/parser.go:125`、`145-151`、`56-64`）。同一条命令，一边交出键名本身，一边交出空值。
+   > - 变量名非法：含空格的名字两边都拒绝（脚本 `deploy.sh:217-220` 退出；compose-go
+   >   parser.go:52-54 报 `key cannot contain a space`）。但数字开头、或名字里带 `-` `.` 的写法，
+   >   脚本退出而 Compose 照收（parser.go:128-131 把这些字符列进白名单），写成 `export KEY=v`
+   >   也一样：Compose 会先吃掉 `export `（parser.go:20、`105-108`），脚本把 `export KEY` 整个当变量名
+   >   而退出。命中这类行时手敲上去的部署会带着一个脚本永远不会导出的变量正常运行——所以它也在
+   >   "不许手敲"的名单里。
+   > - 值首尾有空白：`POSTGRES_PASSWORD= abcdefghijklmnop`、行尾多一个空格，或者引号外面多打了一个
+   >   空格（`KEY= "a"`、`KEY="a" `），脚本原样保留（`deploy.sh:214` 取 `=` 之后一整行，
+   >   `deploy.sh:221-222` 只在值**首字符就是引号且尾字符是同款引号**时才剥），Compose 会左右各剪
+   >   一次空白（parser.go:155、169）。首尾带空格的密码，两边读出的就是两串；引号前那个空格还会让
+   >   脚本根本不剥引号。
+   > - 值里有 `$`：未加引号的值会被展开（parser.go:163-170），双引号里的也会（parser.go:204-207），
+   >   脚本两边都按字面传。所以 `longpassword$FOO` 在 `FOO` 未定义时被截短，`$$` 被折叠成单个 `$`。
+   >   单引号包住的值不报：Compose 对单引号值跳过展开（parser.go:204 的 `quote == prefixDoubleQuote`
+   >   分支），与脚本一致。
+   > - 未加引号的值后面跟着行内注释：`POSTGRES_PASSWORD=abcdefghijklmnop # note` 这一行，
+   >   `--env-file` 把空白后的 `#` 当注释切掉（parser.go:167-168），只读到 `abcdefghijklmnop`；而
+   >   `deploy.sh` 取的是 `=` 之后的一整行（`deploy.sh:214`，只剥掉整值两侧的引号，
+   >   `deploy.sh:221-222`），` # note` 会原样留在值里。数据库是按脚本那串初始化的，手敲命令
+   >   交给 backend 的却是截短后的那串，而 `up -d backend` 又不重建数据库容器——现象与 `$`
+   >   那条一模一样：配置看着没改错，服务却连不上库。整值带引号的 `#` 不报：注释裁剪只发生在未加引号
+   >   的分支上，`KEY="a # b"` 两边都是 `a # b`。
+   > - 引号值里有反斜杠：`POSTGRES_PASSWORD='long\'password'` 这一行，脚本只剥最外一对引号
+   >   （`deploy.sh:221-222`），得到 `long\'password`；Compose 的引号扫描把 `\'` 当成被转义的引号，
+   >   只吐出一个 `'`（parser.go:182-199），得到 `long'password`。双引号更宽：`expandEscapes`
+   >   会把 `\t`、`\n`、`\"`、`\\`、`\0101` 这类序列整个展开（parser.go:19、`204-207`、`226-255`），
+   >   脚本同样按字面留 `tab\there`。这两种都是"值本身变了"，不是"值被截短"，比对密码是否相等
+   >   更难发现。
+   > - 引号没有闭合、或闭合引号后面还有内容：`JWT_SECRET_KEY="abc` 这种漏掉收尾引号的行，Compose
+   >   报 `unterminated quoted value`，整个 env 文件的解析随之失败（parser.go:217-223），而脚本只是把
+   >   `"abc` 连引号一起 `export` 出去（`deploy.sh:221` 的条件要求首尾都是引号，这里不满足）。
+   >   `KEY="a"b` 则是 Compose 取 `a`、把剩下的 `b` 当成新的一行去解析（parser.go:214 返回
+   >   `src[i+1:]`），脚本交出整串 `"a"b`。
+   >
+   > 这条扫描只回答"文件本身能不能手敲"，所以宁可误报：双引号里那些其实**不构成转义序列**的
+   > 反斜杠（`KEY="C:\path"`，parser.go:19 的 `escapeSeqRegex` 只覆盖 `\a\b\f\n\r\t\v\$"\\` 与
+   > 八进制，`\p` 两边都原样保留）也会被报出来，被报出来只是把人推回 `./deploy.sh`，而那条路永远
+   > 是对的。
+   >
+   > 还有第二个独立前提，扫描看不出来：**当前 shell 里不能残留同名变量**——`--env-file` 的取值
+   > 优先级低于进程环境，见本节开头那段 `unset FCM_PUSH_ENABLED FCM_SERVICE_ACCOUNT_JSON`。
+   > 手敲之前先把 `POSTGRES_PASSWORD`、`POSTGRES_USER`、`POSTGRES_DB`、`JWT_SECRET_KEY`、
+   > `COOKIE_VAULT_KEY`、`REDIS_PASSWORD`、`FCM_PUSH_ENABLED`、`FCM_SERVICE_ACCOUNT_JSON` 这些
+   > 名字 `unset` 掉（或换个干净的 shell），否则文件再规范也会被进程里那个旧值盖掉。
+   >
+   > **上面任何一类命中、或 shell 里残留同名变量，都不允许手敲那条 compose 命令。**
+   >
+   > `deploy.sh` 逐行取值并 `export`，不做变量展开、不剪空白、不剥行内注释、也不处理引号里的
+   > 转义，值里带 `$`、`$$`、` # 注释` 或 `\'` 都按字面传给容器，因此**默认就用 `./deploy.sh`**；
+   > 手敲 compose 只适合上面那条扫描毫无输出、且 shell 里没有残留同名变量的站点。
+   >
+   > 跑 `./deploy.sh` 也不存在上面那个 shell 残留覆盖的问题，这是推荐它的另一个原因。
+   >
+   > **`./deploy.sh` 的语义是部署，不是重启。** 默认分支会先拉镜像
+   > （`deploy.sh:529` `$COMPOSE -f docker-compose.prod.yml pull`），再
+   > `up -d --remove-orphans` 重建容器（`deploy.sh:625`），镜像标签取自
+   > `IMAGE_TAG`（`docker-compose.prod.yml` 里 backend/web/netease 均为
+   > `ghcr.io/xiangshanyikecong/loveblog-*:${IMAGE_TAG:-latest}`）；`.env.production`
+   > 默认是 `IMAGE_TAG=latest`，所以"只是打开 FCM"会顺带把应用升到 ghcr 上的最新构建，
+   > 脚本也正是因此才在 `up -d` 之前做一次部署前数据库备份。
+   >
+   > 只想把新的环境变量应用到**当前正在运行的版本**、不想升级，需要同时做到
+   > "不拉新镜像"和"引用的是在跑的那个版本"，因此分两步。注意
+   > `docker inspect --format '{{.Config.Image}}'` 输出的是**完整镜像引用**
+   > （`ghcr.io/…/loveblog-backend:latest`），而 `IMAGE_TAG` 只是标签段，
+   > 整段写回会拼成 `…loveblog-backend:ghcr.io/…:latest` 这种不存在的引用：
+   >
+   > ```bash
+   > # 1) 取出正在运行的镜像标签（只取最后一个冒号之后的部分）
+   > IMAGE="$(docker inspect --format '{{.Config.Image}}' love-backend-prod)"
+   > TAG="${IMAGE##*:}"
+   > echo "IMAGE_TAG=$TAG"          # 确认取值后写进 .env.production 的 IMAGE_TAG=
+   >
+   > # 2) 跳过 pull/build 部署：用本地已有镜像重建容器，只应用环境变量变化
+   > ./deploy.sh --no-pull
+   > ```
+   >
+   > `--no-pull`（`deploy.sh:497-517`）会跳过镜像拉取与构建，并在本地找不到
+   > `IMAGE_TAG` 对应镜像时直接退出——否则紧随其后的 `up -d` 会隐式拉取，
+   > "不升级"就成了空话。**它只对当次执行有效**：`latest` 是可变标签，
+   > 下次正常部署仍会指向新构建。要长期固定版本，把 `IMAGE_TAG` 写成
+   > `.github/workflows/docker-publish.yml` 产出的不可变标签——推送 `v*`
+   > 版本标签会得到语义化版本标签（`1.0.2`、`1.0`，该文件 78-79 行），手动
+   > `workflow_dispatch` 会得到 `sha-<提交短 SHA>`（83 行），两者都不会被后续构建覆盖。
+   > 详见"更新应用"一节。
+   >
+   > 不要用 `docker compose ... restart backend` 代替：环境变量是在建容器时注入的，
+   > `restart` 只重启进程、不会重读 `.env.production`，FCM 依旧不会生效。
 5. 验证：登录后访问 `GET /v1/push/status`（**需登录**，匿名返回 401），
    `fcm.runtime_ready` 应为 `true`。
 

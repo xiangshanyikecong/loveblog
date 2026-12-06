@@ -111,6 +111,20 @@ LEGACY_BACKUP_SCHEDULE_FILE = BACKEND_ROOT / "backup_schedule.json"
 # excluded. Restores use public business keys/UIDs rather than database row IDs.
 BACKUP_SCHEMA_VERSION = "v6"
 
+# 恢复时允许写回 /uploads 的扩展名白名单，与上传端点的扩展名来源一一对应：
+# 图片 → app/core/media.py::_EXT_MAP；音视频 → app/api/v1/uploads.py::
+# VIDEO/AUDIO_CONTENT_TYPE_MAP（含 audio/x-aac → .aac）；一起看 →
+# app/api/v1/cottage_watch.py::WATCH_CONTENT_TYPE_MAP（含 video/x-matroska
+# → .mkv）；E2EE 聊天密文固定 .enc（uploads.py）。
+# 备份 ZIP 属于可被篡改的输入，白名单外的文件（.html/.svg/.js 等可执行
+# 内容）一律拒绝落盘，否则会借 /uploads 同源服务形成存储型 XSS。
+RESTORABLE_UPLOAD_EXTENSIONS = frozenset({
+    ".jpg", ".png", ".webp", ".gif",
+    ".mp4", ".webm", ".mov", ".mkv",
+    ".weba", ".ogg", ".mp3", ".m4a", ".wav", ".aac",
+    ".enc",
+})
+
 # Maximum number of history entries to keep.
 MAX_HISTORY_ENTRIES = 100
 
@@ -3052,6 +3066,7 @@ async def restore_backup(
         # re-run the restore.
         restored_uploads = False
         skipped_uploads = 0
+        rejected_uploads = 0
         src_uploads = extract_dir / "uploads"
         if src_uploads.exists():
             UPLOADS_ROOT.mkdir(parents=True, exist_ok=True)
@@ -3082,6 +3097,13 @@ async def restore_backup(
                 )
                 if blocked or dst.exists() or src.is_symlink():
                     skipped_uploads += 1
+                    continue
+                # Same extension whitelist as the upload endpoints: a tampered
+                # ZIP must not plant .html/.svg/.js (or anything else executable)
+                # under /uploads, where FileResponse would serve it same-origin
+                # with attacker-chosen Content-Type — a stored-XSS foothold.
+                if src.suffix.lower() not in RESTORABLE_UPLOAD_EXTENSIONS:
+                    rejected_uploads += 1
                     continue
                 try:
                     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -3115,6 +3137,12 @@ async def restore_backup(
                     "Uploads restore skipped %d file(s) that already exist on the server",
                     skipped_uploads,
                 )
+            if rejected_uploads:
+                logger.warning(
+                    "Uploads restore rejected %d file(s) with disallowed extensions "
+                    "(archive may be tampered — extensions outside the upload whitelist)",
+                    rejected_uploads,
+                )
 
         # ── Restore database (additive, idempotent) ───────────────────────
         # Recreate missing rows from data.json. Wrapped in its own try so a
@@ -3147,6 +3175,10 @@ async def restore_backup(
                 detail={
                     "schema_version": manifest.get("schema_version", "unknown"),
                     "restored_uploads": restored_uploads,
+                    # 被拒/跳过的文件数必须进审计日志：否则运维只看到"恢复成功"，
+                    # 不知道有媒体因扩展名不在白名单或已存在而被丢弃。
+                    "skipped_uploads": skipped_uploads,
+                    "rejected_uploads": rejected_uploads,
                     "database_import": database_import,
                 },
             )
@@ -3164,6 +3196,7 @@ async def restore_backup(
             "counts": manifest.get("counts"),
             "restored_uploads": restored_uploads,
             "skipped_uploads": skipped_uploads,
+            "rejected_uploads": rejected_uploads,
             "database_import": database_import,
             "database_error": database_error,
             "warnings": report["warnings"],
@@ -3186,11 +3219,23 @@ async def restore_backup(
         else:
             message = "备份恢复完成：媒体文件按附加方式恢复（备份中无数据库内容，已存在的文件不会被覆盖）。"
 
+        # 有文件被白名单拒绝时必须让运维看到，而不是笼统的"完成"。
+        if rejected_uploads:
+            message += (
+                f" 注意：有 {rejected_uploads} 个文件的扩展名不在允许列表内，未写入磁盘"
+                "（备份可能被篡改，或来自更高版本系统）。"
+            )
+        if skipped_uploads:
+            message += f" 另有 {skipped_uploads} 个文件因服务器上已存在而跳过。"
+
         return {
             "ok": database_error is None,
             "message": message,
             "restored_uploads": restored_uploads,
             "skipped_uploads": skipped_uploads,
+            # 被拒文件数：扩展名不在白名单（可能意味着备份被篡改）。运维需要
+            # 看到这个数，否则界面上"恢复成功"却不知道有媒体缺失。
+            "rejected_uploads": rejected_uploads,
             "database_import": database_import,
             "database_error": database_error,
             "warnings": report["warnings"],
