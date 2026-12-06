@@ -290,11 +290,63 @@ class MediaAccessSecurityTests(unittest.TestCase):
         self.assertEqual(anon.status_code, 200, anon.text)
         self.assertEqual(anon.headers.get("x-love-media-cache"), "public")
         self.assertIn("public", anon.headers.get("cache-control", ""))
+        # 公开也只允许**交验缓存**（设计 §7.1）：强缓存一小时意味着作者把文章改成
+        # 私密之后，旧图还会在浏览器里正常显示，服务端的逐文件鉴权被整个跳过。
+        cache_control = anon.headers.get("cache-control", "")
+        self.assertIn("max-age=0", cache_control)
+        self.assertIn("must-revalidate", cache_control)
+        etag = anon.headers.get("etag")
+        self.assertTrue(etag, "交验缓存必须带 ETag，否则每次都是全量重传")
+        revalidated = self.client.get(public_url, headers={"If-None-Match": etag})
+        self.assertEqual(revalidated.status_code, 304, revalidated.text)
+        self.assertEqual(revalidated.headers.get("x-love-media-cache"), "public")
+        self.assertEqual(revalidated.content, b"")
 
         # 伴侣可见：登录用户读得到，但它不是公共内容 → 不给公开缓存资格。
         owned = self.client.get(hidden_url, headers={"Authorization": f"Bearer {self.token}"})
         self.assertEqual(owned.status_code, 200, owned.text)
         self.assertEqual(owned.headers.get("x-love-media-cache"), "private")
+        self.assertIn("no-store", owned.headers.get("cache-control", ""))
+
+    def test_revalidation_rechecks_visibility_before_answering_304(self) -> None:
+        """ETag 命中不能成为绕过可见性变更的通行证。
+
+        交验策略把"这张图还能不能看"的判定放回每次请求：内容改成非公开之后，条件
+        请求必须走完整的鉴权流程（401/403），而不是因为标识没变就直接回 304 让
+        浏览器继续用本机那份。
+        """
+        _public, public_url = self._file("security-tests", f"revalidate-{uuid4().hex}.jpg")
+        db = self.SessionLocal()
+        article = Article(
+            aid="revalidate-article",
+            author_id=self.partner_id,
+            title="Was public",
+            status=ArticleStatus.published,
+            visibility=ContentVisibility.public,
+            cover_url=public_url,
+        )
+        db.add(article)
+        db.commit()
+        sync_article_upload_references(db, article)
+        db.commit()
+        db.close()
+
+        first = self.client.get(public_url)
+        self.assertEqual(first.status_code, 200, first.text)
+        etag = first.headers.get("etag")
+        self.assertTrue(etag)
+
+        db = self.SessionLocal()
+        article = db.query(Article).filter(Article.aid == "revalidate-article").one()
+        article.visibility = ContentVisibility.partners_only
+        db.commit()
+        sync_article_upload_references(db, article)
+        db.commit()
+        db.close()
+
+        locked = self.client.get(public_url, headers={"If-None-Match": etag})
+        self.assertEqual(locked.status_code, 401, locked.text)
+        self.assertNotEqual(locked.headers.get("x-love-media-cache"), "public")
 
     def test_password_gated_media_is_not_marked_publicly_cacheable(self) -> None:
         """口令会话证明的是"知道密码"，不是"内容公开"。"""

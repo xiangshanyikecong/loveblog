@@ -21,7 +21,7 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response as PlainResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from slowapi import _rate_limit_exceeded_handler
@@ -905,15 +905,38 @@ def create_app() -> FastAPI:
 
         # 缓存判定由服务端作出并签名在响应头里：客户端自证的 love_cache=public
         # 只是"想缓存"，服务端这条头才是"确实公开"。
+        #
+        # public 用 `max-age=0, must-revalidate` 而不是 `max-age=3600`：一张图今天
+        # 公开，作者明天就可能把文章改成私密或直接删掉。强缓存期间浏览器根本不回源，
+        # 上面这套逐文件鉴权被完全跳过——共享电脑上等于把私密配图留在本机一小时。
+        # 交验策略下每次使用都要问一次后端，仍然公开时靠 ETag 回 304（只回头不回
+        # 正文，流量代价很小），不再公开时走 401/403 并让该 URL 的本地缓存失效。
+        stat_result = target_path.stat()
+        validator = f'"{int(stat_result.st_mtime)}-{stat_result.st_size}"'
         if publicly_cacheable:
             media_headers = {
-                "Cache-Control": "public, max-age=3600",
+                "Cache-Control": "public, max-age=0, must-revalidate",
                 "X-Love-Media-Cache": "public",
             }
         else:
-            media_headers = {"X-Love-Media-Cache": "private"}
+            media_headers = {
+                "Cache-Control": "private, no-store",
+                "X-Love-Media-Cache": "private",
+            }
 
-        return FileResponse(path=target_path, headers=media_headers)
+        # 条件请求排在鉴权**之后**：命中 304 也必须先确认这个人现在还读得到它，
+        # 否则「ETag 还在」就成了绕过可见性变更的通行证。
+        if request.headers.get("if-none-match") == validator:
+            return PlainResponse(
+                status_code=304,
+                headers={**media_headers, "ETag": validator},
+            )
+
+        response = FileResponse(path=target_path, headers=media_headers)
+        # 显式覆盖：Starlette 自己算的 ETag 口径在不同版本里不一致，这里用与条件请求
+        # 完全相同的那一个，避免出现"发出去的标识认不回来"。
+        response.headers["ETag"] = validator
+        return response
 
     app.add_middleware(
         CORSMiddleware,
