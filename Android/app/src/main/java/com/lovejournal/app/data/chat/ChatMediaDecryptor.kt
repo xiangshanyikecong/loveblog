@@ -18,6 +18,7 @@
 package com.lovejournal.app.data.chat
 
 import com.lovejournal.app.data.crypto.ChatCrypto
+import com.lovejournal.app.data.remote.BypassHostSelection
 import com.lovejournal.app.data.repository.ChatRepository
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -65,7 +66,14 @@ class ChatMediaDecryptor @Inject constructor(
                 synchronized(cache) { cache[cacheKey] }?.let { return@withContext it }
                 val key = chatRepository.keySession.value?.key
                     ?: throw IOException("尚未解锁加密聊天")
-                val cipher = client.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+                // url 已是配置服务器的绝对 /uploads/ 地址；主客户端的
+                // HostSelectionInterceptor 会把它的路径段重排进 /api/v1/ 前缀，
+                // 导致下载 404，这里显式绕过（同 AuthRepository 的绝对地址请求）。
+                val request = Request.Builder()
+                    .url(url)
+                    .tag(BypassHostSelection::class.java, BypassHostSelection)
+                    .build()
+                val cipher = client.newCall(request).execute().use { resp ->
                     if (!resp.isSuccessful) throw IOException("媒体下载失败（HTTP ${resp.code}）")
                     resp.body?.bytes() ?: throw IOException("媒体内容为空")
                 }
