@@ -73,7 +73,7 @@ debug 构建默认 `http://10.0.2.2:8000/v1/`（模拟器访问宿主机 localho
 
 FCM 默认未启用。**推荐路径：应用内向导，无需重新构建**：
 
-1. 服务端：把 `FCM_PUSH_ENABLED=true` 和压成单行的 Firebase 服务账号 JSON 追加到 `.env.production`（与 `docker-compose.prod.yml` 同目录，生产栈真正读取的文件；本地开发用的 `.env` 改了不生效），再执行 `./deploy.sh` 重启服务端。手敲命令时必须带 `--env-file`：`docker compose --env-file .env.production -f docker-compose.prod.yml up -d backend`。注意这条手敲路径只在 `.env.production` 里**所有被 Compose 用到的值都不含 `$`** 时才安全（`--env-file` 会展开 `$NAME` 把值截断，`$$` 也会被折叠成单个 `$`，而 `deploy.sh` 是按字面写进去的；`up -d backend` 又不重建数据库容器，两边取值一旦不同就连不上库），判断方法和原因见 `DEPLOYMENT_GUIDE.md` 的「服务端配置（FCM / Android）」一节；不确定就直接用 `./deploy.sh`。
+1. 服务端：把 `FCM_PUSH_ENABLED=true` 和压成单行的 Firebase 服务账号 JSON 追加到 `.env.production`（与 `docker-compose.prod.yml` 同目录，生产栈真正读取的文件；本地开发用的 `.env` 改了不生效），再执行 `./deploy.sh` 重启服务端。手敲命令时必须带 `--env-file`：`docker compose --env-file .env.production -f docker-compose.prod.yml up -d backend`。注意这条手敲路径只在 `.env.production` 里**所有被 Compose 用到的值都不含 `$`、也没有 ` # 行内注释`** 时才安全（`--env-file` 会展开 `$NAME` 把值截断，`$$` 也会被折叠成单个 `$`，还会把空白后的 `#` 当注释切掉，而 `deploy.sh` 是按字面写进去的；`up -d backend` 又不重建数据库容器，两边取值一旦不同就连不上库），判断方法和原因见 `DEPLOYMENT_GUIDE.md` 的「服务端配置（FCM / Android）」一节；不确定就直接用 `./deploy.sh`。
 2. Firebase 控制台添加 Android 应用（包名 `com.lovejournal.app`），下载 `google-services.json`。
 3. 在应用「设置 → 通知与推送 → 配置推送」中导入该文件并向导会自动完成注册；向导也会检测服务端状态并给出缺失步骤。
 
