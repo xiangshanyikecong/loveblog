@@ -135,7 +135,7 @@ onMounted(load);
   align-items: center;
   justify-content: center;
   font-weight: 700;
-  color: var(--text-soft);
+  color: var(--text-main);
   font-size: 0.8rem;
 }
 .user-name {

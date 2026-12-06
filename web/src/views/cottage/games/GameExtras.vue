@@ -174,7 +174,7 @@ defineExpose({ showFloat });
 }
 .mini-btn.ghost {
   background: rgba(255, 255, 255, 0.65);
-  color: var(--mint);
+  color: var(--mint-deep);
   border: 1px solid rgb(var(--brand-rgb) / 0.5);
 }
 .mini-btn.ok { background: #34d399; color: #fff; }

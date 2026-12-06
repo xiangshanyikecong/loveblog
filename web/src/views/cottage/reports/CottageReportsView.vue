@@ -231,7 +231,7 @@ onMounted(load);
 }
 .mood-row strong {
   margin-left: auto;
-  color: var(--mint);
+  color: var(--mint-deep);
 }
 .kind-pill {
   flex: 0 0 auto;

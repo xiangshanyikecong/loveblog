@@ -550,7 +550,7 @@ onMounted(() => {
 /* Partners Grid */
 .accounts-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   gap: 1.5rem;
 }
 .account-card {
@@ -735,7 +735,7 @@ onMounted(() => {
   font-size: 0.75rem;
   margin-right: 0.25rem;
   background: var(--border-subtle);
-  color: var(--text-soft);
+  color: var(--text-main);
 }
 .btn-small:hover { background: var(--border-strong); }
 .btn-ban { background: #fee2e2; color: #dc2626; }

@@ -142,7 +142,7 @@ onMounted(load);
   justify-content: center;
   font-size: 0.8rem;
   font-weight: 700;
-  color: var(--text-soft);
+  color: var(--text-main);
   background: var(--border-subtle);
 }
 .fp-rank.top { color: #fff; background: var(--brand-strong); }

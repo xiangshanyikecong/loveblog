@@ -382,7 +382,7 @@ onBeforeUnmount(() => {
   font-size: 0.78rem;
   color: var(--text-soft);
 }
-.link-status.online { color: var(--mint); }
+.link-status.online { color: var(--mint-deep); }
 .link-chat-btn {
   position: relative;
   flex: 0 0 auto;
@@ -493,7 +493,7 @@ onBeforeUnmount(() => {
   display: grid;
   place-items: center;
   border-radius: 8px;
-  color: var(--mint);
+  color: var(--mint-deep);
   background: var(--mint-soft);
 }
 .cottage-row-copy {

@@ -266,7 +266,7 @@ onBeforeUnmount(() => {
   padding: 0.15rem 0.6rem;
   border-radius: 999px;
   background: var(--border-subtle);
-  color: var(--text-soft);
+  color: var(--text-main);
 }
 .presence.on { background: rgba(52, 211, 153, 0.2); color: #16a34a; }
 .hint { margin: 0 0 0.75rem; color: var(--text-soft); font-size: 0.85rem; }

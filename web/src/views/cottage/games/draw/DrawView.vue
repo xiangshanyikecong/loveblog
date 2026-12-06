@@ -327,7 +327,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .draw-view { display: grid; gap: 1rem; }
-.presence { font-size: 0.75rem; padding: 0.15rem 0.6rem; border-radius: 999px; background: var(--border-subtle); color: var(--text-soft); }
+.presence { font-size: 0.75rem; padding: 0.15rem 0.6rem; border-radius: 999px; background: var(--border-subtle); color: var(--text-main); }
 .presence.on { background: rgba(52,211,153,0.2); color: #16a34a; }
 .scoreboard {
   display: flex;
@@ -353,7 +353,7 @@ onBeforeUnmount(() => {
 .timer { font-size: 1.1rem; font-weight: 700; color: var(--brand); }
 .word-line { margin: 0.25rem 0 0.75rem; font-size: 0.95rem; color: var(--text-main); }
 .word-line .word { color: var(--brand); letter-spacing: 2px; }
-.word-line .mask { letter-spacing: 4px; font-size: 1.2rem; color: var(--mint); }
+.word-line .mask { letter-spacing: 4px; font-size: 1.2rem; color: var(--mint-deep); }
 .word-line.reveal { text-align: center; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-top: 0.75rem; }
 .swatches { display: flex; gap: 0.25rem; }
@@ -370,5 +370,5 @@ onBeforeUnmount(() => {
 .guess-feed { list-style: none; margin: 1rem 0 0; padding: 0; display: grid; gap: 0.3rem; max-height: 180px; overflow-y: auto; }
 .guess-feed li { display: flex; gap: 0.6rem; font-size: 0.85rem; padding: 0.25rem 0.5rem; border-radius: 8px; background: var(--surface-subtle); }
 .guess-feed li.correct { background: rgba(52,211,153,0.18); color: #16a34a; font-weight: 600; }
-.guess-feed .who { color: var(--mint); font-weight: 600; }
+.guess-feed .who { color: var(--mint-deep); font-weight: 600; }
 </style>

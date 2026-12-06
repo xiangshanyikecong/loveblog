@@ -280,7 +280,7 @@ onMounted(async () => {
   font-weight: 700;
   color: var(--text-main);
 }
-.summary-card.me .summary-value { color: var(--mint); }
+.summary-card.me .summary-value { color: var(--mint-deep); }
 .summary-card.partner .summary-value { color: var(--brand); }
 .summary-value .unit { font-size: 0.85rem; font-weight: 500; color: var(--text-soft); }
 .summary-sub { margin: 0; font-size: 0.74rem; color: var(--text-soft); }
@@ -313,7 +313,7 @@ onMounted(async () => {
 }
 .col-game { text-align: left; }
 .col-num, .col-rate { text-align: center; }
-.game-link { color: var(--mint); text-decoration: none; font-weight: 600; }
+.game-link { color: var(--mint-deep); text-decoration: none; font-weight: 600; }
 .game-link:hover { color: var(--brand); }
 
 .rate-bar {
@@ -328,7 +328,10 @@ onMounted(async () => {
 .rate-fill {
   position: absolute;
   left: 0; top: 0; bottom: 0;
-  background: linear-gradient(90deg, var(--mint), var(--mint));
+  /* 之前是 linear-gradient(90deg, var(--mint), var(--mint))：两端同色的渐变等于纯色。
+     而 --mint 实色叠 var(--text-main) 只有 2.90:1，100% 胜率时百分比数字正好压在整条
+     填充上看不清。改成 55% 通道值填充，数字对填充 5.90:1、对空槽 10.97:1，都过 AA。 */
+  background: rgb(var(--mint-rgb) / 0.55);
   border-radius: 9px;
   transition: width 0.3s ease;
 }
@@ -354,7 +357,7 @@ onMounted(async () => {
 .recent-item:last-child { border-bottom: none; }
 .recent-game {
   font-size: 0.7rem;
-  color: var(--mint);
+  color: var(--mint-deep);
   background: rgb(var(--mint-rgb) / 0.12);
   border-radius: 6px;
   padding: 0.1rem 0.4rem;

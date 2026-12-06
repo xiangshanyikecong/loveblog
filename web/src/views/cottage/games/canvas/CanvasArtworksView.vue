@@ -210,7 +210,7 @@ onMounted(load);
   text-align: center;
   border-radius: 12px;
   background: var(--border-subtle);
-  color: var(--text-soft);
+  color: var(--text-main);
   font-size: 0.9rem;
 }
 .error-text {

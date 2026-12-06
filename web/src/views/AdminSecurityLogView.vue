@@ -557,7 +557,7 @@ onMounted(() => {
 .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn-danger { background-color: #dc2626; color: white; border: none; padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer; font-size: 0.875rem; font-weight: 500; }
 .btn-danger:hover { background-color: #b91c1c; }
-.btn-small { padding: 0.25rem 0.5rem; border: none; border-radius: 4px; cursor: pointer; font-size: 0.75rem; margin-right: 0.25rem; background: var(--border-subtle); color: var(--text-soft); }
+.btn-small { padding: 0.25rem 0.5rem; border: none; border-radius: 4px; cursor: pointer; font-size: 0.75rem; margin-right: 0.25rem; background: var(--border-subtle); color: var(--text-main); }
 .btn-small:hover { background: var(--border-strong); }
 .btn-unlock { background: #dcfce7; color: #166534; }
 .btn-unlock:hover { background: #bbf7d0; }

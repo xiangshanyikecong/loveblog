@@ -427,7 +427,7 @@ onMounted(load);
 .plan-tab.active {
   border-color: rgb(var(--mint-rgb) / 0.45);
   background: var(--mint-soft);
-  color: var(--mint);
+  color: var(--mint-deep);
   font-weight: 700;
 }
 .plan-list { display: grid; gap: 0.8rem; }

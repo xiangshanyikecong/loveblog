@@ -478,7 +478,9 @@ watch(
 
 .discover-subtab.active {
   background: rgb(var(--brand-rgb) / 0.18);
-  color: var(--text-soft);
+  /* --text-soft 叠在这层 18% 品牌色底上只有 4.10:1，过不了 AA（同色叠白底才有
+     5.12:1，选中态的底纹把对比度吃掉了）。选中项本来就该比未选中更实，走正文色 9.79:1。 */
+  color: var(--text-main);
   border-color: rgb(var(--brand-rgb) / 0.45);
 }
 

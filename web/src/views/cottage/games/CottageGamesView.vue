@@ -278,7 +278,7 @@ onMounted(async () => {
   padding: 0.15rem 0.5rem;
   border-radius: 999px;
   background: var(--border-subtle);
-  color: var(--text-soft);
+  color: var(--text-main);
   white-space: nowrap;
 }
 .game-badge.live {
@@ -292,7 +292,7 @@ onMounted(async () => {
   align-items: center;
   justify-content: space-between;
 }
-.record { font-size: 0.8rem; color: var(--mint); font-weight: 600; }
+.record { font-size: 0.8rem; color: var(--mint-deep); font-weight: 600; }
 .enter { font-size: 0.82rem; color: var(--brand); font-weight: 600; }
 
 .recent { padding: 1rem 1.2rem; }
@@ -309,7 +309,7 @@ onMounted(async () => {
 .recent-item:last-child { border-bottom: none; }
 .recent-game {
   font-size: 0.7rem;
-  color: var(--mint);
+  color: var(--mint-deep);
   background: rgb(var(--mint-rgb) / 0.12);
   border-radius: 6px;
   padding: 0.1rem 0.4rem;

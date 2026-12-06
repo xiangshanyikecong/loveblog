@@ -296,7 +296,7 @@ async function handleLogout() {
   border: 1px solid var(--mint-soft);
   padding: 0.8rem 1rem;
   font-size: 0.88rem;
-  color: var(--mint);
+  color: var(--mint-deep);
   font-weight: 500;
   text-align: center;
 }

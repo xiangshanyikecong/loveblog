@@ -417,7 +417,9 @@ onBeforeUnmount(() => {
 }
 .mc-discard {
   background: var(--border-subtle);
-  color: var(--text-soft);
+  /* --text-soft 叠 --border-subtle 只有 4.02:1（旧版是浅底深字约 5.9:1），
+     0.85rem 不算大字号，过不了 AA，这里换正文色令牌。 */
+  color: var(--text-main);
 }
 .mc-done {
   display: flex;
@@ -427,7 +429,9 @@ onBeforeUnmount(() => {
 }
 .mc-done-label {
   font-size: 0.85rem;
-  color: var(--mint);
+  /* 容器底是 --surface-subtle，--mint 叠上去只有 3.79:1；上传完成这行是正文级
+     文字，用压暗同色相的 --mint-deep（5.50:1）。 */
+  color: var(--mint-deep);
   font-weight: 600;
 }
 .mc-error {

@@ -2428,7 +2428,7 @@ onBeforeUnmount(() => {
 }
 
 .chat-peer-status.online {
-  color: var(--mint);
+  color: var(--mint-deep);
 }
 
 .chat-header-actions {

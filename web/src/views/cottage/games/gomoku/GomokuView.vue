@@ -310,7 +310,7 @@ onBeforeUnmount(() => {
 .ghost-btn {
   border: 1px solid rgb(var(--brand-rgb) / 0.5);
   background: rgba(255, 255, 255, 0.6);
-  color: var(--mint);
+  color: var(--mint-deep);
   border-radius: 999px;
   padding: 0.34rem 0.85rem;
   font-size: 0.8rem;

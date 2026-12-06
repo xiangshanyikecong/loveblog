@@ -150,7 +150,7 @@ onMounted(load);
 }
 .capsule-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
   gap: 1.5rem;
   margin-top: 2rem;
 }
@@ -200,7 +200,7 @@ onMounted(load);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-soft);
+  color: var(--text-main);
   border-radius: 8px;
   font-style: italic;
   margin-bottom: 1rem;
