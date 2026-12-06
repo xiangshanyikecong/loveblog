@@ -75,14 +75,20 @@ _OFFLINE_OWNER_MISMATCH = HTTPException(
 )
 
 
-def ensure_offline_queue_owner(request: Request, user: User) -> None:
+def ensure_offline_queue_owner(request: Request | None, user: User) -> None:
     """离线写队列必须落到**入队时的那个账号**头上（设计文档 §6.2）。
 
     客户端在每条重放请求上带 `X-Offline-Owner`（入队瞬间快照的 love_uid）。同机换
     账号后，队列里那些"权限判定合法通过"的写操作会以新账号身份提交上一个人在离线时
     写的正文——客户端单方面的"登出即清空"挡不住崩溃、清库失败或多标签页并发，所以
     服务端必须自己拒一次。只影响带该头的请求，普通流量零成本。
+
+    `request` 允许为空：`get_current_user` 也能被直接调用（单元测试就是这么用），此时
+    没有 HTTP 上下文、自然也没有可校验的头，跳过即可，不能让依赖签名反过来把调用方
+    逼成必须构造 Request。
     """
+    if request is None:
+        return
     declared = request.headers.get("X-Offline-Owner")
     if declared is None:
         return
@@ -91,7 +97,7 @@ def ensure_offline_queue_owner(request: Request, user: User) -> None:
 
 
 def get_current_user(
-    request: Request,
+    request: Request | None = None,
     db: Session = Depends(get_db),
     token: str = Depends(get_token),
 ) -> User:
