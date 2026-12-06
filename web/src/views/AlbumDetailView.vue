@@ -354,13 +354,15 @@ async function load({ password = "" } = {}) {
   const generation = ++loadGeneration;
   loading.value = true;
   loadError.value = "";
+  // 每次重新拉取都先摘掉"离线数据"标记，成功/失败路径再各自重设：留着上一次
+  // 路由或密码解锁前的时间戳，会让界面显示实时内容却写着离线提示。
+  staleFrom.value = null;
   try {
     const data = await fetchAlbum(route.params.alb_id, { password });
     if (generation !== loadGeneration) return;
     album.value = data;
-    // 任何一次成功拉取都是实时数据，立即清除离线标注。
-    staleFrom.value = null;
-    // 密码保护内容永不落盘（设计 §8 隐私边界）：仅无密码的成功拉取入快照。
+    // 落盘才是只有无密码的成功拉取才做的事（密码保护内容永不落盘，设计 §8 隐私
+    // 边界）；上面的 staleFrom 清零与密码无关，实时数据就不该再挂着离线提示。
     if (!password) {
       await saveSnapshot(`album:${route.params.alb_id}`, data);
     }
