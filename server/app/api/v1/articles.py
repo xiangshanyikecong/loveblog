@@ -96,12 +96,23 @@ def _block_to_response(block: ArticleBlock, article: Article, user: User | None)
 
 
 def _collect_collaborator_uids(article: Article) -> list[str]:
-    """Return unique uids of all users who ever saved a block on this article.
+    """Return unique uids of everyone credited on this article *as it stands now*.
 
-    The original author is always included so the UI can render their avatar
-    even if they never edited after the first publish. Partner edits will
-    automatically extend this list, which is what powers the "共同创作" badge
-    and the collaborators row in the detail view.
+    Membership is defined by **current state**, not by history:
+
+    * the article's author is always included so the UI can render their
+      avatar even if they never edited after the first publish;
+    * a block belongs to the user who last wrote its text — ``update_article``
+      only keeps the previous author when the content and type are unchanged
+      (see the ``unchanged`` check there), so a partner who rewrites a block
+      takes that block's authorship.
+
+    Consequence, and it is intended: if a partner rewrites *every* block, the
+    original author still appears (as the article author), but a third party
+    whose only contribution was a block that has since been rewritten drops
+    off the list. This list answers "who is credited now", not "who ever
+    touched this". The durable per-block audit trail lives in ``article_versions``
+    snapshots, which keep each block's ``author_id`` at the time of saving.
     """
     uids: set[str] = set()
     if article.author is not None:
