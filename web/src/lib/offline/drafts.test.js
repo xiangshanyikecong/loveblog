@@ -32,6 +32,7 @@ import {
   removeArticleDraft,
   resetDraftSweepForTests,
   resolveDraftServerAid,
+  resolveDraftServerBinding,
   saveArticleDraft,
 } from "./drafts";
 
@@ -226,6 +227,35 @@ describe("draft restore decision", () => {
     ).toBe(false);
   });
 
+  it("restores a visibility-only edit even when version and text match", () => {
+    // 用户只把文章从公开改成私有，标题正文一个字没动：服务端版本也可能仍是 7。
+    // 只比正文会把这份唯一未同步的改动静默删掉（§5.2）。
+    const draft = { title: "t", content: "c", baseVersion: 7, visibility: "private" };
+    expect(
+      draftIsWorthRestoring(draft, {
+        serverVersion: 7,
+        savedTitle: "t",
+        savedContent: "c",
+        serverVisibility: "public",
+      }),
+    ).toBe(true);
+
+    // 两套枚举拼法不同源，归一化后相同就不算改动。
+    expect(
+      draftIsWorthRestoring({ ...draft, visibility: "partners_only" }, {
+        serverVersion: 7,
+        savedTitle: "t",
+        savedContent: "c",
+        serverVisibility: "PartnersOnly",
+      }),
+    ).toBe(false);
+
+    // 服务端没回可见性时，不能凭空认定"没改动"。
+    expect(
+      draftIsWorthRestoring(draft, { serverVersion: 7, savedTitle: "t", savedContent: "c" }),
+    ).toBe(false);
+  });
+
   it("treats a missing or empty draft as nothing to restore", () => {
     expect(draftIsWorthRestoring(null, { serverVersion: 3 })).toBe(false);
     expect(draftIsWorthRestoring(undefined, {})).toBe(false);
@@ -279,6 +309,14 @@ describe("local draft -> server article id mapping", () => {
     const moved = await loadArticleDraft("aa");
     expect(moved.content).toBe("离线写的正文");
     expect(moved.aid).toBe("aa");
+  });
+
+  it("carries the create response's version into the binding", async () => {
+    // 刚建好的文章也是"有基准"的：后续更新要拿这个版本做 If-Match（§5.2）。
+    await saveArticleDraft({ aid: null, title: "t", content: "c" });
+    await bindDraftToServerAid("new", "aa", 3);
+    expect(await resolveDraftServerBinding("new")).toEqual({ serverAid: "aa", serverVersion: 3 });
+    expect(await resolveDraftServerBinding("missing")).toBeNull();
   });
 
   it("keeps the newer copy when the server key already has a draft", async () => {

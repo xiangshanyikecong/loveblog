@@ -22,18 +22,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const SW_SOURCE = readFileSync(new URL("../../../public/sw.js", import.meta.url), "utf8");
 const ORIGIN = "https://love.test";
-const RUNTIME_CACHE = "love-node-runtime-v3";
+const RUNTIME_CACHE = "love-node-runtime-v4";
 
 function fakeHeaders(entries = {}) {
   const map = new Map(Object.entries(entries).map(([key, value]) => [key.toLowerCase(), value]));
   return { get: (name) => map.get(String(name).toLowerCase()) ?? null };
 }
 
-function fakeResponse({ status = 200, body = null, contentType = "application/json", jsonFails = false } = {}) {
+function fakeResponse({ status = 200, body = null, contentType = "application/json", jsonFails = false, headers = {} } = {}) {
   const res = {
     status,
-    headers: fakeHeaders({ "content-type": contentType }),
-    clone: () => fakeResponse({ status, body, contentType, jsonFails }),
+    headers: fakeHeaders({ "content-type": contentType, ...headers }),
+    clone: () => fakeResponse({ status, body, contentType, jsonFails, headers }),
     json: () => (jsonFails ? Promise.reject(new Error("not json")) : Promise.resolve(body)),
   };
   return res;
@@ -163,8 +163,10 @@ describe("service worker cache policy", () => {
     expect(await runtimeEntries()).toEqual([]);
   });
 
-  it("caches media only when the app positively marked it public", async () => {
-    fetchImpl.mockResolvedValue(fakeResponse({ contentType: "image/jpeg" }));
+  it("caches media the app marked public *and* the server attested public", async () => {
+    fetchImpl.mockResolvedValue(
+      fakeResponse({ contentType: "image/jpeg", headers: { "x-love-media-cache": "public" } }),
+    );
 
     const result = await dispatch("/uploads/articles/public.jpg?love_cache=public");
     expect(result.intercepted).toBe(true);
@@ -173,6 +175,86 @@ describe("service worker cache policy", () => {
 
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(await runtimeEntries()).toEqual([`${ORIGIN}/uploads/articles/public.jpg?love_cache=public`]);
+  });
+
+  it("does not trust the app's own love_cache=public mark without server attestation", async () => {
+    // 查询参数是客户端自证：已登录用户请求私有图片同样拿到 200，只认参数就会
+    // 把私有媒体写进按 URL 索引、跨账号命中的缓存。服务端没发这条头 = 不缓存。
+    fetchImpl.mockResolvedValue(
+      fakeResponse({ contentType: "image/jpeg", headers: { "x-love-media-cache": "private" } }),
+    );
+
+    const result = await dispatch("/uploads/articles/actually-private.jpg?love_cache=public");
+    await result.response;
+    await settle();
+
+    expect(await runtimeEntries()).toEqual([]);
+  });
+
+  it("deletes every cached copy of a resource that turns password-protected", async () => {
+    // 作者把一篇公开文章改成密码保护：拒写新副本还不够，本机之前那份明文正文必须
+    // 一起消失（含带其它账号标记的同资源变体），否则断网时 network-first 还会交出去。
+    fetchImpl.mockResolvedValue(fakeResponse({ body: { aid: "a1", visibility: "public" } }));
+    const first = await dispatch("/api/v1/articles/a1?love_uid=u1");
+    await first.response;
+    await settle();
+    const store = caches.stores.get(RUNTIME_CACHE);
+    await store.put(
+      { url: `${ORIGIN}/api/v1/articles/a1?love_uid=u2` },
+      fakeResponse({ body: { aid: "a1", visibility: "public" } }),
+    );
+    expect(await runtimeEntries()).toHaveLength(2);
+
+    fetchImpl.mockResolvedValue(fakeResponse({ body: { aid: "a1", visibility: "password_protected" } }));
+    const second = await dispatch("/api/v1/articles/a1?love_uid=u3");
+    await second.response;
+    await settle();
+
+    expect(await runtimeEntries()).toEqual([]);
+  });
+
+  it("purges cached media when the app reports a protection change", async () => {
+    // 受保护响应里已经没有配图地址了，SW 自己删不干净；应用发来 LOVE_PURGE_MEDIA_CACHE
+    // 消息，把媒体副本整批清掉，只留与隐私无关的条目。
+    const store = await caches.open(RUNTIME_CACHE);
+    await store.put(
+      { url: `${ORIGIN}/uploads/articles/a1.jpg?love_cache=public` },
+      fakeResponse({ contentType: "image/jpeg" }),
+    );
+    await store.put(
+      { url: `${ORIGIN}/api/v1/articles?love_uid=u1` },
+      fakeResponse({ body: { items: [] } }),
+    );
+
+    for (const handler of listeners.message || []) {
+      const waited = [];
+      handler({ data: { type: "LOVE_PURGE_MEDIA_CACHE", paths: [] }, waitUntil: (p) => waited.push(Promise.resolve(p)) });
+      await Promise.all(waited);
+    }
+
+    expect(await runtimeEntries()).toEqual([`${ORIGIN}/api/v1/articles?love_uid=u1`]);
+  });
+
+  it("fences a resource so a late in-flight response cannot re-add protected content", async () => {
+    // 竞态：改保护之前发出的请求更晚落盘。判定受保护之后，这条在途响应不许再
+    // 把旧正文写回缓存。
+    let releaseStale;
+    const stalePromise = new Promise((resolve) => {
+      releaseStale = resolve;
+    });
+    fetchImpl.mockReturnValueOnce(stalePromise);
+    const stale = dispatch("/api/v1/articles/a1?love_uid=u1");
+
+    fetchImpl.mockResolvedValue(fakeResponse({ body: { aid: "a1", visibility: "password_protected" } }));
+    const fresh = await dispatch("/api/v1/articles/a1?love_uid=u1");
+    await fresh.response;
+    await settle();
+
+    releaseStale(fakeResponse({ body: { aid: "a1", visibility: "public", content: "旧正文" } }));
+    await stale;
+    await settle();
+
+    expect(await runtimeEntries()).toEqual([]);
   });
 
   it("does not cache a password-protected article response fetched without the header", async () => {
@@ -312,6 +394,7 @@ describe("service worker cache policy", () => {
     const legacy = createCacheStore();
     await legacy.put({ url: `${ORIGIN}/uploads/old-secret.jpg` }, fakeResponse({ contentType: "image/jpeg" }));
     caches.stores.set("love-node-runtime-v1", legacy);
+    caches.stores.set("love-node-runtime-v3", legacy);
     expect(await caches.keys()).toContain("love-node-runtime-v1");
 
     let waited = null;
@@ -321,5 +404,6 @@ describe("service worker cache policy", () => {
     await waited;
 
     expect(await caches.keys()).not.toContain("love-node-runtime-v1");
+    expect(await caches.keys()).not.toContain("love-node-runtime-v3");
   });
 });

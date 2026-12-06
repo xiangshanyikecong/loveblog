@@ -19,22 +19,43 @@ import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { IDBFactory } from "fake-indexeddb";
 
-import { resetOfflineDbForTests } from "./db";
+import { offlineStore, resetOfflineDbForTests } from "./db";
 import {
   clearPublicAssetMarks,
   isProtectedContentPayload,
+  purgeCachedPublicMedia,
   isProtectedVisibilityValue,
   normalizeVisibility,
   isPublicAssetPath,
   loadSnapshot,
   markPublicContent,
+  resetSnapshotSweepForTests,
   saveSnapshot,
 } from "./snapshots";
+
+// node 环境没有 localStorage；快照键的账号段取自 love_uid（与草稿同源）。
+function stubUid(uid) {
+  const data = new Map();
+  globalThis.localStorage = {
+    getItem(k) {
+      return data.has(k) ? data.get(k) : null;
+    },
+    setItem(k, v) {
+      data.set(k, String(v));
+    },
+    removeItem(k) {
+      data.delete(k);
+    },
+  };
+  if (uid) data.set("love_uid", uid);
+}
 
 beforeEach(async () => {
   globalThis.indexedDB = new IDBFactory();
   await resetOfflineDbForTests();
+  resetSnapshotSweepForTests();
   clearPublicAssetMarks();
+  stubUid("u1");
 });
 
 describe("snapshot protected-content guard", () => {
@@ -214,5 +235,86 @@ describe("visibility enum normalization", () => {
     expect(isPublicAssetPath("/uploads/secret.jpg")).toBe(false);
     expect(isPublicAssetPath("/uploads/odd.jpg")).toBe(false);
     expect(isPublicAssetPath("/uploads/gated.jpg")).toBe(false);
+  });
+});
+
+describe("snapshot account scoping", () => {
+  it("partitions snapshots per account instead of sharing one key", async () => {
+    await saveSnapshot("articles", { items: [{ aid: "a1", visibility: "private" }] });
+
+    // 换账号登录（不登出）：B 读同一视图键必须看不到 A 的内容。
+    stubUid("u2");
+    expect(await loadSnapshot("articles")).toBeNull();
+    await saveSnapshot("articles", { items: [{ aid: "b1", visibility: "private" }] });
+
+    stubUid("u1");
+    const restored = await loadSnapshot("articles");
+    expect(restored.payload.items[0].aid).toBe("a1");
+  });
+
+  it("keeps logged-out reads in a separate anonymous scope", async () => {
+    await saveSnapshot("albums", { items: [{ alb_id: "own", visibility: "partners_only" }] });
+    stubUid(null);
+    expect(await loadSnapshot("albums")).toBeNull();
+
+    await saveSnapshot("albums", { items: [{ alb_id: "public", visibility: "public" }] });
+    const anon = await loadSnapshot("albums");
+    expect(anon.payload.items[0].alb_id).toBe("public");
+
+    // A 回来时读到的是自己那份，不是匿名作用域里刚写的。
+    stubUid("u1");
+    expect((await loadSnapshot("albums")).payload.items[0].alb_id).toBe("own");
+  });
+
+  it("drops legacy unscoped snapshots instead of adopting them", async () => {
+    const store = await offlineStore("snapshots");
+    await store.put({ key: "timeline", payload: { items: [{ mid: "m1" }] }, fetchedAt: Date.now() });
+
+    await saveSnapshot("dashboard", { counts: { articles: 1 } });
+
+    const keys = (await (await offlineStore("snapshots", "readonly")).getAllKeys()).sort();
+    expect(keys).toEqual(["uid:u1:dashboard"]);
+  });
+
+  it("refuses a payload that carries an access password", async () => {
+    // §2.1 的共享判据必须覆盖访问密码字段：写进 IndexedDB 就是明文口令。
+    expect(isProtectedContentPayload({ aid: "a1", visibility: "public", password: "hunter2" })).toBe(true);
+    expect(isProtectedContentPayload({ items: [{ mid: "m1", access_password: "x" }] })).toBe(true);
+    expect(isProtectedContentPayload({ aid: "a1", password: "" })).toBe(false);
+    expect(await saveSnapshot("article:new", { title: "t", password: "hunter2" })).toBe(false);
+    expect(await loadSnapshot("article:new")).toBeNull();
+  });
+
+  it("asks the service worker to drop media copies when content becomes protected", async () => {
+    const posts = [];
+    // Node 24 自带只读的 navigator 全局，只能用 defineProperty 覆盖。
+    const previous = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    Object.defineProperty(globalThis, "navigator", {
+      value: { serviceWorker: { controller: { postMessage: (msg) => posts.push(msg) } } },
+      configurable: true,
+      writable: true,
+    });
+    try {
+      markPublicContent({ aid: "a1", visibility: "public", cover_url: "/uploads/articles/a1.jpg" });
+      await saveSnapshot("article:a1", { aid: "a1", visibility: "public" });
+      await saveSnapshot("article:a1", { aid: "a1", visibility: "password_protected" });
+    } finally {
+      if (previous) Object.defineProperty(globalThis, "navigator", previous);
+      else delete globalThis.navigator;
+    }
+
+    expect(posts).toHaveLength(1);
+    expect(posts[0].type).toBe("LOVE_PURGE_MEDIA_CACHE");
+    expect(posts[0].paths).toEqual(["/uploads/articles/a1.jpg"]);
+
+    // 登记表同时作废：清过一次之后，客户端不能再拿这些路径声称"公开"。
+    purgeCachedPublicMedia();
+    expect(posts).toHaveLength(1);
+  });
+
+  it("normalizes both enum spellings before comparing", () => {
+    expect(normalizeVisibility("PartnersOnly")).toBe("partners_only");
+    expect(normalizeVisibility("password_protected")).toBe("password_protected");
+    expect(normalizeVisibility("PasswordProtected")).toBe("password_protected");
   });
 });
