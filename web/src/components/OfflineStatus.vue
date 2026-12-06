@@ -27,7 +27,7 @@
       <span v-if="hasQueue" class="offline-banner-caret" aria-hidden="true">{{ panelOpen ? '▾' : '▸' }}</span>
     </button>
     <button
-      v-if="hasQueue && !offline"
+      v-if="pendingCount > 0 && !offline"
       type="button"
       class="offline-banner-action"
       :disabled="flushing"
@@ -45,6 +45,10 @@
 
     <p v-if="authPaused" class="offline-panel-note offline-panel-note--warn">
       {{ t('offline.authPaused') }}
+    </p>
+
+    <p v-if="hasBlocked" class="offline-panel-note offline-panel-note--warn">
+      {{ t('offline.blockedNote', { count: blockedResources }) }}
     </p>
 
     <ul v-if="items.length" class="offline-panel-list">
@@ -101,14 +105,18 @@ import {
 } from "../lib/offline/outbox";
 
 const { t } = useI18n();
-const { pendingCount, flushing, authPaused, lastQueueEmptyAt, isOnline } = useOutbox();
+const { pendingCount, blockedResources, flushing, authPaused, lastQueueEmptyAt, isOnline } = useOutbox();
 
 const offline = computed(() => !isOnline.value);
 const panelOpen = ref(false);
 const items = ref([]);
 const copiedId = ref(null);
 
-const hasQueue = computed(() => pendingCount.value > 0);
+// 被冲突/死信冻住的资源数（§6.2）。它们**不在** `pendingCount` 里：队列只剩冻结项时
+// pendingCount 为 0，横幅就会整条消失，用户看到的是"没有待同步了"，而实际上有一篇
+// 正文从没落到服务端。冻结项必须自己撑起可见性。
+const hasBlocked = computed(() => blockedResources.value > 0);
+const hasQueue = computed(() => pendingCount.value > 0 || hasBlocked.value);
 const visible = computed(() => offline.value || hasQueue.value || authPaused.value);
 const bannerTone = computed(() => (authPaused.value ? "offline-banner--warn" : offline.value ? "offline-banner--offline" : "offline-banner--pending"));
 
@@ -119,7 +127,9 @@ const bannerText = computed(() => {
       ? `${t("offline.offlineBanner")} · ${t("offline.pending", { count: pendingCount.value })}`
       : t("offline.offlineBanner");
   }
-  return t("offline.pending", { count: pendingCount.value });
+  if (pendingCount.value > 0) return t("offline.pending", { count: pendingCount.value });
+  // 在线、没有待同步项、但有被冻住的资源：这条文案是唯一能让用户知道"没在同步"的出口。
+  return hasBlocked.value ? t("offline.blocked", { count: blockedResources.value }) : "";
 });
 
 const lastSyncLabel = computed(() =>
@@ -127,7 +137,9 @@ const lastSyncLabel = computed(() =>
 );
 
 async function refresh() {
-  items.value = await listOutboxItems();
+  // 只列当前账号的项：队列在会话过期后会保留，换账号登录到身份被认出之间有一小段窗口，
+  // 把上一个账号的正文列进面板（还能一键复制）等于当面泄露。
+  items.value = await listOutboxItems({ ownOnly: true });
 }
 
 function kindLabel(kind) {
@@ -172,6 +184,7 @@ async function copyItem(item) {
 }
 
 watch(pendingCount, () => refresh());
+watch(blockedResources, () => refresh());
 watch(authPaused, () => refresh());
 onMounted(() => refresh());
 </script>

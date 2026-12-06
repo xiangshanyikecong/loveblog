@@ -1849,14 +1849,19 @@ class FrontendRegressionTests(unittest.TestCase):
             auth_store,
         )
         # 全局 401 属于被动过期：直接传 clearAuthState 会按默认参数把离线写队列和
-        # 草稿一起清掉，而这些正是用户重新登录后最想保住的内容。
+        # 草稿一起清掉，而这些正是用户重新登录后最想保住的内容。默认参数本身也要
+        # 站在保数据这一侧——漏传 wipeOffline 的调用方等同于被动清场，不该删库。
         self.assertNotIn("setUnauthorizedHandler(clearAuthState)", auth_store)
-        self.assertIn("if (!wipeOffline) return;", auth_store)
-        self.assertIn("clearAuthState({ disposeResources: true })", auth_store)
+        self.assertIn("wipeOffline = false } = {}", auth_store)
+        self.assertIn("if (wipeOffline) {", auth_store)
+        self.assertIn("clearAuthState({ disposeResources: true, wipeOffline: true })", auth_store)
         self.assertIn('localStorage.setItem(LOGOUT_PENDING_KEY, "true")', auth_store)
         self.assertIn("pendingLogoutPromise = logoutApi()", auth_store)
         self.assertLess(
-            auth_store.index("clearAuthState({ disposeResources: true })", auth_store.index("async function logout()")),
+            auth_store.index(
+                "clearAuthState({ disposeResources: true, wipeOffline: true })",
+                auth_store.index("async function logout()"),
+            ),
             auth_store.index("return retryPendingLogout()", auth_store.index("async function logout()")),
         )
         self.assertIn("return true", auth_store)

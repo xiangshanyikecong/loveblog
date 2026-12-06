@@ -18,7 +18,7 @@
 import axios from "axios";
 import { t } from "../locales";
 import { compressImage } from "../utils/imageCompress";
-import { OutboxQueuedError, captureRequestOwner, enqueueFailedRequest, matchQueueable } from "./offline/outbox";
+import { OutboxQueuedError, captureRequestOwner, enqueueFailedRequest, hasUnfinishedForResource, matchQueueable } from "./offline/outbox";
 import { isPublicAssetPath, markPublicContent } from "./offline/snapshots";
 
 function isAbsoluteUrl(value) {
@@ -275,7 +275,7 @@ export function withSessionCacheMark(config) {
   return { ...config, url: `${config.url}${joiner}love_uid=${encodeURIComponent(uid)}` };
 }
 
-api.interceptors.request.use((config) => {
+api.interceptors.request.use(async (config) => {
   const kind = matchQueueable(config?.method, config?.url);
   if (kind?.needsKey) {
     // 调用方自带幂等键时也要接进 __outboxKey：入队只读这个字段，漏接会让重放
@@ -294,6 +294,17 @@ api.interceptors.request.use((config) => {
   if (kind) {
     // 身份在发出的那一刻定死，不在失败入队时现读（可能已经换过账号，§4.2）。
     config.__outboxUid = captureRequestOwner();
+    // 同资源串行（§6.2）：队列里还有没跑完的同资源项时，这条"在线直发"也必须
+    // 进队列排在它后面。否则用户在旧更新还在重放时点了删除，删除先到服务端，
+    // 队列里那条旧更新随后重放就撞上"文章已删除"。重放自身（__outboxSkip）跳过，
+    // 不然它会在自己的队列项面前再排一条。
+    if (!config.__outboxSkip && (await hasUnfinishedForResource(config, config.__outboxUid))) {
+      const item = await enqueueFailedRequest(kind, config);
+      // 队列没收下（FormData、受保护载荷、归属不明）时不能吞掉这次发送：写入
+      // 既没落队列也没发出去，用户看到的是"保存成功"却是丢稿。此时宁可让顺序
+      // 冒一次险，也把请求发出去。
+      if (item) throw new OutboxQueuedError(kind.kind, item);
+    }
   }
   return withSessionCacheMark(config);
 });
@@ -426,9 +437,17 @@ export async function fetchDrafts() {
  * 创建文章。`localId` 是本次创作的本地句柄（编辑器作用域，如 "new"）：离线
  * 入队时随请求一起存进写队列，重放成功后由 outbox 记下「本地句柄 → 服务端
  * aid」，后续保存才会改成更新而不是再建一篇。
+ *
+ * `protection` 声明**这次写入的内容**是否属于本机永不落盘的一类（密码保护/加密/
+ * 填了访问密码）。载荷里通常只有 `visibility`，服务端文章上的 `is_encrypted` 不
+ * 在里面——只判载荷会把「加密 + private」的正文写进 IndexedDB 明文队列（§2.1）。
+ * 只有调用方知道当前编辑态，所以密级由它绑定：传 `false` 才允许离线入队，
+ * 传 `true` 或不传（状态未确认）一律拒绝入队，联网后由用户重发。
  */
-export async function createArticle(payload, { localId = null } = {}) {
-  const config = localId ? { __outboxLocalId: String(localId) } : {};
+export async function createArticle(payload, { localId = null, protection = null } = {}) {
+  const config = {};
+  if (localId) config.__outboxLocalId = String(localId);
+  if (protection !== null) config.__outboxProtected = protection === true;
   const { data } = await api.post("/v1/articles", payload, config);
   return data;
 }
@@ -977,13 +996,18 @@ export async function fetchStorageStats() {
   return data;
 }
 
-export async function updateArticle(aid, payload, { ifMatch } = {}) {
+export async function updateArticle(aid, payload, { ifMatch, protection = null } = {}) {
   const headers = {};
   if (ifMatch !== undefined && ifMatch !== null && ifMatch !== "") {
     headers["If-Match"] = String(ifMatch);
   }
+  // `protection` 同 createArticle：正文类写入必须由调用方绑定密级，未声明视为未知
+  // 并按受保护处理（§2.1）。这里不能塞进 config 之外的地方——离线入队读的正是
+  // 请求配置上的这个标记。
+  const config = { headers };
+  if (protection !== null) config.__outboxProtected = protection === true;
   try {
-    const { data, headers: responseHeaders } = await api.put(`/v1/articles/${aid}`, payload, { headers });
+    const { data, headers: responseHeaders } = await api.put(`/v1/articles/${aid}`, payload, config);
     data.__etag = parseEtagHeader(responseHeaders?.etag);
     return data;
   } catch (error) {
@@ -991,13 +1015,15 @@ export async function updateArticle(aid, payload, { ifMatch } = {}) {
   }
 }
 
-export async function patchArticle(aid, payload, { ifMatch } = {}) {
+export async function patchArticle(aid, payload, { ifMatch, protection = null } = {}) {
   const headers = {};
   if (ifMatch !== undefined && ifMatch !== null && ifMatch !== "") {
     headers["If-Match"] = String(ifMatch);
   }
+  const config = { headers };
+  if (protection !== null) config.__outboxProtected = protection === true;
   try {
-    const { data, headers: responseHeaders } = await api.patch(`/v1/articles/${aid}`, payload, { headers });
+    const { data, headers: responseHeaders } = await api.patch(`/v1/articles/${aid}`, payload, config);
     data.__etag = parseEtagHeader(responseHeaders?.etag);
     return data;
   } catch (error) {

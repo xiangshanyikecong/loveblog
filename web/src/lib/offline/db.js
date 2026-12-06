@@ -165,6 +165,46 @@ export async function forgetIdMapping(kind, localId) {
   }
 }
 
+/**
+ * 在**同一个 readwrite 事务**里对一条记录做"读—改—写"。
+ *
+ * 为什么要收口成一个函数：跨标签页的认领（写队列的派发租约，设计文档 §6.2）必须
+ * "读到的是别人的租约 → 就不写"，而 `offlineStore()` 每次调用开一个新事务，
+ * `get` 与 `put` 分属两个事务时，另一个标签页完全可能挤在中间把记录改掉——两个
+ * 标签页都"确认没人在用"，然后同一条队列项被发出去两次。
+ *
+ * `mutate(record)` 拿到当前记录（不存在时为 null），返回值决定动作：
+ * - 对象 → 写入这条记录；
+ * - `false` → **什么都不写**（认领失败，事务空提交）；
+ * - `null` / `undefined` → 删除该记录。
+ * `mutate` 必须是同步函数：里面一旦 `await` 了非 IndexedDB 的异步操作，浏览器可能
+ * 已经把这个自动提交事务关掉。
+ */
+export async function updateRecord(storeName, key, mutate) {
+  const db = await getDb();
+  if (!db) return { ok: false, record: null };
+  try {
+    const tx = db.transaction(storeName, "readwrite");
+    const store = tx.objectStore(storeName);
+    const current = await store.get(key);
+    const next = mutate(current === undefined ? null : current);
+    if (next === false) {
+      await tx.done;
+      return { ok: true, claimed: false, record: null };
+    }
+    if (next === null || next === undefined) {
+      await store.delete(key);
+      await tx.done;
+      return { ok: true, claimed: true, record: null };
+    }
+    await store.put(next);
+    await tx.done;
+    return { ok: true, claimed: true, record: next };
+  } catch {
+    return { ok: false, record: null };
+  }
+}
+
 /** 仅测试用：丢弃缓存的连接，让下一次访问按当前 IndexedDB 工厂重开。 */
 export async function resetOfflineDbForTests() {
   if (dbPromise) {

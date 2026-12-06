@@ -357,11 +357,14 @@ async function reloadDashboard() {
   // "dashboard" key 存下来，被下一个用户看到。
   const epoch = authEpoch.value;
   try {
+    // 封口判据要用它（§7.1）：这份响应的密级只代表「请求发出那一刻」的状态，
+    // 之后用户把内容改成密码保护时，还在途的旧响应必须写不进快照。
+    const requestedAt = Date.now();
     const data = await fetchDashboard();
     if (authEpoch.value !== epoch) return;
     await applyDashboardData(data);
     if (authEpoch.value !== epoch) return;
-    await saveSnapshot("dashboard", data);
+    await saveSnapshot("dashboard", data, { issuedAt: requestedAt });
     staleFrom.value = null;
   } catch (error) {
     if (authEpoch.value !== epoch) return;
@@ -387,10 +390,13 @@ async function loadMemories() {
   }
   try {
     // 快照必须存原始响应：memories.value 是 Vue 响应式代理，IndexedDB 无法克隆。
+    // 封口判据要用它（§7.1）：这份响应的密级只代表「请求发出那一刻」的状态，
+    // 之后用户把内容改成密码保护时，还在途的旧响应必须写不进快照。
+    const requestedAt = Date.now();
     const data = await fetchMemories();
     memories.value = data;
     memoriesStaleFrom.value = null;
-    await saveSnapshot("memories", data);
+    await saveSnapshot("memories", data, { issuedAt: requestedAt });
   } catch {
     // 可选的记忆摘要失败不阻塞首页：只要自己有快照就回退，按自身时间戳标注离线。
     const snapshot = await loadSnapshot("memories");

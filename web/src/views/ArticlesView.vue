@@ -181,6 +181,7 @@ import EmptyState from "../components/EmptyState.vue";
 import ModuleTabs from "../components/ModuleTabs.vue";
 import { fetchArticles, fetchDrafts, createArticle } from "../lib/api";
 import { loadSnapshot, saveSnapshot } from "../lib/offline/snapshots";
+import { createLocalDraftHandle, draftContentIsProtected } from "../lib/offline/drafts";
 import { parseError, parseTags } from "../utils/helpers";
 import { useAuth } from "../stores/auth";
 
@@ -219,9 +220,12 @@ async function loadArticles() {
   articlesError.value = "";
   const scope = token.value ? "all" : "published";
   try {
+    // 封口判据要用它（§7.1）：这份响应的密级只代表「请求发出那一刻」的状态，
+    // 之后用户把内容改成密码保护时，还在途的旧响应必须写不进快照。
+    const requestedAt = Date.now();
     const data = await fetchArticles({ only_published: !token.value });
     articles.value = data.items || [];
-    await saveSnapshot(`articles:${scope}`, data);
+    await saveSnapshot(`articles:${scope}`, data, { issuedAt: requestedAt });
     staleFrom.value = null;
   } catch (error) {
     // 离线/请求失败时退回最近一份列表快照，明确标注数据时间。
@@ -275,7 +279,18 @@ async function createArticleItem() {
       payload.password = articleForm.password;
     }
     
-    await createArticle(payload);
+    // 带上本次创作的本地句柄（§4.2）：没有句柄的离线创建推不出资源键，写队列会
+    // 直接拒绝入队，这篇内容就只能等用户重发。每次调用现取一个新句柄，Quick 面板
+    // 连发两篇也不会共用同一组。
+    // `protection` 是入队前的密级声明（§2.1）：Quick 面板新建的文章不可能已带加密
+    // 状态，所以判据只有可见性与是否填了访问密码。
+    await createArticle(payload, {
+      localId: createLocalDraftHandle(),
+      protection: draftContentIsProtected({
+        visibility: articleForm.visibility,
+        requiresPassword: Boolean(articleForm.password),
+      }),
+    });
     showMessage(articleForm.status === 'Draft' ? t('articles.draftSaved') : t('articles.articlePublished'));
     articleForm.title = "";
     articleForm.excerpt = "";

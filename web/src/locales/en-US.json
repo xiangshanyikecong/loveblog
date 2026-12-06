@@ -1217,6 +1217,9 @@
     "draftNotStoredHint": "Password-protected or encrypted content is never written to this device: closing the editor without saving loses these changes.",
     "restore": "Restore draft",
     "discard": "Delete draft (cannot be undone)",
+    "localDraftsFound": "Found {count} local drafts that never reached the server. Continue editing one of them?",
+    "keepWritingNewDraft": "Keep writing a new one",
+    "untitledDraft": "(Untitled draft)",
     "saved": "✓ Saved",
     "settings": "Settings",
     "saving": "Saving...",
@@ -1261,6 +1264,7 @@
     "conflictCancelled": "Save cancelled: version conflict.",
     "saveFailed": "Save failed, please try again later",
     "saveFailedWithReason": "Save failed: {reason}",
+    "saveQueuedNotice": "Added to the sync queue; it will be replayed in order once you are back online. Until then this device still holds the only copy.",
     "conflictMessage": "This article was updated while you were editing (v{expected} -> v{current}).\nPlease choose how to proceed:\n· Overwrite: Replace their changes with yours (their changes will be lost)\n· Reload: Discard your unsaved changes and reload the latest version\n· Cancel: Keep editing and save later",
     "overwrite": "Overwrite",
     "reload": "Reload",
@@ -2513,5 +2517,5 @@
     "en-US": "English",
     "ja-JP": "日本語"
   },
-  "offline": {"offlineBanner": "Offline · edits are saved on this device", "pending": "{count} pending sync", "syncNow": "Sync now", "syncing": "Syncing…", "authPaused": "Session expired — sign in again to resume syncing", "queueTitle": "Offline sync queue", "empty": "Queue is empty. Everything is synced.", "lastSync": "Last sync {time}", "pendingLabel": "Pending", "conflict": "Version conflict", "dead": "Failed", "overwrite": "Overwrite server", "retry": "Retry", "copy": "Copy content", "copied": "Copied", "drop": "Discard", "staleNotice": "Offline data · saved {time}", "kind": {"article": {"create": "Create article", "update": "Update article", "delete": "Delete article"}, "moment": {"create": "Post moment", "delete": "Delete moment", "comment": "Moment comment"}, "checkin": {"create": "Check-in"}}}
+  "offline": {"offlineBanner": "Offline · edits are saved on this device", "pending": "{count} pending sync", "blocked": "{count} item needs your action", "blockedNote": "{count} item is paused by a version conflict or a failed send. The same entry syncs in strict order, so handle it below (retry or discard). Other content keeps syncing.", "syncNow": "Sync now", "syncing": "Syncing…", "authPaused": "Session expired — sign in again to resume syncing", "queueTitle": "Offline sync queue", "empty": "Queue is empty. Everything is synced.", "lastSync": "Last sync {time}", "pendingLabel": "Pending", "conflict": "Version conflict", "dead": "Failed", "overwrite": "Overwrite server", "retry": "Retry", "copy": "Copy content", "copied": "Copied", "drop": "Discard", "staleNotice": "Offline data · saved {time}", "kind": {"article": {"create": "Create article", "update": "Update article", "delete": "Delete article"}, "moment": {"create": "Post moment", "delete": "Delete moment", "comment": "Moment comment"}, "checkin": {"create": "Check-in"}}}
 }

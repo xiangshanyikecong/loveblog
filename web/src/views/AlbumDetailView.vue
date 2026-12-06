@@ -358,13 +358,16 @@ async function load({ password = "" } = {}) {
   // 路由或密码解锁前的时间戳，会让界面显示实时内容却写着离线提示。
   staleFrom.value = null;
   try {
+    // 封口判据要用它（§7.1）：这份响应的密级只代表「请求发出那一刻」的状态，
+    // 之后用户把内容改成密码保护时，还在途的旧响应必须写不进快照。
+    const requestedAt = Date.now();
     const data = await fetchAlbum(route.params.alb_id, { password });
     if (generation !== loadGeneration) return;
     album.value = data;
     // 落盘才是只有无密码的成功拉取才做的事（密码保护内容永不落盘，设计 §8 隐私
     // 边界）；上面的 staleFrom 清零与密码无关，实时数据就不该再挂着离线提示。
     if (!password) {
-      await saveSnapshot(`album:${route.params.alb_id}`, data);
+      await saveSnapshot(`album:${route.params.alb_id}`, data, { issuedAt: requestedAt });
     }
     requiresPassword.value = false;
     accessError.value = "";
