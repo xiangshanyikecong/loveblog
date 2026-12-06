@@ -238,17 +238,24 @@ import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from "vue-i18n";
 import RichTextEditor from '../components/RichTextEditor.vue';
-import { createArticle, fetchArticle, resolveApiUrl, resolveAssetUrl, updateArticle, uploadFile } from '../lib/api';
+import { createArticle, fetchArticle, isOutboxQueued, resolveApiUrl, resolveAssetUrl, updateArticle, uploadFile } from '../lib/api';
 import { confirmDialog, alertDialog, choiceDialog } from '../lib/dialog';
 import { editorRouteKey, isCurrentEditorSave } from '../utils/editorSave';
 import {
+  adoptLocalDraftHandle,
+  currentDraftUid,
+  draftContentIsProtected,
   draftIsWorthRestoring,
   draftMatchesSaved,
   forgetDraftServerAid,
+  isLocalDraftHandle,
+  listLocalDrafts,
   loadArticleDraft,
+  releaseLocalDraftHandle,
   removeArticleDraft,
   resolveDraftServerAid,
   saveArticleDraft,
+  useLocalDraftHandle,
 } from '../lib/offline/drafts';
 import { parseTags } from '../utils/helpers';
 
@@ -277,6 +284,9 @@ const serverUpdatedAt = ref(null);
 const lastLocalSaved = ref('');
 // 密码保护/加密内容一律不落盘（§5.1）：此时不能让用户以为"本机有草稿兜底"。
 const draftSuppressed = ref(false);
+// 编辑器**打开时**的账号（§4.2 硬规则 2）。此后即使别的标签页换了账号，本编辑器
+// 也只往这个 uid 的草稿键里写；对不上就整体拒写，避免 A 的正文挂到 B 名下。
+const sessionUid = ref(null);
 let draftSaveTimer = null;
 
 function emptyArticle() {
@@ -290,6 +300,9 @@ function emptyArticle() {
     status: 'Draft',
     visibility: 'public',
     password: '',
+    // 服务端文章行上的加密标记（§2.1）：保存载荷不带它，只判载荷会把加密文章的
+    // 明文正文写进本机离线队列。新建文章没有这一状态，恒为 false。
+    is_encrypted: false,
     partner_can_edit: false,
     is_co_created: false
   };
@@ -315,13 +328,15 @@ async function loadArticle() {
   saveGeneration += 1;
   saving.value = false;
   saveError.value = '';
+  // 账号在打开这一刻定死（§4.2 硬规则 2）：之后本编辑器只认这个 uid 的草稿键。
+  sessionUid.value = currentDraftUid();
   if (!aid || aid === 'new') {
     article.value = emptyArticle();
     baseVersion.value = null;
     editRevision = 0;
     hasUnsavedChanges.value = false;
     lastSaved.value = null;
-    await maybeRestoreLocalDraft(null, {}, generation);
+    await maybeRestoreLocalDraft(draftScopeId(), {}, generation);
     return;
   }
 
@@ -338,6 +353,8 @@ async function loadArticle() {
       status: data.status || 'Draft',
       visibility: data.visibility || 'public',
       password: '',
+      // 密级判据之一（§2.1）：加密文章的正文在编辑缓冲区里是明文。
+      is_encrypted: Boolean(data.is_encrypted),
       partner_can_edit: data.partner_can_edit || false,
       is_co_created: Boolean(data.is_co_created)
     };
@@ -355,6 +372,15 @@ async function loadArticle() {
       // 只改可见性（公开→仅自己）也是一次未同步编辑：正文与服务端版本都没动，
       // 不比这一项就会把草稿静默删掉（设计文档 §5.2）。
       serverVisibility: data.visibility || null,
+      // 摘要/标签/状态/协作开关同理：草稿里存的是编辑态，只改了它们也是一次
+      // 没同步出去的编辑（§4.2 硬规则之外的字段完整性要求）。
+      serverFields: {
+        excerpt: data.excerpt ?? null,
+        tags: data.tags ?? null,
+        status: data.status ?? null,
+        partnerCanEdit: data.partner_can_edit ?? null,
+        isCoCreated: data.is_co_created ?? null,
+      },
     }, generation);
   } catch (_error) {
     if (generation !== loadGeneration) return;
@@ -369,6 +395,21 @@ function currentEditorContent() {
   return editorRef.value?.getValue() || article.value.content;
 }
 
+/**
+ * 当前编辑态是否属于「正文绝不落本机」的一类（§2.1）。
+ *
+ * 本地草稿与离线写队列必须用**同一个**判据：两处都是明文 JSON 落盘，一处放行而另一处
+ * 拦下没有意义。判据取三个来源——编辑中的 `visibility`（用户随时能改）、服务端文章行上
+ * 的 `is_encrypted`（保存载荷里没有它，只判载荷就会漏）、以及是否填了访问密码。
+ */
+function editingContentIsProtected() {
+  return draftContentIsProtected({
+    visibility: article.value.visibility,
+    isEncrypted: article.value.is_encrypted,
+    requiresPassword: Boolean(article.value.password),
+  });
+}
+
 /** 立即把当前编辑态写入本地草稿（fire-and-forget；不可用时静默）。 */
 function captureLocalDraft() {
   const title = article.value.title;
@@ -379,7 +420,7 @@ function captureLocalDraft() {
   // 都空会删掉旧草稿，早退等于把用户删掉的文字留在库里、下次打开还能"恢复"出来。
   if (!hasUnsavedChanges.value) return;
   saveArticleDraft({
-    aid: article.value.aid || route.params.aid || null,
+    aid: draftScopeId(),
     title,
     content,
     coverUrl: article.value.cover_url,
@@ -388,7 +429,16 @@ function captureLocalDraft() {
     // 密级随编辑态走（§5.1）：改成密码保护（或填了访问密码）后正文不再落盘，
     // saveArticleDraft 会顺手删掉本机之前那份明文副本。
     visibility: article.value.visibility,
+    isEncrypted: Boolean(article.value.is_encrypted),
     requiresPassword: Boolean(article.value.password),
+    // 设置面板里那几项同样是"编辑中的内容"：不落草稿就等于离线改完一关页即丢（§4.2）。
+    // 访问密码只作为上面的判据参与，值本身永不落盘。
+    excerpt: article.value.excerpt || null,
+    tags: parseTags(article.value.tagsText),
+    status: article.value.status,
+    partnerCanEdit: Boolean(article.value.partner_can_edit),
+    isCoCreated: Boolean(article.value.is_co_created),
+    sessionUid: sessionUid.value,
   }).then((saved) => {
     if (saved && !blank) lastLocalSaved.value = new Date().toLocaleTimeString();
     // 没写成功 = 本机不留这份草稿（§5.1 的密级判据命中，或存储不可用）。诚实告诉
@@ -405,14 +455,21 @@ function scheduleLocalDraft() {
 }
 
 /**
- * 加载完成后检查本地草稿：草稿的基版本与服务端当前版本不同、版本相同但可见性
- * 或正文确实不同时才提示恢复。恢复会把标题/正文/封面/可见性回填进编辑器并标记
- * 未保存，后续保存按设计文档 §5.2 带可验证的 If-Match，撞 409 走冲突流程。
+ * 加载完成后检查本地草稿：草稿的基版本与服务端当前版本不同、版本相同但可见性/
+ * 元数据或正文确实不同时才提示恢复。恢复会把标题/正文/封面/可见性/摘要/标签/状态/
+ * 协作开关回填进编辑器并标记未保存，后续保存按设计文档 §5.2 带可验证的 If-Match，
+ * 撞 409 走冲突流程。
  */
-async function maybeRestoreLocalDraft(aid, serverState, generation) {
-  const draft = await loadArticleDraft(aid);
+async function maybeRestoreLocalDraft(scopeId, serverState, generation) {
+  const draft = await loadArticleDraft(scopeId, sessionUid.value);
   if (generation !== loadGeneration) return;
-  if (!draft || !draftIsWorthRestoring(draft, serverState)) return;
+  if (!draft) {
+    // 新建文章用的是本次会话自己的句柄，命中不了草稿；同账号其它没提交出去的新建
+    // 还留在库里，得在这里交给用户挑选，否则它们永远躺在 IndexedDB 里（§4.2）。
+    if (isLocalDraftHandle(scopeId)) await offerUnsubmittedDrafts(scopeId, generation);
+    return;
+  }
+  if (!draftIsWorthRestoring(draft, serverState)) return;
   const time = new Date(draft.updatedAt).toLocaleString();
   const restore = await confirmDialog(
     t('articleEditor.localDraftFound', { time }),
@@ -420,9 +477,40 @@ async function maybeRestoreLocalDraft(aid, serverState, generation) {
   );
   if (generation !== loadGeneration) return;
   if (!restore) {
-    await removeArticleDraft(aid);
+    await removeArticleDraft(scopeId, sessionUid.value);
     return;
   }
+  applyDraftToBuffer(draft);
+}
+
+/** 列出本账号名下其它"从没创建成功"的新建草稿，让用户挑一篇接着写。 */
+async function offerUnsubmittedDrafts(scopeId, generation) {
+  const drafts = await listLocalDrafts(sessionUid.value);
+  if (generation !== loadGeneration) return;
+  const candidates = drafts.filter(
+    (item) =>
+      item.aid !== scopeId &&
+      (String(item.title || '').trim() || String(item.content || '').trim()),
+  );
+  if (!candidates.length) return;
+  const choices = candidates.slice(0, 5).map((item) => ({
+    label: `${String(item.title || '').trim() || t('articleEditor.untitledDraft')} · ${new Date(
+      item.updatedAt || Date.now(),
+    ).toLocaleString()}`,
+    value: item.aid,
+  }));
+  choices.push({ label: t('articleEditor.keepWritingNewDraft'), value: null });
+  const picked = await choiceDialog(t('articleEditor.localDraftsFound', { count: candidates.length }), choices);
+  if (generation !== loadGeneration) return;
+  const target = candidates.find((item) => item.aid === picked);
+  if (!target) return;
+  // 接着写这篇：把会话句柄换成它的句柄，后续防抖保存继续落在同一份草稿上。
+  adoptLocalDraftHandle(target.aid);
+  applyDraftToBuffer(target);
+}
+
+/** 把一份草稿回填进编辑缓冲（§5.2 的恢复动作）。 */
+function applyDraftToBuffer(draft) {
   article.value.title = draft.title || '';
   article.value.content = draft.content || '';
   // 封面要按"草稿里存了什么"回填，包括 null：用户在本地把服务端封面删掉后，
@@ -433,6 +521,12 @@ async function maybeRestoreLocalDraft(aid, serverState, generation) {
   // 把它一起交还，否则用户恢复了正文却拿不回那次"改成仅自己可见"。受保护取值本来
   // 就不会落盘（§5.1），这里能读到的只有 public/private/partners_only。
   if (draft.visibility) article.value.visibility = draft.visibility;
+  // 设置面板里那几项同理：判据把它们算作未同步改动，恢复就得一并交还（§4.2）。
+  if ('excerpt' in draft) article.value.excerpt = draft.excerpt ?? '';
+  if (Array.isArray(draft.tags)) article.value.tagsText = draft.tags.join(', ');
+  if (draft.status) article.value.status = draft.status;
+  if ('partnerCanEdit' in draft) article.value.partner_can_edit = Boolean(draft.partnerCanEdit);
+  if ('isCoCreated' in draft) article.value.is_co_created = Boolean(draft.isCoCreated);
   // 草稿基于旧版本时保留其 baseVersion：保存遇到 409 会走既有冲突弹窗。
   if (draft.baseVersion != null) baseVersion.value = draft.baseVersion;
   markAsModified();
@@ -559,9 +653,18 @@ async function publish() {
   await saveArticle({ status: 'Published', notify: true });
 }
 
-/** 本次创作在本地（草稿键 / 写队列映射）里用的句柄。 */
+/**
+ * 本草稿作用域的标识（§4.2 硬规则 3），同时是写队列里"这次创作"的资源键来源。
+ *
+ * 已落库的文章用服务端 aid；"新建文章"用 `local:<uuid>` 句柄——同一账号在两个
+ * 标签页各写一篇时，共用 `article:new` 会让后一次保存覆盖前一次，重开只能找回一篇。
+ * 句柄来自 sessionStorage，同标签页刷新后仍是同一个（找回自己那份），跨标签页各一个。
+ */
 function draftScopeId() {
-  return article.value.aid || route.params.aid || 'new';
+  if (article.value.aid) return article.value.aid;
+  const routeAid = route.params.aid;
+  if (routeAid && String(routeAid) !== 'new') return String(routeAid);
+  return useLocalDraftHandle();
 }
 
 /**
@@ -573,7 +676,7 @@ function draftScopeId() {
 async function adoptResolvedServerAid(saveIdentity) {
   if (article.value.aid) return;
   const localId = draftScopeId();
-  const draft = await loadArticleDraft(localId);
+  const draft = await loadArticleDraft(localId, sessionUid.value);
   if (!draft) return;
   const serverAid = await resolveDraftServerAid(localId);
   if (!serverAid) return;
@@ -633,6 +736,14 @@ async function saveArticle({ status = article.value.status, notify = false, forc
     }
 
     let result;
+    // 离线入队要的密级声明（§2.1）：载荷里没有 `is_encrypted`，服务端文章行上的加密
+    // 状态只有这里知道。不声明的话写队列只能按载荷判——「加密 + private」的文章会被
+    // 放行，正文（明文）就躺在 IndexedDB 里了。
+    const protection = editingContentIsProtected();
+    // 保存成功后要按"请求发出时"的键清草稿：创建分支一旦成功，article.value.aid 就
+    // 换成服务端 id，此时再算 draftScopeId() 已经找不到那份草稿了。
+    const scopeAtRequest = draftScopeId();
+    let createdArticle = false;
     if (!article.value.aid) {
       // 上一次离线创建可能已经重放成功：服务端有文章了，只是当时没把 aid 回
       // 到编辑器。先认领它，否则这次保存会再 POST 一篇重复的。
@@ -641,13 +752,15 @@ async function saveArticle({ status = article.value.status, notify = false, forc
     if (article.value.aid) {
       // 更新现有文章
       result = await updateArticle(article.value.aid, payload, {
-        ifMatch: baseVersion.value
+        ifMatch: baseVersion.value,
+        protection,
       });
     } else {
       // 创建新文章（带上本地句柄，供离线重放后回写服务端 id）
-      result = await createArticle(payload, { localId: draftScopeId() });
+      result = await createArticle(payload, { localId: scopeAtRequest, protection });
       if (!saveStillCurrent(saveIdentity)) return false;
       article.value.aid = result.aid;
+      createdArticle = true;
       saveIdentity.routeKey = editorRouteKey(result.aid);
       // 更新 URL
       await router.replace({ name: 'article-editor', params: { aid: result.aid } });
@@ -680,16 +793,37 @@ async function saveArticle({ status = article.value.status, notify = false, forc
     }
     lastSaved.value = new Date().toLocaleTimeString();
 
-    // 服务端保存成功：本地草稿只有在"内容与这次落盘的一致、且请求发出后没有
+    // 服务端保存成功：本地草稿只有在"内容与这次落盘的完全一致、且请求发出后没有
     // 新的编辑修订"时才清理。保存期间用户继续输入时，防抖写进去的那份草稿比
     // 刚保存的内容更新，是唯一副本——无条件删就等于丢稿，必须留着可恢复。
-    // 创建成功会把草稿键从 article:new 迁到 article:<aid>，两个键各自判断。
-    for (const draftAid of new Set([article.value.aid, null])) {
+    // 标题正文之外还要比本次真正提交的摘要/标签/状态/协作开关（§4.2）：只改了
+    // 标签的那次编辑同样可能晚于保存请求落进草稿，比标题正文看不出来。
+    // 创建成功会把草稿键迁到 article:<aid>（离线重放路径），两个键各自判断。
+    for (const draftAid of new Set([article.value.aid, scopeAtRequest])) {
       if (editRevision !== savedRevision) break;
-      const stored = await loadArticleDraft(draftAid);
+      const stored = await loadArticleDraft(draftAid, sessionUid.value);
       if (!stored) continue;
-      if (!draftMatchesSaved(stored, { title: payload.title, content })) continue;
-      await removeArticleDraft(draftAid);
+      if (
+        !draftMatchesSaved(stored, {
+          title: payload.title,
+          content,
+          fields: {
+            excerpt: payload.excerpt,
+            tags: payload.tags,
+            status: payload.status,
+            partnerCanEdit: payload.partner_can_edit,
+            isCoCreated: payload.is_co_created,
+          },
+        })
+      ) {
+        continue;
+      }
+      await removeArticleDraft(draftAid, sessionUid.value);
+    }
+    if (createdArticle) {
+      // 这篇已经拿到服务端 id，本次创作句柄到此为止：不清的话，下一次"新建文章"
+      // 会复用同一个键，把两篇不同的新建叠在同一份草稿上。
+      releaseLocalDraftHandle(scopeAtRequest);
     }
 
     if (notify) await alertDialog(status === 'Published' ? t('articleEditor.publishSuccess') : t('articleEditor.saveSuccess'));
@@ -714,6 +848,14 @@ async function saveArticle({ status = article.value.status, notify = false, forc
       }
       // cancel
       saveError.value = error.message || t('articleEditor.conflictCancelled');
+      return false;
+    }
+
+    if (isOutboxQueued(error)) {
+      // 这次保存被写进了待同步队列（断网，或同一篇还有没跑完的操作排在它前面），
+      // 不是失败：载荷已落 IndexedDB，联网后按队列顺序重放。编辑态与本地草稿都
+      // 保持原样——重放结果还没回来，本机这份仍是唯一可读的当前内容。
+      if (notify) await alertDialog(t('articleEditor.saveQueuedNotice'));
       return false;
     }
 
@@ -778,6 +920,23 @@ function markAsModified() {
   saveError.value = '';
   scheduleLocalDraft();
 }
+
+// §5.1 硬规则 4：密级变化本身就是一次必须**立即**执行的写入，不能等 3s 防抖，
+// 也不能等关页 flush。拒写与"删掉本机那份明文旧草稿"的判定都发生在写入那一刻，
+// 触发器不跑，明文就要一直躺到用户正常关闭或切后台为止——中途崩溃/被强杀就留下了。
+watch(
+  () => [article.value.visibility, Boolean(article.value.password)],
+  () => {
+    // 首次加载回填服务端值时缓冲是干净的：那时没有本机草稿可清（受保护内容从来没
+    // 被写过盘），跑一次反而会把服务端可见性误记成一次"编辑"。
+    if (!hasUnsavedChanges.value) return;
+    if (draftSaveTimer) {
+      clearTimeout(draftSaveTimer);
+      draftSaveTimer = null;
+    }
+    captureLocalDraft();
+  },
+);
 
 // 返回
 async function goBack() {

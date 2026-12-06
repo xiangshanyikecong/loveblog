@@ -292,12 +292,51 @@ async function sweepLegacySnapshots() {
 }
 
 /**
+ * 密级变更的「封口」时刻（§7.1）。
+ *
+ * 拒写只判**载荷自身**是不够的：一份公开响应在飞行途中，用户把文章改成密码保护，
+ * 那次受保护响应先到并把同 key 快照删掉，随后旧响应落地——它自己带的还是改动前的
+ * 公开载荷，密级检查放行，明文又被写回本机。这纯粹是**提交顺序**问题，只能靠"这份
+ * 数据是什么时候的请求"来判。
+ *
+ * 所以本机每次识别到受保护内容就把封口时刻推进到现在：只有**在封口之后发出**的请求
+ * 才允许写快照。用时刻而不是代次计数器，是因为视图侧本来就能在 fetch 前取一个
+ * `Date.now()`，无须额外协调。
+ *
+ * 封口只在 `SEAL_WINDOW_MS` 内有效：它要挡的是当时仍在途的那批请求（axios 超时远短
+ * 于此），过期后继续封口只会让快照永久失效、离线可浏览性白白退化。
+ */
+const SEAL_WINDOW_MS = 5 * 60 * 1000;
+let protectionSealedAt = 0;
+
+function sealProtectionChange() {
+  protectionSealedAt = Date.now();
+}
+
+/** 这份写入是否晚于最近一次密级变更。`issuedAt` 为 0 表示发出时刻未知 → 拒写。 */
+function writeAllowedAfterSeal(issuedAt) {
+  if (!protectionSealedAt) return true;
+  if (Date.now() - protectionSealedAt > SEAL_WINDOW_MS) return true;
+  return Number(issuedAt) > protectionSealedAt;
+}
+
+/** 仅测试用：清掉封口状态。 */
+export function resetSnapshotSealForTests() {
+  protectionSealedAt = 0;
+}
+
+/**
  * 保存一份快照。返回是否成功（存储不可用/被禁用时 false，调用方忽略）。
  *
  * 受保护内容拒写，并顺手删掉同一 key 的旧快照——文章改成密码保护后，本机
  * 之前存的明文副本不能继续留在离线库里。
+ *
+ * `issuedAt` 是**这份响应对应的请求发出的时刻**（调用方在 fetch 前记下的
+ * `Date.now()`）。没有它就无法判断"这条写入是新是老"（§7.1 的封口规则）：不传按
+ * "发出时刻未知"处理，一旦本机刚发生过密级变更就被拒写——宁可这次不落盘，也不能让
+ * 密级变更之前发出的那份明文响应把快照写回来。
  */
-export async function saveSnapshot(key, payload) {
+export async function saveSnapshot(key, payload, { issuedAt = 0 } = {}) {
   if (!key || payload === undefined) return false;
   // 先清旧键再开写入事务：同一 store 上叠两个读写事务只会有一个是白等。
   await sweepLegacySnapshots();
@@ -308,8 +347,10 @@ export async function saveSnapshot(key, payload) {
     // 拒写 + 删本机旧快照 + 请 SW 清掉它当年缓存过的公开媒体副本（§7.1）。
     await deleteSnapshot(key);
     purgeCachedPublicMedia();
+    sealProtectionChange();
     return false;
   }
+  if (!writeAllowedAfterSeal(issuedAt)) return false;
   try {
     await store.put({ key: scoped, ownerUid: currentAccountUid(), payload, fetchedAt: Date.now() });
     return true;

@@ -1164,11 +1164,11 @@ class ContentProtectionRegressionTests(DatabaseTestCase):
             aid=created.aid,
             payload=ArticleCreateRequest(
                 title="Blocky article v2",
-                # 第一个 block 回传服务端签发的 bid：作者归属保留路径；
-                # 第二个不带 bid：按新块处理。
+                # 第一个 block 回传服务端签发的 bid：作者归属重算到当前用户，
+                # bid 认回原值；第二个不带 bid：按新块处理，服务端签发新标识。
                 blocks=[
-                    ArticleBlockCreateRequest(bid=created.blocks[0].bid, content="第一段改"),
-                    ArticleBlockCreateRequest(content="新增段"),
+                    ArticleBlockCreateRequest(bid=created.blocks[0].bid, content="第一段改", sort_order=0),
+                    ArticleBlockCreateRequest(content="新增段", sort_order=1),
                 ],
             ),
             db=self.db,
@@ -1178,7 +1178,61 @@ class ContentProtectionRegressionTests(DatabaseTestCase):
         )
         self.assertEqual(updated.title, "Blocky article v2")
         self.assertEqual([b.content for b in updated.blocks], ["第一段改", "新增段"])
-        # 设计语义：bid 只用于匹配旧块的作者归属，PUT 是全文重写、会签发新 bid。
+        # 设计语义：bid 是段落的稳定标识。PUT 虽然全文重写，匹配上的段落必须保留
+        # 原 bid，否则客户端每保存一次就找不到"哪一段是哪一段"（协作高亮、离线
+        # 草稿对齐、评论锚点都按 bid 记账）。没匹配上的才签发新值。
+        self.assertEqual(updated.blocks[0].bid, created.blocks[0].bid)
+        self.assertNotEqual(updated.blocks[1].bid, created.blocks[1].bid)
+
+    def test_article_update_reuses_each_bid_at_most_once(self) -> None:
+        # bid 在全表唯一。payload 里重复回传同一个 bid、或回传别篇文章的 bid 时，
+        # 一律认回去会直接撞 unique 约束（500），或把别篇段落的标识搬到本篇来。
+        partner = self.create_user(username="bid_reuse", role=UserRole.partner_a, nickname="Bid Reuse")
+        created = create_article(
+            payload=ArticleCreateRequest(
+                title="Bid reuse",
+                blocks=[ArticleBlockCreateRequest(content="唯一段", sort_order=0)],
+            ),
+            db=self.db,
+            current_user=partner,
+        )
+        other = create_article(
+            payload=ArticleCreateRequest(
+                title="Other article",
+                blocks=[ArticleBlockCreateRequest(content="别篇段落", sort_order=0)],
+            ),
+            db=self.db,
+            current_user=partner,
+        )
+        original_bid = created.blocks[0].bid
+        foreign_bid = other.blocks[0].bid
+
+        updated = update_article(
+            aid=created.aid,
+            payload=ArticleCreateRequest(
+                title="Bid reuse v2",
+                blocks=[
+                    ArticleBlockCreateRequest(bid=original_bid, content="第一段", sort_order=0),
+                    ArticleBlockCreateRequest(bid=original_bid, content="同一 bid 重复提交", sort_order=1),
+                    ArticleBlockCreateRequest(bid=foreign_bid, content="别篇的标识", sort_order=2),
+                ],
+            ),
+            db=self.db,
+            current_user=partner,
+            response=Response(),
+            if_match=str(created.version),
+        )
+        self.assertEqual([b.sort_order for b in updated.blocks], [0, 1, 2])
+        bids = [b.bid for b in updated.blocks]
+        self.assertEqual(len(set(bids)), 3, "同一个 bid 最多复用一次")
+        self.assertEqual(bids[0], original_bid)
+        self.assertNotIn(foreign_bid, bids, "别篇文章的 bid 不能被本篇认走")
+        # 别篇那一行原封不动：全局唯一标识不会因为一次 PUT 就搬家。
+        # create_article 返回的是响应对象（只有 aid），行主键要从库里查回去比对。
+        foreign_block = self.db.query(ArticleBlock).filter(ArticleBlock.bid == foreign_bid).first()
+        self.assertIsNotNone(foreign_block, "别篇段落的行不能被本篇的 PUT 删掉")
+        foreign_owner = self.db.query(Article).filter(Article.id == foreign_block.article_id).first()
+        self.assertEqual(foreign_owner.aid, other.aid)
 
     def test_article_versions_keep_password_protection_data_but_hide_hash_in_response(self) -> None:
         partner = self.create_user(username="article_history", role=UserRole.partner_a, nickname="Article History")
@@ -1795,14 +1849,19 @@ class FrontendRegressionTests(unittest.TestCase):
             auth_store,
         )
         # 全局 401 属于被动过期：直接传 clearAuthState 会按默认参数把离线写队列和
-        # 草稿一起清掉，而这些正是用户重新登录后最想保住的内容。
+        # 草稿一起清掉，而这些正是用户重新登录后最想保住的内容。默认参数本身也要
+        # 站在保数据这一侧——漏传 wipeOffline 的调用方等同于被动清场，不该删库。
         self.assertNotIn("setUnauthorizedHandler(clearAuthState)", auth_store)
-        self.assertIn("if (!wipeOffline) return;", auth_store)
-        self.assertIn("clearAuthState({ disposeResources: true })", auth_store)
+        self.assertIn("wipeOffline = false } = {}", auth_store)
+        self.assertIn("if (wipeOffline) {", auth_store)
+        self.assertIn("clearAuthState({ disposeResources: true, wipeOffline: true })", auth_store)
         self.assertIn('localStorage.setItem(LOGOUT_PENDING_KEY, "true")', auth_store)
         self.assertIn("pendingLogoutPromise = logoutApi()", auth_store)
         self.assertLess(
-            auth_store.index("clearAuthState({ disposeResources: true })", auth_store.index("async function logout()")),
+            auth_store.index(
+                "clearAuthState({ disposeResources: true, wipeOffline: true })",
+                auth_store.index("async function logout()"),
+            ),
             auth_store.index("return retryPendingLogout()", auth_store.index("async function logout()")),
         )
         self.assertIn("return true", auth_store)

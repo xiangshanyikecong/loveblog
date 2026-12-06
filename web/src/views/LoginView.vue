@@ -105,7 +105,7 @@ import { useI18n } from "vue-i18n";
 import { CircleCheck, LogIn } from "@lucide/vue";
 import { api } from "../lib/api";
 import { parseError } from "../utils/helpers";
-import { useAuth } from "../stores/auth";
+import { useAuth, wipeAfterAccountSwitch } from "../stores/auth";
 import { resumeOutboxAfterAuth } from "../lib/offline/outbox";
 
 const { t } = useI18n();
@@ -143,7 +143,11 @@ async function completeLogin(payload) {
   //
   // 代价是 /me 失败时草稿暂时落到匿名 key。这比串账号安全：匿名 key 的内容
   // 不会被当成别人的。等 /me 成功后再写回正确 uid。
+  // 摘 key 之前先把旧 uid 抄下来：会话过期后的"同一个人重新登录"必须保住他还没
+  // 同步出去的队列与草稿（§6.2），只有确认换了别人才清库（下面的 wipeAfterAccountSwitch）。
+  let previousUid = null;
   try {
+    previousUid = window.localStorage.getItem("love_uid");
     window.localStorage.removeItem("love_outbox_uid");
     window.localStorage.removeItem("love_uid");
   } catch (_) {
@@ -156,6 +160,8 @@ async function completeLogin(payload) {
     if (me?.data?.uid) {
       window.localStorage.setItem("love_uid", me.data.uid);
       window.localStorage.setItem("love_outbox_uid", me.data.uid);
+      // 换了人 = 这台电脑上的隐私边界重新生效，主动登出之外唯一允许清库的一条路。
+      wipeAfterAccountSwitch(previousUid, me.data.uid);
     }
   } catch (_) {
     // uid 不是登录的硬性依赖；拿不到时草稿退回匿名 key，不阻塞登录。

@@ -54,6 +54,8 @@ function articleCreateConfig(key, title) {
     __outboxKey: key,
     __outboxLocalId: "new",
     __outboxUid: globalThis.localStorage?.getItem("love_outbox_uid") || null,
+    // 密级已确认为公开（§2.1 的入队前置声明）：这些用例测的是排队/派发，不测拒写。
+    __outboxProtected: false,
   };
 }
 
@@ -131,11 +133,15 @@ describe("outbox replay engine", () => {
 
     const item = await enqueueFailedRequest(matchQueueable("post", "/v1/articles"), {
       __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
+      // 密级已确认为公开（§2.1 的入队前置声明）：这些用例测的是排队/派发，不测拒写。
+      __outboxProtected: false,
       method: "post",
       url: "/v1/articles",
       data: JSON.stringify({ title: "hi" }),
       headers: { "Content-Type": "application/json", "Idempotency-Key": "k1" },
       __outboxKey: "k1",
+      // 创建类必须带本次创作的本地句柄，否则资源键推不出来（§4.2）。
+      __outboxLocalId: "new",
     });
     expect(item).not.toBeNull();
     expect(outboxState.pendingCount.value).toBe(1);
@@ -156,6 +162,8 @@ describe("outbox replay engine", () => {
 
     await enqueueFailedRequest(matchQueueable("delete", "/v1/timeline/m9"), {
       __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
+      // 密级已确认为公开（§2.1 的入队前置声明）：这些用例测的是排队/派发，不测拒写。
+      __outboxProtected: false,
       method: "delete",
       url: "/v1/timeline/m9",
       data: null,
@@ -171,6 +179,8 @@ describe("outbox replay engine", () => {
 
     await enqueueFailedRequest(matchQueueable("post", "/v1/checkins"), {
       __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
+      // 密级已确认为公开（§2.1 的入队前置声明）：这些用例测的是排队/派发，不测拒写。
+      __outboxProtected: false,
       method: "post",
       url: "/v1/checkins",
       data: JSON.stringify({ mood: "x" }),
@@ -189,6 +199,8 @@ describe("outbox replay engine", () => {
 
     await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
       __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
+      // 密级已确认为公开（§2.1 的入队前置声明）：这些用例测的是排队/派发，不测拒写。
+      __outboxProtected: false,
       method: "post",
       url: "/v1/timeline",
       data: JSON.stringify({ content: "hi" }),
@@ -212,6 +224,8 @@ describe("outbox replay engine", () => {
 
     await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
       __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
+      // 密级已确认为公开（§2.1 的入队前置声明）：这些用例测的是排队/派发，不测拒写。
+      __outboxProtected: false,
       method: "post",
       url: "/v1/timeline",
       data: JSON.stringify({ content: "hi" }),
@@ -229,6 +243,8 @@ describe("outbox replay engine", () => {
 
     await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
       __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
+      // 密级已确认为公开（§2.1 的入队前置声明）：这些用例测的是排队/派发，不测拒写。
+      __outboxProtected: false,
       method: "post",
       url: "/v1/timeline",
       data: JSON.stringify({ content: "hi" }),
@@ -267,6 +283,8 @@ describe("outbox replay engine", () => {
 
     await enqueueFailedRequest(matchQueueable("put", "/v1/articles/aa"), {
       __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
+      // 密级已确认为公开（§2.1 的入队前置声明）：这些用例测的是排队/派发，不测拒写。
+      __outboxProtected: false,
       method: "put",
       url: "/v1/articles/aa",
       data: JSON.stringify(payload),
@@ -290,10 +308,14 @@ describe("outbox replay engine", () => {
 
     await enqueueFailedRequest(matchQueueable("post", "/v1/articles"), {
       __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
+      // 密级已确认为公开（§2.1 的入队前置声明）：这些用例测的是排队/派发，不测拒写。
+      __outboxProtected: false,
       method: "post",
       url: "/v1/articles",
       data: JSON.stringify({ title: "offline draft", blocks: [] }),
       headers: { "Idempotency-Key": "race-key" },
+      __outboxKey: "race-key",
+      __outboxLocalId: "new",
     });
     await flushOutbox();
 
@@ -314,6 +336,8 @@ describe("outbox replay engine", () => {
 
     await enqueueFailedRequest(matchQueueable("put", "/v1/articles/aa"), {
       __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
+      // 密级已确认为公开（§2.1 的入队前置声明）：这些用例测的是排队/派发，不测拒写。
+      __outboxProtected: false,
       method: "put",
       url: "/v1/articles/aa",
       data: JSON.stringify({ title: "mine", blocks: [] }),
@@ -331,6 +355,8 @@ describe("outbox replay engine", () => {
     form.append("file", "x");
     const item = await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
       __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
+      // 密级已确认为公开（§2.1 的入队前置声明）：这些用例测的是排队/派发，不测拒写。
+      __outboxProtected: false,
       method: "post",
       url: "/v1/timeline",
       data: form,
@@ -346,6 +372,8 @@ describe("outbox replay engine", () => {
     globalThis.localStorage.removeItem("love_outbox_uid");
     const item = await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
       __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
+      // 密级已确认为公开（§2.1 的入队前置声明）：这些用例测的是排队/派发，不测拒写。
+      __outboxProtected: false,
       method: "post",
       url: "/v1/timeline",
       data: JSON.stringify({ content: "未知账号的写入" }),
@@ -361,6 +389,8 @@ describe("outbox replay engine", () => {
     globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
     await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
       __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
+      // 密级已确认为公开（§2.1 的入队前置声明）：这些用例测的是排队/派发，不测拒写。
+      __outboxProtected: false,
       method: "post",
       url: "/v1/timeline",
       data: JSON.stringify({ content: "A 写的正文" }),
@@ -424,6 +454,8 @@ describe("outbox replay engine", () => {
     globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
     await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
       __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
+      // 密级已确认为公开（§2.1 的入队前置声明）：这些用例测的是排队/派发，不测拒写。
+      __outboxProtected: false,
       method: "post",
       url: "/v1/timeline",
       data: JSON.stringify({ content: "A 在 /me 失败前排队的写入" }),
@@ -447,6 +479,8 @@ describe("outbox replay engine", () => {
     globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
     await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
       __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
+      // 密级已确认为公开（§2.1 的入队前置声明）：这些用例测的是排队/派发，不测拒写。
+      __outboxProtected: false,
       method: "post",
       url: "/v1/timeline",
       data: JSON.stringify({ content: "A 写的正文" }),
@@ -480,6 +514,8 @@ describe("outbox replay engine", () => {
     globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
     await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
       __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
+      // 密级已确认为公开（§2.1 的入队前置声明）：这些用例测的是排队/派发，不测拒写。
+      __outboxProtected: false,
       method: "post",
       url: "/v1/timeline",
       data: JSON.stringify({ content: "A 的写入" }),
@@ -614,6 +650,8 @@ describe("outbox replay engine", () => {
       ownerUid: "uid-a",
       // 带可验证基准，才会真正发出 PUT 撞 409（无基准的更新已改走冲突流程）。
       ifMatch: "7",
+      baselineKnown: true,
+      resourceKey: "article:aa",
       idempotencyKey: null,
     });
     setOutboxSender(
@@ -711,6 +749,8 @@ describe("outbox replay engine", () => {
       data: JSON.stringify({ content: "A 在切换前发出的写入" }),
       headers: {},
       __outboxUid: "uid-a",
+      // 密级已确认为公开（§2.1 的入队前置声明）：这些用例测的是排队/派发，不测拒写。
+      __outboxProtected: false,
     };
     globalThis.localStorage.setItem("love_outbox_uid", "uid-b");
 
@@ -749,6 +789,8 @@ describe("outbox replay engine", () => {
       data: JSON.stringify({ title: "第一版" }),
       headers: { "If-Match": "4" },
       __outboxUid: "uid-default",
+      // 密级已确认为公开（§2.1 的入队前置声明）：这些用例测的是排队/派发，不测拒写。
+      __outboxProtected: false,
     });
     await enqueueFailedRequest(matchQueueable("put", "/v1/articles/aa"), {
       method: "put",
@@ -756,6 +798,8 @@ describe("outbox replay engine", () => {
       data: JSON.stringify({ title: "第二版" }),
       headers: { "If-Match": "5" },
       __outboxUid: "uid-default",
+      // 密级已确认为公开（§2.1 的入队前置声明）：这些用例测的是排队/派发，不测拒写。
+      __outboxProtected: false,
     });
 
     const { offlineStore } = await import("./db");
@@ -778,6 +822,8 @@ describe("outbox replay engine", () => {
       data: JSON.stringify({ title: "退避中的更新" }),
       headers: { "If-Match": "4" },
       __outboxUid: "uid-default",
+      // 密级已确认为公开（§2.1 的入队前置声明）：这些用例测的是排队/派发，不测拒写。
+      __outboxProtected: false,
     });
     await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
       method: "post",
@@ -785,6 +831,8 @@ describe("outbox replay engine", () => {
       data: JSON.stringify({ content: "另一条资源" }),
       headers: {},
       __outboxUid: "uid-default",
+      // 密级已确认为公开（§2.1 的入队前置声明）：这些用例测的是排队/派发，不测拒写。
+      __outboxProtected: false,
     });
 
     const { offlineStore } = await import("./db");
@@ -807,6 +855,8 @@ describe("outbox replay engine", () => {
       data: JSON.stringify({ title: "t" }),
       headers: { "If-Match": "4" },
       __outboxUid: "uid-default",
+      // 密级已确认为公开（§2.1 的入队前置声明）：这些用例测的是排队/派发，不测拒写。
+      __outboxProtected: false,
     });
     expect(article.resourceKey).toBe("article:aa");
 
@@ -816,6 +866,8 @@ describe("outbox replay engine", () => {
       data: JSON.stringify({ content: "m" }),
       headers: {},
       __outboxUid: "uid-default",
+      // 密级已确认为公开（§2.1 的入队前置声明）：这些用例测的是排队/派发，不测拒写。
+      __outboxProtected: false,
       __outboxKey: "k-1",
     });
     expect(moment.resourceKey).toBe("moment:new:k-1");
@@ -837,6 +889,8 @@ describe("outbox replay engine", () => {
       data: JSON.stringify({ title: "离线改的标题" }),
       headers: {},
       __outboxUid: "uid-default",
+      // 密级已确认为公开（§2.1 的入队前置声明）：这些用例测的是排队/派发，不测拒写。
+      __outboxProtected: false,
     });
     await flushOutbox();
 
@@ -857,6 +911,8 @@ describe("outbox replay engine", () => {
       data: JSON.stringify({ title: "有基准的改名" }),
       headers: { "If-Match": "7" },
       __outboxUid: "uid-default",
+      // 密级已确认为公开（§2.1 的入队前置声明）：这些用例测的是排队/派发，不测拒写。
+      __outboxProtected: false,
     });
     await flushOutbox();
 
@@ -959,6 +1015,8 @@ describe("outbox replay engine", () => {
       data: JSON.stringify(payload),
       headers: { "If-Match": "4" },
       __outboxUid: "uid-default",
+      // 密级已确认为公开（§2.1 的入队前置声明）：这些用例测的是排队/派发，不测拒写。
+      __outboxProtected: false,
     });
     await flushOutbox();
 
@@ -981,6 +1039,8 @@ describe("outbox replay engine", () => {
       data: JSON.stringify({ title: "t", blocks: [], cover_url: "/uploads/x.jpg" }),
       headers: { "If-Match": "4" },
       __outboxUid: "uid-default",
+      // 密级已确认为公开（§2.1 的入队前置声明）：这些用例测的是排队/派发，不测拒写。
+      __outboxProtected: false,
     });
     await flushOutbox();
 
@@ -997,6 +1057,8 @@ describe("protected content never enters the queue", () => {
     // 受保护文章时前端根本不带那个头。
     const item = await enqueueFailedRequest(matchQueueable("post", "/v1/articles"), {
       __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
+      // 密级已确认为公开（§2.1 的入队前置声明）：这些用例测的是排队/派发，不测拒写。
+      __outboxProtected: false,
       method: "post",
       url: "/v1/articles",
       data: JSON.stringify({ title: "锁起来", visibility: "password_protected", blocks: [] }),
@@ -1009,6 +1071,8 @@ describe("protected content never enters the queue", () => {
   it("refuses a write that carries the access password", async () => {
     const item = await enqueueFailedRequest(matchQueueable("put", "/v1/articles/aa"), {
       __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
+      // 密级已确认为公开（§2.1 的入队前置声明）：这些用例测的是排队/派发，不测拒写。
+      __outboxProtected: false,
       method: "put",
       url: "/v1/articles/aa",
       data: JSON.stringify({ title: "锁起来", password: "hunter2" }),
@@ -1021,6 +1085,8 @@ describe("protected content never enters the queue", () => {
   it("still queues a write that clears protection", async () => {
     const item = await enqueueFailedRequest(matchQueueable("put", "/v1/articles/aa"), {
       __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
+      // 密级已确认为公开（§2.1 的入队前置声明）：这些用例测的是排队/派发，不测拒写。
+      __outboxProtected: false,
       method: "put",
       url: "/v1/articles/aa",
       data: JSON.stringify({ title: "公开了", visibility: "public", password: "" }),
@@ -1033,6 +1099,8 @@ describe("protected content never enters the queue", () => {
   it("refuses a protected payload handed over as an object", async () => {
     const item = await enqueueFailedRequest(matchQueueable("post", "/v1/articles"), {
       __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
+      // 密级已确认为公开（§2.1 的入队前置声明）：这些用例测的是排队/派发，不测拒写。
+      __outboxProtected: false,
       method: "post",
       url: "/v1/articles",
       data: { title: "标记需要密码", requires_password: true },
@@ -1040,5 +1108,172 @@ describe("protected content never enters the queue", () => {
     });
     expect(item).toBeNull();
     expect(await listOutboxItems()).toHaveLength(0);
+  });
+});
+
+describe("cross-tab dispatch lease", () => {
+  it("leaves a queue head alone while another tab holds its lease", async () => {
+    const send = vi.fn().mockResolvedValue({ data: { id: "m1" } });
+    setOutboxSender(send);
+    const id = await seedOutboxItem({
+      kind: "moment.create",
+      resourceKey: "moment:new:key-lease",
+      ownerUid: globalThis.localStorage.getItem("love_outbox_uid"),
+      claimedBy: "tab-someone-else",
+      claimedAt: Date.now(),
+    });
+    expect(id).toBeTruthy();
+
+    // 两个标签页都监听 online 事件。没有租约的话同一条会被发出去两次：先发的那条
+    // 推进版本、删掉记录，后发的那条撞出一个用户从没制造过的 409。
+    await flushOutbox();
+    expect(send).not.toHaveBeenCalled();
+    const items = await listOutboxItems();
+    expect(items).toHaveLength(1);
+    expect(items[0].status).toBe("pending");
+    expect(items[0].claimedBy).toBe("tab-someone-else");
+  });
+
+  it("reclaims a lease whose holder looks dead", async () => {
+    const send = vi.fn().mockResolvedValue({ data: { id: "m1" } });
+    setOutboxSender(send);
+    await seedOutboxItem({
+      kind: "moment.create",
+      resourceKey: "moment:new:key-stale",
+      ownerUid: globalThis.localStorage.getItem("love_outbox_uid"),
+      claimedBy: "tab-crashed",
+      // 超过 CLAIM_TTL_MS：持有者多半已被关掉，不能让这条永远卡在别人名下。
+      claimedAt: Date.now() - 91_000,
+    });
+
+    await flushOutbox();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(await listOutboxItems()).toHaveLength(0);
+  });
+
+  it("clears its own lease when a dispatch fails and retries later", async () => {
+    const send = vi.fn().mockRejectedValue(networkError());
+    setOutboxSender(send);
+    await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
+      method: "post",
+      url: "/v1/timeline",
+      data: JSON.stringify({ content: "退避后还要再发" }),
+      headers: {},
+      __outboxKey: "lease-retry",
+      __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
+    });
+    await flushOutbox();
+
+    const items = await listOutboxItems();
+    expect(items).toHaveLength(1);
+    // 派发结束（这里是失败退避）必须把租约还掉，否则同一条要空等一个 TTL 才能重试。
+    expect(items[0].claimedBy ?? null).toBeNull();
+    expect(items[0].status).toBe("pending");
+    expect(items[0].attempts).toBe(1);
+  });
+});
+
+describe("dead-letter freezes its own resource", () => {
+  it("blocks later writes to the same resource but keeps others flowing", async () => {
+    const sent = [];
+    const send = vi.fn((config) => {
+      sent.push(config.url);
+      return Promise.resolve({ data: { __etag: 9 } });
+    });
+    setOutboxSender(send);
+
+    await enqueueFailedRequest(matchQueueable("put", "/v1/articles/7"), {
+      method: "put",
+      url: "/v1/articles/7",
+      data: JSON.stringify({ title: "这一次写没生效" }),
+      headers: { "If-Match": "3" },
+      __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
+      __outboxProtected: false,
+    });
+    const [stuck] = await listOutboxItems();
+    // 重试耗尽 → dead。它占住 article:7 的队首。
+    const s = await offlineStore("outbox");
+    await s.put({ ...stuck, status: "dead" });
+    await enqueueFailedRequest(matchQueueable("put", "/v1/articles/7"), {
+      method: "put",
+      url: "/v1/articles/7",
+      data: JSON.stringify({ title: "后来的改动" }),
+      headers: { "If-Match": "4" },
+      __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
+      __outboxProtected: false,
+    });
+    await enqueueFailedRequest(matchQueueable("put", "/v1/articles/8"), {
+      method: "put",
+      url: "/v1/articles/8",
+      data: JSON.stringify({ title: "另一篇文章" }),
+      headers: { "If-Match": "2" },
+      __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
+      __outboxProtected: false,
+    });
+
+    await flushOutbox();
+
+    // 越过死信发第二条，等于把新内容盖在一段从未落库的改动之上，而用户以为两条都同步了。
+    expect(sent).toEqual(["/v1/articles/8"]);
+    expect(outboxState.blockedResources.value).toBe(1);
+    const items = await listOutboxItems();
+    expect(items.find((item) => item.id === stuck.id).status).toBe("dead");
+    expect(items.filter((item) => item.resourceKey === "article:7").map((i) => i.status)).toEqual([
+      "dead",
+      "pending",
+    ]);
+
+    // 用户重试死信 → 冻结解除，同资源恢复按序派发。
+    await retryDeadItem(stuck);
+    await flushOutbox();
+    expect(sent).toEqual(["/v1/articles/8", "/v1/articles/7", "/v1/articles/7"]);
+    expect(outboxState.blockedResources.value).toBe(0);
+    expect(await listOutboxItems()).toHaveLength(0);
+  });
+});
+
+describe("protection must be bound before an article write is queued", () => {
+  const base = (overrides) => ({
+    method: "post",
+    url: "/v1/articles",
+    data: JSON.stringify({ title: "加密文章的明文正文", visibility: "private", blocks: [] }),
+    headers: {},
+    __outboxKey: "bind-key",
+    __outboxLocalId: "new",
+    __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
+    ...overrides,
+  });
+
+  it("refuses an article create whose protection state was never declared", async () => {
+    // 载荷只有 visibility=private（§2.1 里这是可落盘的一档），加密状态只在服务端文章行上。
+    // 调用方不声明就等于状态未知：默认拒绝，而不是放行一份明文。
+    expect(await enqueueFailedRequest(matchQueueable("post", "/v1/articles"), base())).toBeNull();
+    expect(await listOutboxItems()).toHaveLength(0);
+  });
+
+  it("refuses an article create explicitly declared protected", async () => {
+    expect(
+      await enqueueFailedRequest(matchQueueable("post", "/v1/articles"), base({ __outboxProtected: true }))
+    ).toBeNull();
+    expect(await listOutboxItems()).toHaveLength(0);
+  });
+
+  it("queues the same create once the caller confirms the content is unprotected", async () => {
+    const item = await enqueueFailedRequest(
+      matchQueueable("post", "/v1/articles"),
+      base({ __outboxProtected: false })
+    );
+    expect(item).not.toBeNull();
+    expect(await listOutboxItems()).toHaveLength(1);
+  });
+
+  it("does not require a binding for article deletes", async () => {
+    const item = await enqueueFailedRequest(matchQueueable("delete", "/v1/articles/7"), {
+      method: "delete",
+      url: "/v1/articles/7",
+      headers: {},
+      __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
+    });
+    expect(item).not.toBeNull();
   });
 });

@@ -487,8 +487,21 @@ def update_article(
         article.published_at = datetime.now(timezone.utc)
     article.version += 1
 
+    # 删之前先把旧段落抄下来。全量重写走的是"整表删除 + 重新插入"，删完之后
+    # `article.blocks` 只是还没刷新的旧集合，靠它认段落等于依赖 Session 的缓存时机；
+    # 显式快照一份，后面的 bid 复用与作者归属都读这份副本。
+    previous_blocks = [
+        {
+            "bid": block.bid,
+            "author_id": block.author_id,
+            "block_type": block.block_type,
+            "content": block.content,
+        }
+        for block in article.blocks
+    ]
     db.query(ArticleBlock).filter(ArticleBlock.article_id == article.id).delete(synchronize_session=False)
     is_partner_edit = article.author_id != current_user.id
+    reused_bids: set[str] = set()
     for item in payload.blocks:
         # Preserve the original block's author only when the text is unchanged:
         # comparing by `bid` keeps a stable authorship trail across full-document
@@ -497,23 +510,31 @@ def update_article(
         # a partner editing the other's paragraph stays invisible in
         # collaborator_uids.
         existing = next(
-            (b for b in article.blocks if b.bid == item.bid), None
+            (b for b in previous_blocks if b["bid"] == item.bid), None
         ) if item.bid else None
         unchanged = (
             existing is not None
-            and existing.content == item.content
-            and existing.block_type == item.block_type
+            and existing["content"] == item.content
+            and existing["block_type"] == item.block_type
         )
-        block_author_id = existing.author_id if unchanged else current_user.id
-        db.add(
-            ArticleBlock(
-                article_id=article.id,
-                author_id=block_author_id,
-                block_type=item.block_type,
-                content=item.content,
-                sort_order=item.sort_order,
-            )
+        block_author_id = existing["author_id"] if unchanged else current_user.id
+        block = ArticleBlock(
+            article_id=article.id,
+            author_id=block_author_id,
+            block_type=item.block_type,
+            content=item.content,
+            sort_order=item.sort_order,
         )
+        # bid 也认回来（§5.2 的客户端段落对齐）：每保存一次就换一批新 bid，
+        # 客户端手里那份"哪一段是谁的、锚点在哪"每写一次就全废——离线草稿对齐、
+        # 协作高亮都会错位，段落的历史标识根本不存在。只有**属于本篇且此前没被
+        # 复用过的** bid 才保留：payload 里重复的 bid 会撞 unique 约束，而别篇
+        # 文章的 bid（客户端缓存错了、或伪造）在本篇没有对应行，认回去等于把
+        # 全局唯一的标识搬到另一篇上。
+        if existing is not None and existing["bid"] not in reused_bids:
+            block.bid = existing["bid"]
+            reused_bids.add(existing["bid"])
+        db.add(block)
 
     # A partner actually writing content turns the article into a co-creation
     # regardless of the payload flag, so we don't silently lose the audit

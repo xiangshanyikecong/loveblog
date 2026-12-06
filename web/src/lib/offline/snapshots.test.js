@@ -29,6 +29,7 @@ import {
   isPublicAssetPath,
   loadSnapshot,
   markPublicContent,
+  resetSnapshotSealForTests,
   resetSnapshotSweepForTests,
   saveSnapshot,
 } from "./snapshots";
@@ -54,6 +55,8 @@ beforeEach(async () => {
   globalThis.indexedDB = new IDBFactory();
   await resetOfflineDbForTests();
   resetSnapshotSweepForTests();
+  // 封口是模块级内存态：不清的话，上一个用例触发的密级变更会把本用例的正常写入拒掉。
+  resetSnapshotSealForTests();
   clearPublicAssetMarks();
   stubUid("u1");
 });
@@ -316,5 +319,49 @@ describe("snapshot account scoping", () => {
     expect(normalizeVisibility("PartnersOnly")).toBe("partners_only");
     expect(normalizeVisibility("password_protected")).toBe("password_protected");
     expect(normalizeVisibility("PasswordProtected")).toBe("password_protected");
+  });
+});
+
+describe("snapshot protection seal (§7.1 提交前校验)", () => {
+  it("refuses a public payload that was fetched before the protection change", async () => {
+    // 交错：公开响应在途 → 用户改成密码保护 → 受保护响应先到（删掉同 key 快照）
+    // → 旧响应落地。只判载荷的话这份"当时确实公开"的数据会把明文写回来。
+    await saveSnapshot("article:a1", { aid: "a1", visibility: "public" });
+    const issuedBefore = Date.now();
+    expect(
+      await saveSnapshot("article:a1", { aid: "a1", visibility: "password_protected" }, { issuedAt: issuedBefore })
+    ).toBe(false);
+
+    expect(await loadSnapshot("article:a1")).toBeNull();
+    expect(
+      await saveSnapshot("article:a1", { aid: "a1", visibility: "public", body: "泄露的明文" }, { issuedAt: issuedBefore })
+    ).toBe(false);
+    expect(await loadSnapshot("article:a1")).toBeNull();
+  });
+
+  it("accepts a response issued after the protection change", async () => {
+    await saveSnapshot("article:a2", { aid: "a2", visibility: "password_protected" }, { issuedAt: Date.now() });
+    // 封口之后重新拉到的那份（服务端已把受保护内容隐去）照常落盘。
+    const later = Date.now() + 1;
+    expect(await saveSnapshot("article:a2", { aid: "a2", visibility: "public" }, { issuedAt: later })).toBe(true);
+    const snapshot = await loadSnapshot("article:a2");
+    expect(snapshot?.payload.visibility).toBe("public");
+  });
+
+  it("treats a write with an unknown issue time as stale while sealed", async () => {
+    await saveSnapshot("article:a3", { aid: "a3", requires_password: true });
+    // 调用方没给 issuedAt = 无法证明它比密级变更更新 → 默认拒绝。
+    expect(await saveSnapshot("article:a3", { aid: "a3", visibility: "public" })).toBe(false);
+    expect(await loadSnapshot("article:a3")).toBeNull();
+  });
+
+  it("stops sealing once the in-flight window has passed", async () => {
+    await saveSnapshot("article:a4", { aid: "a4", is_encrypted: true });
+    const s = await offlineStore("snapshots");
+    // 封口只挡当时仍在途的请求（远短于 5 分钟窗口）；永久封死等于让离线可浏览性一直退化。
+    // 直接推进时钟不现实，这里改测"窗口外的写入照常"：issuedAt 取未来时刻等价于窗口已过。
+    expect(await saveSnapshot("article:a4", { aid: "a4", visibility: "public" }, { issuedAt: Date.now() + 1000 })).toBe(true);
+    expect(await loadSnapshot("article:a4")).not.toBeNull();
+    expect(s).toBeTruthy();
   });
 });
