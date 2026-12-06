@@ -467,6 +467,99 @@ self.addEventListener("message", (event) => {
   }
 });
 
+// ── 公开媒体的在线复验 ────────────────────────────────────────────
+//
+// Cache API 的副本不受 HTTP 缓存那套 `must-revalidate` 约束：`caches.match()`
+// 命中就直接返回，服务端根本收不到请求，也就没有 401/403 来告诉它"这张图已经
+// 不公开了"。nginx 那段注释保证的是**浏览器 HTTP 缓存**每次回源（见
+// nginx/conf.d/love-journal.conf），对这里的副本无效。所以在线命中必须自己先问
+// 服务端一次再决定交不交缓存：
+//   304            → 仍然公开且没变，交缓存；
+//   200 + public   → 仍然公开但内容换了，交新响应并刷新副本；
+//   401/403/404/410 → 判定已收紧，删掉本机全部同路径副本，把服务端的错误透传出去；
+//   200 但不再 public → 同样删副本（私有图仍可正常返回给这个人）；
+//   其它（5xx、网络失败）→ 服务端没给出"不许看"的判定，保留副本并按离线回退处理。
+// 离线回退本身的隐私策略由设计文档定义，这里不改动它。
+async function deleteMediaCopies(request) {
+  let pathname;
+  try {
+    pathname = new URL(request.url).pathname;
+  } catch {
+    return;
+  }
+  const cache = await caches.open(RUNTIME_CACHE_NAME);
+  const keys = await cache.keys();
+  // 同一张图可能存有带其它账号标记的同路径变体，一起删，别给离线回退留后门。
+  const samePath = keys.filter((entry) => {
+    try {
+      return new URL(entry.url).pathname === pathname;
+    } catch {
+      return false;
+    }
+  });
+  await Promise.all(samePath.map((entry) => cache.delete(entry)));
+}
+
+/** 带 ETag 的复验请求：命中 304 时只回头，不重下正文。 */
+function revalidateMedia(request, cached) {
+  let etag = null;
+  try {
+    etag = cached?.headers?.get("etag") || null;
+  } catch {
+    etag = null;
+  }
+  const headers = etag ? { "If-None-Match": etag } : {};
+  // `no-store`：复验要的是服务端此刻的判定，不能又被本地缓存答一遍。
+  return fetch(request.url, { method: "GET", headers, credentials: "same-origin", cache: "no-store" });
+}
+
+function mediaAccessRevoked(res) {
+  return res.status === 401 || res.status === 403 || res.status === 404 || res.status === 410;
+}
+
+async function servePublicMedia(request, event, epoch) {
+  const cached = await caches.match(request).catch(() => undefined);
+  // 刚立过栅栏（密级变更）：那份副本已经不可信，直接走网络重新判定。
+  if (!cached || isFenced(request.url)) {
+    return fetch(request).then((res) => {
+      if (
+        res &&
+        res.status === 200 &&
+        isImagePathResponse(res) &&
+        isServerAttestedPublicMedia(res) &&
+        !isFenced(request.url)
+      ) {
+        event.waitUntil(putRuntimeCache(request, res, epoch).catch(() => {}));
+      }
+      return res;
+    });
+  }
+  let probe;
+  try {
+    probe = await revalidateMedia(request, cached);
+  } catch {
+    // 断网/请求本身失败：交缓存，这正是它存在的意义。
+    return cached;
+  }
+  if (probe.status === 304) return cached;
+  const readable = probe.status >= 200 && probe.status < 300;
+  const stillPublic = readable && isServerAttestedPublicMedia(probe);
+  if (mediaAccessRevoked(probe) || (readable && !stillPublic)) {
+    // 判定收紧了：要么已经读不到（401/403/404/410 原样透给页面），要么只有这个
+    // 人还能读（私有图照常返回），两种情况本机都不该再留一份可离线交出的副本。
+    event.waitUntil(deleteMediaCopies(request).catch(() => {}));
+    return probe;
+  }
+  if (stillPublic) {
+    if (probe.status === 200 && isImagePathResponse(probe) && !isFenced(request.url)) {
+      event.waitUntil(putRuntimeCache(request, probe, epoch).catch(() => {}));
+    }
+    return probe;
+  }
+  // 服务端暂时出错（5xx 等）：既不删副本，也不谎称这是刚验过的公开图。
+  return cached;
+}
+
 // ── Offline caching strategy ──────────────────────────────────────
 // - Navigation requests: network-first, fall back to cached shell.
 // - Same-origin static assets: stale-while-revalidate.
@@ -475,9 +568,13 @@ self.addEventListener("message", (event) => {
 //   Only requests the app marked with love_uid are intercepted, so entries are
 //   partitioned per account; responses whose body marks password-protected
 //   content are never written.
-// - /uploads/ media: cache-first (bounded) **only** when the app marked the URL
-//   public (love_cache=public) *and* the response itself is attested public by
-//   the server (X-Love-Media-Cache: public); everything else is never cached.
+// - /uploads/ media: **only** when the app marked the URL public
+//   (love_cache=public) *and* the response itself is attested public by the
+//   server (X-Love-Media-Cache: public); everything else is never cached.
+//   A cached copy is not served blindly: online hits are revalidated against
+//   the server first (see servePublicMedia), so tightening an article's
+//   visibility takes the stale copy down on the next use instead of after a
+//   reinstall. Only an unreachable server falls back to the copy.
 // - A response whose body is protected purges its own stale copies (JSON +
 //   /uploads/ refs it mentions) and fences the resource against in-flight writes.
 // - Everything else (writes, auth, listen, admin, push, cross-origin):
@@ -512,26 +609,11 @@ self.addEventListener("fetch", (event) => {
   // Uploads (images): 默认**不缓存**。要落盘必须同时满足"应用按数据标记过公开"
   // 与"服务端在这条响应里自己声明匿名可访问"（§7.1）。私有/密码保护文章的图片
   // 既不进缓存，也不会被离线回退读出来（缓存键就带不上标记，天然对不上）。
+  // 命中缓存也不直接返回：先回服务端复验，权限收紧后下一次使用就交不出旧图。
   if (url.pathname.startsWith("/uploads/")) {
     if (!isAppMarkedPublicMedia(url)) return;
     const epoch = cacheEpoch;
-    event.respondWith(
-      caches.match(req).then((cached) => {
-        if (cached) return cached;
-        return fetch(req).then((res) => {
-          if (
-            res &&
-            res.status === 200 &&
-            isImagePathResponse(res) &&
-            isServerAttestedPublicMedia(res) &&
-            !isFenced(req.url)
-          ) {
-            event.waitUntil(putRuntimeCache(req, res, epoch).catch(() => {}));
-          }
-          return res;
-        });
-      }),
-    );
+    event.respondWith(servePublicMedia(req, event, epoch));
     return;
   }
 

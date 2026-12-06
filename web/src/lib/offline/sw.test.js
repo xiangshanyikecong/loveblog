@@ -192,9 +192,114 @@ describe("service worker cache policy", () => {
     expect(await runtimeEntries()).toEqual([]);
   });
 
+  // ── /uploads/ 在线复验（nginx 那段交验注释管不到 Cache API 副本）──────────
+  // 缓存命中若直接返回，服务端就收不到请求，权限收紧后旧图会一直显示。行为契约：
+  // 304 才交缓存；401/403/不再 public 删副本并透传判定；只有请求发不出去才退回缓存。
+
+  /** 先用一次正常的公开响应把副本灌进运行时缓存。 */
+  async function seedPublicMediaCopy(path = "/uploads/articles/public.jpg?love_cache=public", etag = '"1-10"') {
+    fetchImpl.mockResolvedValue(
+      fakeResponse({
+        contentType: "image/jpeg",
+        headers: { "x-love-media-cache": "public", etag },
+      }),
+    );
+    const seeded = await dispatch(path);
+    await seeded.response;
+    await settle();
+    fetchImpl.mockReset();
+    expect(await runtimeEntries()).toContain(`${ORIGIN}${path}`);
+    return path;
+  }
+
+  it("revalidates a cached public image online instead of serving it blind", async () => {
+    const path = await seedPublicMediaCopy();
+    fetchImpl.mockResolvedValue(fakeResponse({ status: 304 }));
+
+    const result = await dispatch(path);
+
+    // 交的是缓存副本（状态 200），不是那条没有正文的 304。
+    expect((await result.response).status).toBe(200);
+    const probe = fetchImpl.mock.calls.at(-1);
+    expect(probe[0]).toBe(`${ORIGIN}${path}`);
+    expect(probe[1]?.headers?.["If-None-Match"]).toBe('"1-10"');
+    expect(probe[1]?.cache).toBe("no-store");
+    // 304 = 服务端确认仍然公开且内容未变，副本原地保留。
+    await settle();
+    expect(await runtimeEntries()).toContain(`${ORIGIN}${path}`);
+  });
+
+  it("drops the cached copy when revalidation says the image is no longer reachable", async () => {
+    const path = await seedPublicMediaCopy();
+    fetchImpl.mockResolvedValue(fakeResponse({ status: 403 }));
+
+    const result = await dispatch(path);
+
+    expect((await result.response).status).toBe(403);
+    await settle();
+    expect(await runtimeEntries()).not.toContain(`${ORIGIN}${path}`);
+  });
+
+  it("drops the cached copy when only this reader may still see the image", async () => {
+    // 作者把文章改成私密：登录用户仍拿到 200，但服务端不再签发公开证明。
+    // 这条 URL 的离线副本必须消失，否则断网时它照样交得出去。
+    const path = await seedPublicMediaCopy();
+    fetchImpl.mockResolvedValue(
+      fakeResponse({
+        contentType: "image/jpeg",
+        headers: { "x-love-media-cache": "private", etag: '"1-10"' },
+      }),
+    );
+
+    const result = await dispatch(path);
+
+    expect((await result.response).status).toBe(200);
+    await settle();
+    expect(await runtimeEntries()).not.toContain(`${ORIGIN}${path}`);
+  });
+
+  it("keeps the copy when revalidation only proves the server is unhappy", async () => {
+    // 5xx 不是"不许看"的判定。删副本等于把一次服务端抖动放大成离线内容丢失。
+    const path = await seedPublicMediaCopy();
+    fetchImpl.mockResolvedValue(fakeResponse({ status: 503 }));
+
+    const result = await dispatch(path);
+
+    expect((await result.response).status).toBe(200); // 仍交缓存副本
+    await settle();
+    expect(await runtimeEntries()).toContain(`${ORIGIN}${path}`);
+  });
+
+  it("refreshes the copy when the image is still public but has changed", async () => {
+    const path = await seedPublicMediaCopy();
+    fetchImpl.mockResolvedValue(
+      fakeResponse({
+        contentType: "image/jpeg",
+        headers: { "x-love-media-cache": "public", etag: '"2-20"' },
+      }),
+    );
+
+    const result = await dispatch(path);
+    expect((await result.response).headers.get("etag")).toBe('"2-20"');
+    await settle();
+    // 新副本覆盖了旧的那份（同一路径不留两份，否则离线回退可能交出旧图）。
+    const store = caches.stores.get(RUNTIME_CACHE);
+    expect(store.entries.get(`${ORIGIN}${path}`).headers.get("etag")).toBe('"2-20"');
+  });
+
+  it("falls back to the cached copy only when the server cannot be reached", async () => {
+    const path = await seedPublicMediaCopy();
+    fetchImpl.mockRejectedValue(new Error("NetworkError"));
+
+    const result = await dispatch(path);
+
+    expect((await result.response).status).toBe(200);
+    await settle();
+    expect(await runtimeEntries()).toContain(`${ORIGIN}${path}`);
+  });
+
   it("deletes every cached copy of a resource that turns password-protected", async () => {
     // 作者把一篇公开文章改成密码保护：拒写新副本还不够，本机之前那份明文正文必须
-    // 一起消失（含带其它账号标记的同资源变体），否则断网时 network-first 还会交出去。
     fetchImpl.mockResolvedValue(fakeResponse({ body: { aid: "a1", visibility: "public" } }));
     const first = await dispatch("/api/v1/articles/a1?love_uid=u1");
     await first.response;
