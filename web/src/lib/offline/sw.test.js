@@ -22,7 +22,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const SW_SOURCE = readFileSync(new URL("../../../public/sw.js", import.meta.url), "utf8");
 const ORIGIN = "https://love.test";
-const RUNTIME_CACHE = "love-node-runtime-v2";
+const RUNTIME_CACHE = "love-node-runtime-v3";
 
 function fakeHeaders(entries = {}) {
   const map = new Map(Object.entries(entries).map(([key, value]) => [key.toLowerCase(), value]));
@@ -196,6 +196,32 @@ describe("service worker cache policy", () => {
     );
 
     const result = await dispatch("/api/v1/articles?love_uid=u1");
+    await result.response;
+    await settle();
+
+    expect(await runtimeEntries()).toEqual([]);
+  });
+
+  it("does not cache a moment list whose items use the capitalized Encrypted enum", async () => {
+    // Moment/Event 的可见性来自另一套枚举（Public / PartnersOnly / Encrypted），
+    // 且响应没有 is_encrypted 字段——逐字比较 "password_protected" 会整份放行。
+    fetchImpl.mockResolvedValue(
+      fakeResponse({
+        body: { items: [{ id: "m1", visibility: "Public" }, { id: "m2", visibility: "Encrypted" }] },
+      }),
+    );
+
+    const result = await dispatch("/api/v1/timeline?love_uid=u1");
+    await result.response;
+    await settle();
+
+    expect(await runtimeEntries()).toEqual([]);
+  });
+
+  it("fails closed on a visibility value the app does not recognize", async () => {
+    fetchImpl.mockResolvedValue(fakeResponse({ body: { items: [{ id: "m1", visibility: "TeamWide" }] } }));
+
+    const result = await dispatch("/api/v1/timeline?love_uid=u1");
     await result.response;
     await settle();
 

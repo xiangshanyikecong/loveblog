@@ -53,6 +53,7 @@ function articleCreateConfig(key, title) {
     headers: { "Content-Type": "application/json", "Idempotency-Key": key },
     __outboxKey: key,
     __outboxLocalId: "new",
+    __outboxUid: globalThis.localStorage?.getItem("love_outbox_uid") || null,
   };
 }
 
@@ -127,6 +128,7 @@ describe("outbox replay engine", () => {
     setOutboxSender(send);
 
     const item = await enqueueFailedRequest(matchQueueable("post", "/v1/articles"), {
+      __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
       method: "post",
       url: "/v1/articles",
       data: JSON.stringify({ title: "hi" }),
@@ -151,6 +153,7 @@ describe("outbox replay engine", () => {
     setOutboxSender(vi.fn().mockRejectedValue(httpError(404, { detail: "gone" })));
 
     await enqueueFailedRequest(matchQueueable("delete", "/v1/timeline/m9"), {
+      __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
       method: "delete",
       url: "/v1/timeline/m9",
       data: null,
@@ -165,6 +168,7 @@ describe("outbox replay engine", () => {
     setOutboxSender(vi.fn().mockRejectedValue(httpError(422, { detail: "bad" })));
 
     await enqueueFailedRequest(matchQueueable("post", "/v1/checkins"), {
+      __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
       method: "post",
       url: "/v1/checkins",
       data: JSON.stringify({ mood: "x" }),
@@ -182,6 +186,7 @@ describe("outbox replay engine", () => {
     setOutboxSender(vi.fn().mockRejectedValue(httpError(401)));
 
     await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
+      __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
       method: "post",
       url: "/v1/timeline",
       data: JSON.stringify({ content: "hi" }),
@@ -204,6 +209,7 @@ describe("outbox replay engine", () => {
     setOutboxSender(send);
 
     await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
+      __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
       method: "post",
       url: "/v1/timeline",
       data: JSON.stringify({ content: "hi" }),
@@ -220,6 +226,7 @@ describe("outbox replay engine", () => {
     setOutboxSender(send);
 
     await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
+      __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
       method: "post",
       url: "/v1/timeline",
       data: JSON.stringify({ content: "hi" }),
@@ -257,6 +264,7 @@ describe("outbox replay engine", () => {
     setOutboxSender(send);
 
     await enqueueFailedRequest(matchQueueable("put", "/v1/articles/aa"), {
+      __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
       method: "put",
       url: "/v1/articles/aa",
       data: JSON.stringify(payload),
@@ -279,6 +287,7 @@ describe("outbox replay engine", () => {
     setOutboxSender(send);
 
     await enqueueFailedRequest(matchQueueable("post", "/v1/articles"), {
+      __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
       method: "post",
       url: "/v1/articles",
       data: JSON.stringify({ title: "offline draft", blocks: [] }),
@@ -302,6 +311,7 @@ describe("outbox replay engine", () => {
     setOutboxSender(send);
 
     await enqueueFailedRequest(matchQueueable("put", "/v1/articles/aa"), {
+      __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
       method: "put",
       url: "/v1/articles/aa",
       data: JSON.stringify({ title: "mine", blocks: [] }),
@@ -318,6 +328,7 @@ describe("outbox replay engine", () => {
     const form = new FormData();
     form.append("file", "x");
     const item = await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
+      __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
       method: "post",
       url: "/v1/timeline",
       data: form,
@@ -332,6 +343,7 @@ describe("outbox replay engine", () => {
     // 谁，也无法安全派发——认领给谁都可能把上一个账号的内容提交出去。
     globalThis.localStorage.removeItem("love_outbox_uid");
     const item = await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
+      __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
       method: "post",
       url: "/v1/timeline",
       data: JSON.stringify({ content: "未知账号的写入" }),
@@ -346,6 +358,7 @@ describe("outbox replay engine", () => {
     // 若不校验归属，这条正文会在重放时以 B 的 cookie 提交、记在 B 名下。
     globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
     await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
+      __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
       method: "post",
       url: "/v1/timeline",
       data: JSON.stringify({ content: "A 写的正文" }),
@@ -408,6 +421,7 @@ describe("outbox replay engine", () => {
     // 都不发，否则就等于用"未验证的身份"提交了别人的内容。
     globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
     await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
+      __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
       method: "post",
       url: "/v1/timeline",
       data: JSON.stringify({ content: "A 在 /me 失败前排队的写入" }),
@@ -430,6 +444,7 @@ describe("outbox replay engine", () => {
     // 发送之前"翻掉：发送前的复验必须拦住这条属于 A 的写入。
     globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
     await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
+      __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
       method: "post",
       url: "/v1/timeline",
       data: JSON.stringify({ content: "A 写的正文" }),
@@ -462,6 +477,7 @@ describe("outbox replay engine", () => {
     // 这道门，否则等于把手动操作当成绕过校验的后门。
     globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
     await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
+      __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
       method: "post",
       url: "/v1/timeline",
       data: JSON.stringify({ content: "A 的写入" }),
@@ -647,6 +663,226 @@ describe("outbox replay engine", () => {
     expect(JSON.parse(config.data).title).toBe("第二版");
     expect(await listOutboxItems()).toHaveLength(0);
   });
+
+  it("binds ownership to the account at send time, not at enqueue time", async () => {
+    // A 发出请求 → 登录页换成 B（love_outbox_uid 已翻掉）→ A 的请求这时才失败。
+    // 入队时现读会把 A 的正文记到 B 名下并用 B 的会话提交，所以只认拦截器在
+    // 发出那一刻抄下的 __outboxUid。
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
+    const config = {
+      method: "post",
+      url: "/v1/timeline",
+      data: JSON.stringify({ content: "A 在切换前发出的写入" }),
+      headers: {},
+      __outboxUid: "uid-a",
+    };
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-b");
+
+    const item = await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), config);
+    expect(item?.ownerUid).toBe("uid-a");
+
+    const send = vi.fn().mockResolvedValue({ data: {} });
+    setOutboxSender(send);
+    await flushOutbox();
+    expect(send).not.toHaveBeenCalled(); // B 登录期间选不中这条
+
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
+    await flushOutbox();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(await listOutboxItems()).toHaveLength(0);
+  });
+
+  it("refuses a config whose owner was never captured", async () => {
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
+    const item = await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
+      method: "post",
+      url: "/v1/timeline",
+      data: JSON.stringify({ content: "拦截器没抄到身份的写入" }),
+      headers: {},
+    });
+    expect(item).toBeNull();
+    expect(await listOutboxItems()).toHaveLength(0);
+  });
+
+  it("groups queue items by resource and keeps same-resource writes strictly ordered", async () => {
+    // 第一条更新正在退避，第二条已到点：绝不能越过队首发第二条（顺序错乱，
+    // 而且队首重试时会因为第二条已推进版本而制造假冲突）。
+    await enqueueFailedRequest(matchQueueable("put", "/v1/articles/aa"), {
+      method: "put",
+      url: "/v1/articles/aa",
+      data: JSON.stringify({ title: "第一版" }),
+      headers: { "If-Match": "4" },
+      __outboxUid: "uid-default",
+    });
+    await enqueueFailedRequest(matchQueueable("put", "/v1/articles/aa"), {
+      method: "put",
+      url: "/v1/articles/aa",
+      data: JSON.stringify({ title: "第二版" }),
+      headers: { "If-Match": "5" },
+      __outboxUid: "uid-default",
+    });
+
+    const { offlineStore } = await import("./db");
+    const store = await offlineStore("outbox");
+    const items = await store.getAll();
+    await store.put({ ...items[0], nextAttemptAt: Date.now() + 60000 });
+
+    const send = vi.fn().mockResolvedValue({ data: {} });
+    setOutboxSender(send);
+    await flushOutbox();
+
+    expect(send).not.toHaveBeenCalled();
+    expect(await listOutboxItems()).toHaveLength(2);
+  });
+
+  it("still dispatches a due item on another resource while one is backing off", async () => {
+    await enqueueFailedRequest(matchQueueable("put", "/v1/articles/aa"), {
+      method: "put",
+      url: "/v1/articles/aa",
+      data: JSON.stringify({ title: "退避中的更新" }),
+      headers: { "If-Match": "4" },
+      __outboxUid: "uid-default",
+    });
+    await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
+      method: "post",
+      url: "/v1/timeline",
+      data: JSON.stringify({ content: "另一条资源" }),
+      headers: {},
+      __outboxUid: "uid-default",
+    });
+
+    const { offlineStore } = await import("./db");
+    const store = await offlineStore("outbox");
+    const items = await store.getAll();
+    await store.put({ ...items[0], nextAttemptAt: Date.now() + 60000 });
+
+    const send = vi.fn().mockResolvedValue({ data: {} });
+    setOutboxSender(send);
+    await flushOutbox();
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0].url).toBe("/v1/timeline");
+  });
+
+  it("records the resource key used for per-resource ordering", async () => {
+    const article = await enqueueFailedRequest(matchQueueable("put", "/v1/articles/aa"), {
+      method: "put",
+      url: "/v1/articles/aa",
+      data: JSON.stringify({ title: "t" }),
+      headers: { "If-Match": "4" },
+      __outboxUid: "uid-default",
+    });
+    expect(article.resourceKey).toBe("article:aa");
+
+    const moment = await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
+      method: "post",
+      url: "/v1/timeline",
+      data: JSON.stringify({ content: "m" }),
+      headers: {},
+      __outboxUid: "uid-default",
+      __outboxKey: "k-1",
+    });
+    expect(moment.resourceKey).toBe("moment:new:k-1");
+  });
+
+  it("reads the server version before replaying an update with no verifiable baseline", async () => {
+    // 入队时没有可验证的 If-Match（离线打开的草稿直接保存）：绝不能裸 PUT 覆盖
+    // 伴侣的在线修改，先 GET 定版再带着版本发。
+    const send = vi.fn((config) => {
+      if (config.method === "GET") return Promise.resolve({ data: { aid: "aa", version: 7 } });
+      return Promise.resolve({ data: { aid: "aa" } });
+    });
+    setOutboxSender(send);
+
+    await enqueueFailedRequest(matchQueueable("put", "/v1/articles/aa"), {
+      method: "put",
+      url: "/v1/articles/aa",
+      data: JSON.stringify({ title: "离线改的标题" }),
+      headers: {},
+      __outboxUid: "uid-default",
+    });
+    await flushOutbox();
+
+    const methods = send.mock.calls.map(([config]) => config.method);
+    expect(methods).toEqual(["GET", "PUT"]);
+    expect(send.mock.calls[1][0].headers["If-Match"]).toBe("7");
+    expect(await listOutboxItems()).toHaveLength(0);
+  });
+
+  it("backs off instead of sending a blind update when the version cannot be read", async () => {
+    const send = vi.fn().mockRejectedValue(new Error("still offline"));
+    setOutboxSender(send);
+
+    await enqueueFailedRequest(matchQueueable("put", "/v1/articles/aa"), {
+      method: "put",
+      url: "/v1/articles/aa",
+      data: JSON.stringify({ title: "离线改的标题" }),
+      headers: {},
+      __outboxUid: "uid-default",
+    });
+    await flushOutbox();
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0].method).toBe("GET");
+    const items = await listOutboxItems();
+    expect(items).toHaveLength(1);
+    expect(items[0].status).toBe("pending");
+    expect(items[0].attempts).toBe(1);
+  });
+
+  it("keeps a tags-only change as a conflict when title and blocks already match", async () => {
+    // 只看 title + blocks 会把这条误判成"首次请求已生效"而删掉，tags 改动静默丢失。
+    const payload = {
+      title: "same title",
+      blocks: [{ block_type: "Paragraph", content: "same", sort_order: 0 }],
+      tags: ["新标签"],
+    };
+    const send = vi.fn((config) => {
+      if (config.method === "GET") {
+        return Promise.resolve({
+          data: { title: "same title", blocks: payload.blocks, tags: ["旧标签"], version: 6 },
+        });
+      }
+      return Promise.reject(httpError(409, { detail: "article_version_conflict" }));
+    });
+    setOutboxSender(send);
+
+    await enqueueFailedRequest(matchQueueable("put", "/v1/articles/aa"), {
+      method: "put",
+      url: "/v1/articles/aa",
+      data: JSON.stringify(payload),
+      headers: { "If-Match": "4" },
+      __outboxUid: "uid-default",
+    });
+    await flushOutbox();
+
+    const items = await listOutboxItems();
+    expect(items).toHaveLength(1);
+    expect(items[0].status).toBe("conflict");
+    expect(items[0].lastError).toBe("version_conflict:tags");
+  });
+
+  it("records a conflict when the server does not expose a field the payload carries", async () => {
+    const send = vi.fn((config) => {
+      if (config.method === "GET") return Promise.resolve({ data: { title: "t", blocks: [] } });
+      return Promise.reject(httpError(409, { detail: "article_version_conflict" }));
+    });
+    setOutboxSender(send);
+
+    await enqueueFailedRequest(matchQueueable("put", "/v1/articles/aa"), {
+      method: "put",
+      url: "/v1/articles/aa",
+      data: JSON.stringify({ title: "t", blocks: [], cover_url: "/uploads/x.jpg" }),
+      headers: { "If-Match": "4" },
+      __outboxUid: "uid-default",
+    });
+    await flushOutbox();
+
+    const items = await listOutboxItems();
+    expect(items[0].status).toBe("conflict");
+    expect(items[0].lastError).toBe("version_conflict:cover_unverifiable");
+  });
+
 });
 
 describe("protected content never enters the queue", () => {
@@ -654,6 +890,7 @@ describe("protected content never enters the queue", () => {
     // 判定看载荷而不是 X-Content-Password 请求头：作者/伴侣保存自己的
     // 受保护文章时前端根本不带那个头。
     const item = await enqueueFailedRequest(matchQueueable("post", "/v1/articles"), {
+      __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
       method: "post",
       url: "/v1/articles",
       data: JSON.stringify({ title: "锁起来", visibility: "password_protected", blocks: [] }),
@@ -665,6 +902,7 @@ describe("protected content never enters the queue", () => {
 
   it("refuses a write that carries the access password", async () => {
     const item = await enqueueFailedRequest(matchQueueable("put", "/v1/articles/aa"), {
+      __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
       method: "put",
       url: "/v1/articles/aa",
       data: JSON.stringify({ title: "锁起来", password: "hunter2" }),
@@ -676,6 +914,7 @@ describe("protected content never enters the queue", () => {
 
   it("still queues a write that clears protection", async () => {
     const item = await enqueueFailedRequest(matchQueueable("put", "/v1/articles/aa"), {
+      __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
       method: "put",
       url: "/v1/articles/aa",
       data: JSON.stringify({ title: "公开了", visibility: "public", password: "" }),
@@ -687,6 +926,7 @@ describe("protected content never enters the queue", () => {
 
   it("refuses a protected payload handed over as an object", async () => {
     const item = await enqueueFailedRequest(matchQueueable("post", "/v1/articles"), {
+      __outboxUid: globalThis.localStorage.getItem("love_outbox_uid"),
       method: "post",
       url: "/v1/articles",
       data: { title: "标记需要密码", requires_password: true },

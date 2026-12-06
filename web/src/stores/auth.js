@@ -47,7 +47,6 @@ function completePendingLogout() {
  * 时退回注册表的 active worker；清库消息本身是幂等的，多发一次没有副作用。
  */
 function notifyServiceWorkerClearCache() {
-  // navigator 在 Node 20 及以下不存在，测试环境按缺失处理。
   if (typeof navigator === "undefined" || !navigator.serviceWorker) return;
   const message = { type: "LOVE_CLEAR_OFFLINE_CACHE" };
   if (navigator.serviceWorker.controller) {

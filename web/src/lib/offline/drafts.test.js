@@ -19,32 +19,119 @@ import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { IDBFactory } from "fake-indexeddb";
 
-import { resetOfflineDbForTests } from "./db";
+import { offlineStore, resetOfflineDbForTests } from "./db";
 
 import {
   bindDraftToServerAid,
+  draftContentIsProtected,
   draftIsWorthRestoring,
   draftKeyForArticle,
   draftMatchesSaved,
   forgetDraftServerAid,
   loadArticleDraft,
   removeArticleDraft,
+  resetDraftSweepForTests,
   resolveDraftServerAid,
   saveArticleDraft,
 } from "./drafts";
 
 // 每个用例独立一份 IndexedDB，避免用例间串数据。
+// node 环境没有 localStorage；草稿键的账号段取自 love_uid（与聊天草稿同源）。
+function stubLocalStorage(uid) {
+  const data = new Map();
+  globalThis.localStorage = {
+    _data: data,
+    getItem(k) {
+      return data.has(k) ? data.get(k) : null;
+    },
+    setItem(k, v) {
+      data.set(k, String(v));
+    },
+    removeItem(k) {
+      data.delete(k);
+    },
+  };
+  if (uid) data.set("love_uid", uid);
+}
+
 beforeEach(async () => {
   // fake-indexeddb 的全局结构允许直接重置。
   globalThis.indexedDB = new IDBFactory();
   await resetOfflineDbForTests();
+  resetDraftSweepForTests();
+  stubLocalStorage("u1");
 });
 
 describe("article draft persistence", () => {
-  it("uses a stable key per article route", () => {
-    expect(draftKeyForArticle(undefined)).toBe("article:new");
-    expect(draftKeyForArticle("new")).toBe("article:new");
-    expect(draftKeyForArticle(42)).toBe("article:42");
+  it("uses a stable, account-scoped key per article route", () => {
+    expect(draftKeyForArticle(undefined)).toBe("uid:u1:article:new");
+    expect(draftKeyForArticle("new")).toBe("uid:u1:article:new");
+    expect(draftKeyForArticle(42)).toBe("uid:u1:article:42");
+    expect(draftKeyForArticle(42, "u2")).toBe("uid:u2:article:42");
+  });
+
+  it("has no draft key (and no draft) without a known account", async () => {
+    // 未登录 / 离线时 /me 没成功：不知道这份草稿属于谁，就不落盘也不读。
+    stubLocalStorage(null);
+    expect(draftKeyForArticle("new")).toBeNull();
+    expect(await saveArticleDraft({ aid: null, title: "t", content: "c" })).toBe(false);
+    expect(await loadArticleDraft("new")).toBeNull();
+  });
+
+  it("partitions drafts per account", async () => {
+    await saveArticleDraft({ aid: null, title: "A 的正文", content: "A 在写的东西" });
+
+    // 换账号登录（不登出）：B 打开新建文章不得命中 A 的草稿。
+    stubLocalStorage("u2");
+    expect(await loadArticleDraft("new")).toBeNull();
+    await saveArticleDraft({ aid: null, title: "B 的正文", content: "B 在写的东西" });
+
+    // A 回来时自己的草稿原地还在，也没有被 B 覆盖。
+    stubLocalStorage("u1");
+    const restored = await loadArticleDraft("new");
+    expect(restored?.title).toBe("A 的正文");
+    expect(restored?.ownerUid).toBe("u1");
+  });
+
+  it("drops legacy unscoped drafts instead of adopting them", async () => {
+    const store = await offlineStore("drafts");
+    await store.put({ key: "article:new", aid: null, title: "旧版残留", content: "谁的？", updatedAt: 1 });
+
+    await saveArticleDraft({ aid: null, title: "t", content: "c" });
+
+    const keys = (await (await offlineStore("drafts", "readonly")).getAllKeys()).sort();
+    expect(keys).toEqual(["uid:u1:article:new"]);
+  });
+
+  it("never stores drafts for protected articles, and clears an existing copy", async () => {
+    await saveArticleDraft({ aid: 5, title: "t", content: "公开时的草稿" });
+    expect(await loadArticleDraft(5)).not.toBeNull();
+
+    // 作者把可见性改成密码保护：本机之前那份明文草稿必须一起删掉。
+    expect(await saveArticleDraft({ aid: 5, title: "t", content: "改保护后的草稿", visibility: "password_protected" })).toBe(false);
+    expect(await loadArticleDraft(5)).toBeNull();
+
+    for (const visibility of ["Encrypted", "TeamWide", null]) {
+      await saveArticleDraft({ aid: 6, title: "t", content: "c" });
+      expect(
+        await saveArticleDraft({ aid: 6, title: "t", content: "c", visibility }),
+      ).toBe(visibility === null);
+    }
+    expect(await saveArticleDraft({ aid: 7, title: "t", content: "c", isEncrypted: true })).toBe(false);
+    expect(await loadArticleDraft(6)).not.toBeNull(); // null = 字段缺失，不由 visibility 判定
+    expect(await loadArticleDraft(7)).toBeNull();
+  });
+
+  it("treats unknown visibility values as protected", () => {
+    expect(draftContentIsProtected({ visibility: "private" })).toBe(false);
+    expect(draftContentIsProtected({ visibility: "partners_only" })).toBe(false);
+    expect(draftContentIsProtected({ visibility: "Public" })).toBe(false);
+    expect(draftContentIsProtected({ visibility: "PartnersOnly" })).toBe(false);
+    expect(draftContentIsProtected({ visibility: "password_protected" })).toBe(true);
+    expect(draftContentIsProtected({ visibility: "Encrypted" })).toBe(true);
+    expect(draftContentIsProtected({ visibility: "TeamWide" })).toBe(true); // 未知 → 默认拒绝
+    expect(draftContentIsProtected({ visibility: "public", isEncrypted: true })).toBe(true);
+    expect(draftContentIsProtected({ visibility: "public", requiresPassword: true })).toBe(true);
   });
 
   it("saves and loads a draft round-trip", async () => {

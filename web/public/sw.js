@@ -21,7 +21,9 @@ const CACHE_NAME = "love-node-v1";
 // 与应用壳缓存分开命名，登出时单独清理。
 // v1 → v2：v1 里可能已经存过密码保护内容的图片/响应（旧规则只看请求头），
 // 改名让 activate 时整份作废，不必等用户手动清缓存。
-const RUNTIME_CACHE_NAME = "love-node-runtime-v2";
+// v2 → v3：旧谓词逐字比较 "password_protected"，认不出时光轴/活动那套首字母
+// 大写的枚举 "Encrypted"（见 §2.1），那份响应可能已经落盘。同样靠改名整份作废。
+const RUNTIME_CACHE_NAME = "love-node-runtime-v3";
 const RUNTIME_CACHE_MAX_ENTRIES = 300;
 const APP_SHELL = ["/", "/index.html", "/manifest.webmanifest", "/icons/icon.svg", "/icons/icon-maskable.svg"];
 
@@ -74,13 +76,40 @@ function isCacheableApiRequest(req, url) {
   return API_READONLY_CACHE.some((pattern) => pattern.test(path));
 }
 
-/** 响应体里是否含密码保护内容（列表里命中一条即整份视为受保护）。 */
+// 与 src/lib/offline/snapshots.js 同一套判定（SW 是独立脚本，无法 import，
+// 两处必须手工保持同步）：可见性有两种拼法（文章/相册小写下划线，时光轴/活动
+// 首字母大写且没有 is_encrypted 字段），先归一化再判；认不出的取值按受保护处理。
+const VISIBILITY_ALIASES = {
+  private: "private",
+  partnersonly: "partners_only",
+  partneronly: "partners_only",
+  guestviewable: "guest_viewable",
+  public: "public",
+  passwordprotected: PROTECTED_VISIBILITY,
+  encrypted: "encrypted",
+};
+
+function normalizeVisibility(value) {
+  if (typeof value !== "string") return null;
+  const key = value.trim().toLowerCase().replace(/[\s_-]+/g, "");
+  if (!key) return null;
+  return VISIBILITY_ALIASES[key] ?? "unknown";
+}
+
+function isProtectedVisibilityValue(value) {
+  const normalized = normalizeVisibility(value);
+  if (normalized === null) return false;
+  return normalized === PROTECTED_VISIBILITY || normalized === "encrypted" || normalized === "unknown";
+}
+
+/** 响应体里是否含密码保护/加密内容（逐资源判，命中一条即整份视为受保护）。 */
 function isProtectedContentPayload(value, depth = 0) {
   if (!value || typeof value !== "object" || depth > 6) return false;
   if (Array.isArray(value)) {
     return value.some((entry) => isProtectedContentPayload(entry, depth + 1));
   }
-  if (value.visibility === PROTECTED_VISIBILITY || value.requires_password === true) return true;
+  if (value.requires_password === true || value.is_encrypted === true) return true;
+  if (isProtectedVisibilityValue(value.visibility)) return true;
   return Object.values(value).some((entry) => isProtectedContentPayload(entry, depth + 1));
 }
 

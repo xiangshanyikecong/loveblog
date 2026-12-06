@@ -34,7 +34,7 @@
 import { computed, ref } from "vue";
 import { bindDraftToServerAid, resolveDraftServerAid } from "./drafts";
 import { offlineStore } from "./db";
-import { isProtectedContentPayload } from "./snapshots";
+import { isProtectedContentPayload, normalizeVisibility } from "./snapshots";
 
 export const OUTBOX_MAX_ATTEMPTS = 8;
 const BACKOFF_MS = [1000, 5000, 15000, 30000, 60000, 120000];
@@ -90,6 +90,17 @@ function currentUid() {
   } catch {
     return null;
   }
+}
+
+/**
+ * 请求发出时抄一份身份（api.js 请求拦截器调用）。
+ *
+ * 失败落回错误拦截器可能晚于换账号：A 发出请求 → 登录页切到 B（`love_outbox_uid`
+ * 被换掉）→ A 的请求这时才失败。入队时现读会把 A 的正文记到 B 名下，联网后用 B
+ * 的会话提交出去。所以身份跟着**那次请求**走，入队只认发出时抄下的值。
+ */
+export function captureRequestOwner() {
+  return currentUid();
 }
 
 const pendingCount = ref(0);
@@ -155,6 +166,33 @@ export async function listOutboxItems() {
   return s.getAll();
 }
 
+/**
+ * 同一资源的分组键（设计文档 §4.2 / §6.2）。
+ *
+ * 派发要"先看队首"，队首按资源算：`article.create` 与它后续的 update 必须
+ * 落在同一组里，否则创建还没成功就把更新发出去。创建类的服务端 id 此刻还不
+ * 存在，用本地创作句柄（`localId`）归组；一旦解析出服务端 id（重放成功或幂等
+ * 冲突返回既有资源），组键跟着换成 `article:<aid>`。
+ */
+export function resourceKeyOf(kind, config) {
+  const path = String(config?.url || "").split("?")[0].split("#")[0];
+  const localId = config?.__outboxLocalId ? String(config.__outboxLocalId) : null;
+  const article = path.match(/^\/v1\/articles(?:\/([^/?]+))?$/);
+  if (article) {
+    const aid = article[1];
+    if (aid && aid !== "new") return `article:${aid}`;
+    return localId ? `article:local:${localId}` : "article:local:unknown";
+  }
+  const moment = path.match(/^\/v1\/timeline(?:\/([^/?]+))?/);
+  if (moment) {
+    const mid = moment[1];
+    // 没有 mid 的创建类：用幂等键区分"哪一次创作"，不同创作之间不该互斥。
+    return mid ? `moment:${mid}` : `moment:new:${config?.__outboxKey ?? "anon"}`;
+  }
+  if (/^\/v1\/checkins/.test(path)) return `checkin:new:${config?.__outboxKey ?? "anon"}`;
+  return path;
+}
+
 async function nextDispatchable() {
   const s = await store();
   if (!s) return null;
@@ -163,12 +201,25 @@ async function nextDispatchable() {
   // 等待期间换账号登录（LoginView.completeLogin 会清掉这个 key）会让先取到
   // 的旧 uid 把上一个账号的项选出来。
   const uid = currentUid();
-  const dispatchable = items.filter(
+  const pending = items.filter(
     (item) => item.status === "pending" && belongsToCurrentAccount(item, uid),
   );
-  dispatchable.sort((a, b) => a.id - b.id);
+  pending.sort((a, b) => a.id - b.id);
+  // 两步走：① 每个资源先定队首（`id` 最小的 pending 项）；② 只在"队首自己
+  // 到点"的队首里挑。缺了第一步，第一条退避时第二条会被越过先发出去，既破坏
+  // 同资源顺序，也会让第一条之后重试时撞上第二条推进过的版本。
+  const heads = new Map();
+  for (const item of pending) {
+    const key = item.resourceKey || item.url || item.kind;
+    if (!heads.has(key)) heads.set(key, item);
+  }
   const now = Date.now();
-  return dispatchable.find((item) => (item.nextAttemptAt || 0) <= now) || null;
+  let best = null;
+  for (const head of heads.values()) {
+    if ((head.nextAttemptAt || 0) > now) continue;
+    if (!best || head.id < best.id) best = head;
+  }
+  return best;
 }
 
 /**
@@ -248,10 +299,11 @@ export async function enqueueFailedRequest(kind, config) {
   if (headers["X-Content-Password"] || headers["x-content-password"]) return null;
   if (payloadMarksProtectedContent(config.data)) return null;
 
-  // 归属账号必须在**入队当时**就确定。没有确定 uid 的写入一律不入队：
-  // 这类记录之后无法证明属于谁，若被当成匿名放行或事后认领给某个账号，
-  // 都可能把上一个账号的内容用当前会话提交出去。
-  const ownerUid = currentUid();
+  // 归属账号取**请求发出时**抄下的 uid（api.js 拦截器写入 __outboxUid）。
+  // 没有确定归属的写入一律不入队：这类记录之后无法证明属于谁，若被当成匿名
+  // 放行或事后认领给某个账号，都可能把上一个账号的内容用当前会话提交出去。
+  // 现读当前 uid 是不安全的——失败落回这里时账号可能已经换过了（§4.2）。
+  const ownerUid = config?.__outboxUid || null;
   if (!ownerUid) return null;
 
   const record = {
@@ -266,6 +318,13 @@ export async function enqueueFailedRequest(kind, config) {
     // 换账号。重放时必须确认当前登录者就是当初写这条的人，否则 A 的正文
     // 会以 B 的身份提交。
     ownerUid,
+    // 同资源串行重放的分组键（§4.2）；派发时先定每组的队首（§6.2）。
+    resourceKey: resourceKeyOf(kind, config),
+    // 入队时的 If-Match 是否来自可验证的服务端版本。false 的更新项在重放前
+    // 必须先 GET 定版，绝不退化成无锁覆盖（§5.2）。
+    baselineKnown:
+      kind.kind !== "article.update" ||
+      Boolean(headers["If-Match"] || headers["if-match"]),
     // 本次创作的本地句柄（编辑器路由作用域，如 "new"）。重放成功后服务端
     // 才给出真实 id，靠它把「本地草稿 → 服务端资源」对上，后续写操作才不会
     // 再 POST 一份副本。
@@ -323,6 +382,18 @@ async function drain() {
       if (!belongsToCurrentAccount(item, currentUid())) return;
       const target = await retargetResolvedArticle(item);
       if (!target) return;
+      // 没有可验证基准的更新先定版再发（§5.2）：拿不到服务端版本就退避，
+      // 绝不发裸 PUT 覆盖伴侣的在线修改。
+      const based = await establishBaseline(target);
+      if (based === "auth") {
+        authPaused.value = true;
+        return;
+      }
+      if (based === "retry") {
+        scheduleRetry();
+        return;
+      }
+      if (based === "gone") continue;
       try {
         const response = await replayItem(target);
         // 创建类重放成功：服务端返回的 aid 是这次本地创作第一次拿到的真实
@@ -418,12 +489,59 @@ async function retargetResolvedArticle(item) {
     url: targetUrl,
     idempotencyKey: null,
     // 覆盖的是这次创作自己刚落到服务端的那一篇，不参与乐观锁：本地这份
-    // 内容更新，重放顺序即最终内容。
+    // 内容更新，重放顺序即最终内容。baselineKnown=true 就是这个意思——
+    // 目标由这次创作自己创建，没有第三方基准需要对齐（§5.2 的例外）。
     ifMatch: null,
+    baselineKnown: true,
+    resourceKey: `article:${serverId}`,
     lastError: null,
   };
   await s.put(rewritten);
   return rewritten;
+}
+
+/**
+ * 「未知基准版本不得裸保存」（§5.2）：入队时没有可验证 If-Match 的更新项，
+ * 派发前先 GET 目标把服务端版本补进 ifMatch。定不了版就不发这次 PUT——
+ * 退化成无锁覆盖会把伴侣在这段离线时间里改的内容整篇抹掉，而且没有任何痕迹。
+ *
+ * 返回 "ok"（item.ifMatch 已就绪并落库）/ "retry"（按普通退避记账）/
+ * "dead"/"gone"（记账结果是死信或记录已消失）/ "auth"（需要重新登录）。
+ * 由创建项改写而来的更新带 baselineKnown=true，直接跳过（那是这次创作自己的
+ * 文章，没有第三方基准要对齐）。
+ */
+async function establishBaseline(item) {
+  if (item.kind !== "article.update" || item.ifMatch || item.baselineKnown === true) return "ok";
+  const match = String(item.url || "").match(/^\/v1\/articles\/([^/?]+)/);
+  const aid = match?.[1];
+  if (!aid || aid === "new") return "ok";
+  let version = null;
+  let error = null;
+  try {
+    const response = await sender({
+      method: "GET",
+      url: `/v1/articles/${aid}`,
+      skipAuthInvalidation: true, // 同 replayItem：401 交给暂停逻辑，不清离线数据
+      __outboxSkip: true,
+    });
+    version = response?.data?.version ?? null;
+  } catch (e) {
+    if (e?.response?.status === 401) return "auth";
+    error = e;
+  }
+  if (version == null) {
+    const outcome = await recordRetry(item, error ?? new Error("baseline version unavailable"));
+    if (outcome === "retry") return "retry";
+    return outcome === "dead" ? "dead" : "gone";
+  }
+  const s = await store();
+  if (!s) return "ok";
+  const fresh = await s.get(item.id);
+  if (!fresh) return "gone";
+  await s.put({ ...fresh, ifMatch: String(version), baselineKnown: true });
+  item.ifMatch = String(version);
+  item.baselineKnown = true;
+  return "ok";
 }
 
 /**
@@ -528,8 +646,9 @@ async function handleReplayFailure(item, error) {
 /**
  * article.update 重放 409 的消歧：先拉服务端当前内容。
  * - 拉取失败（仍离线）：按可重试处理，下次再试；
- * - 服务端内容已等于待写内容：首次请求其实已生效，直接完成；
- * - 否则标记 conflict，等用户在队列面板选择「覆盖服务端」或「丢弃」。
+ * - **本次 payload 携带的每一个字段**都能在服务端响应里读到、且逐字段全等：
+ *   首次请求其实已生效，直接完成；
+ * - 其余一律标记 conflict，等用户在队列面板选择「覆盖服务端」或「丢弃」。
  */
 async function handleUpdateConflict(item) {
   let current = null;
@@ -551,18 +670,79 @@ async function handleUpdateConflict(item) {
   }
 
   const expected = safeParse(item.body) || {};
-  const serverTitle = current?.title ?? "";
-  const serverBlocks = JSON.stringify(normalizeBlocks(current?.blocks));
-  const localBlocks = JSON.stringify(normalizeBlocks(expected.blocks));
-  if (serverTitle === (expected.title ?? "") && serverBlocks === localBlocks) {
+  const verdict = compareArticlePayload(expected, current);
+  if (verdict.matched) {
     await markDone(item);
     return "done";
   }
 
   const s = await store();
   const fresh = await s.get(item.id);
-  if (fresh) await s.put({ ...fresh, status: "conflict", lastError: "version_conflict" });
+  if (fresh) {
+    await s.put({ ...fresh, status: "conflict", lastError: `version_conflict:${verdict.reason}` });
+  }
   return "conflict";
+}
+
+/**
+ * 逐字段比对（§6.3）：只有 payload **实际带到的每个字段**都能从服务端响应里
+ * 读到并完全一致，才允许把 409 收敛成"首次请求已生效"。
+ *
+ * 只看 `title` + `blocks` 会误判：这条更新可能只改了 `tags`（或 visibility /
+ * status / excerpt），而另一方已推进版本——标题与正文恰好相同就会删掉队列项，
+ * 那次 `tags` 改动静默丢失。字段缺失（payload 没带）不参与判定；字段存在但
+ * 服务端不回传（无法证明已生效）同样判为不匹配，宁可留在冲突列表让用户裁决。
+ */
+function compareArticlePayload(expected, current) {
+  if (!current || typeof current !== "object") return { matched: false, reason: "unreadable" };
+  const has = (name) => Object.prototype.hasOwnProperty.call(expected, name);
+  const nullable = (value) => (value === undefined || value === "" ? null : value);
+  const mismatch = (name) => ({ matched: false, reason: name });
+
+  if (has("title") && String(expected.title ?? "") !== String(current.title ?? "")) return mismatch("title");
+  if (has("excerpt") && nullable(expected.excerpt) !== nullable(current.excerpt)) return mismatch("excerpt");
+  if (has("status") && String(expected.status ?? "") !== String(current.status ?? "")) return mismatch("status");
+  if (has("visibility")) {
+    // 两边的枚举拼法可能不同（PUT 提交小写下划线；比对时仍按同一归一化，
+    // 免得大小写差异把"已生效"误判成冲突）。
+    const local = normalizeVisibility(expected.visibility);
+    const remote = normalizeVisibility(current.visibility);
+    if (local !== remote || local === null) return mismatch("visibility");
+  }
+  if (has("partner_can_edit") && Boolean(expected.partner_can_edit) !== Boolean(current.partner_can_edit)) {
+    return mismatch("partner_can_edit");
+  }
+  if (has("is_co_created") && Boolean(expected.is_co_created) !== Boolean(current.is_co_created)) {
+    return mismatch("is_co_created");
+  }
+  if (has("tags")) {
+    if (!Array.isArray(current.tags)) return mismatch("tags");
+    if (normalizeTags(expected.tags).join("\u0000") !== normalizeTags(current.tags).join("\u0000")) {
+      return mismatch("tags");
+    }
+  }
+  if (has("blocks")) {
+    if (!Array.isArray(current.blocks)) return mismatch("blocks");
+    if (JSON.stringify(normalizeBlocks(expected.blocks)) !== JSON.stringify(normalizeBlocks(current.blocks))) {
+      return mismatch("blocks");
+    }
+  }
+  if (has("cover_url")) {
+    // 服务端不回传该字段时无法证明已生效（旧版响应模型里没有 cover_url）。
+    if (!Object.prototype.hasOwnProperty.call(current, "cover_url")) return mismatch("cover_unverifiable");
+    if (nullable(expected.cover_url) !== nullable(current.cover_url)) return mismatch("cover_url");
+  }
+  // 密码字段永远无法回读比对：带密码的更新一律交给用户裁决。
+  if (has("password")) return mismatch("password");
+  return { matched: true, reason: "equal" };
+}
+
+function normalizeTags(tags) {
+  if (!Array.isArray(tags)) return [];
+  return tags
+    .map((tag) => String(tag ?? "").trim())
+    .filter(Boolean)
+    .sort();
 }
 
 function safeParse(text) {

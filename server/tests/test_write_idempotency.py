@@ -121,6 +121,29 @@ class WriteIdempotencyTests(unittest.TestCase):
             "blocks": [{"block_type": "Paragraph", "content": "hello", "sort_order": 0}],
         }
 
+    def test_article_responses_expose_cover_url(self) -> None:
+        """`cover_url` 是编辑态字段，响应必须回传。
+
+        不回传时前端加载后拿不到封面，原样 PUT 就会把它抹成 null（改一次正文丢一次
+        封面）；离线写队列的 409 消歧按 payload 逐字段比对（设计文档 §6.3），也比不了。
+        """
+        payload = self._article_payload(title="Cover roundtrip")
+        payload["cover_url"] = "/uploads/articles/cover.png"
+        created = self.client.post("/v1/articles", json=payload)
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(created.json()["cover_url"], "/uploads/articles/cover.png")
+
+        aid = created.json()["aid"]
+        detail = self.client.get(f"/v1/articles/{aid}")
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(detail.json()["cover_url"], "/uploads/articles/cover.png")
+
+        cleared = dict(payload)
+        cleared["cover_url"] = None
+        patched = self.client.put(f"/v1/articles/{aid}", json=cleared)
+        self.assertEqual(patched.status_code, 200)
+        self.assertIsNone(patched.json()["cover_url"])
+
     def test_article_create_replays_same_key_to_original_resource(self) -> None:
         headers = {"Idempotency-Key": "key-article-1"}
 
