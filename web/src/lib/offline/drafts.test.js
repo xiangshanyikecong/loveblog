@@ -22,11 +22,14 @@ import { IDBFactory } from "fake-indexeddb";
 import { resetOfflineDbForTests } from "./db";
 
 import {
+  bindDraftToServerAid,
   draftIsWorthRestoring,
   draftKeyForArticle,
   draftMatchesSaved,
+  forgetDraftServerAid,
   loadArticleDraft,
   removeArticleDraft,
+  resolveDraftServerAid,
   saveArticleDraft,
 } from "./drafts";
 
@@ -173,5 +176,50 @@ describe("draft cleanup guard after a successful save", () => {
     const stored = await loadArticleDraft(11);
     expect(draftMatchesSaved(stored, { title: "t", content: "c" })).toBe(false);
     expect(draftMatchesSaved(stored, { title: "t", content: "c 之后又改的" })).toBe(true);
+  });
+});
+
+describe("local draft -> server article id mapping", () => {
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 2));
+
+  it("records the mapping and moves the draft key", async () => {
+    await saveArticleDraft({ aid: null, title: "t", content: "离线写的正文" });
+
+    expect(await bindDraftToServerAid("new", "aa")).toBe(true);
+    expect(await resolveDraftServerAid("new")).toBe("aa");
+    expect(await loadArticleDraft("new")).toBeNull();
+
+    const moved = await loadArticleDraft("aa");
+    expect(moved.content).toBe("离线写的正文");
+    expect(moved.aid).toBe("aa");
+  });
+
+  it("keeps the newer copy when the server key already has a draft", async () => {
+    await saveArticleDraft({ aid: null, title: "t", content: "旧的" });
+    await tick();
+    await saveArticleDraft({ aid: "aa", title: "t", content: "更新的" });
+
+    await bindDraftToServerAid("new", "aa");
+
+    expect(await loadArticleDraft("new")).toBeNull();
+    expect((await loadArticleDraft("aa")).content).toBe("更新的");
+  });
+
+  it("ignores a binding without a server id and forgets on demand", async () => {
+    await saveArticleDraft({ aid: null, title: "t", content: "c" });
+    expect(await bindDraftToServerAid("new", null)).toBe(false);
+    expect(await resolveDraftServerAid("new")).toBeNull();
+
+    await bindDraftToServerAid("new", "aa");
+    expect(await resolveDraftServerAid("new")).toBe("aa");
+
+    await forgetDraftServerAid("new");
+    expect(await resolveDraftServerAid("new")).toBeNull();
+  });
+
+  it("treats a missing local handle as the same 'new' scope", async () => {
+    await bindDraftToServerAid(null, "zz");
+    expect(await resolveDraftServerAid("new")).toBe("zz");
+    expect(await resolveDraftServerAid(undefined)).toBe("zz");
   });
 });

@@ -340,8 +340,14 @@ export async function fetchDrafts() {
   return { ...data, items: (data.items || []).filter(a => a.status !== "Published") };
 }
 
-export async function createArticle(payload) {
-  const { data } = await api.post("/v1/articles", payload);
+/**
+ * 创建文章。`localId` 是本次创作的本地句柄（编辑器作用域，如 "new"）：离线
+ * 入队时随请求一起存进写队列，重放成功后由 outbox 记下「本地句柄 → 服务端
+ * aid」，后续保存才会改成更新而不是再建一篇。
+ */
+export async function createArticle(payload, { localId = null } = {}) {
+  const config = localId ? { __outboxLocalId: String(localId) } : {};
+  const { data } = await api.post("/v1/articles", payload, config);
   return data;
 }
 
