@@ -267,10 +267,18 @@ private fun EventEditorDialog(
     )
 
     if (showDatePicker) {
+        // 服务端接受任意日历日期，而 Material3 的选择器默认只覆盖
+        // 1900..2100；存量日期落在范围外时 rememberDatePickerState 在组合
+        // 期间直接抛异常，编辑器根本打不开。把范围向已存日期扩展。
+        val storedYear = runCatching { LocalDate.parse(date).year }.getOrNull()
+        val thisYear = LocalDate.now().year
+        val firstYear = listOfNotNull(1900, storedYear, thisYear).min()
+        val lastYear = listOfNotNull(2100, storedYear, thisYear).max()
         val dateState = rememberDatePickerState(
             initialSelectedDateMillis = runCatching {
                 LocalDate.parse(date).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
             }.getOrDefault(System.currentTimeMillis()),
+            yearRange = firstYear..lastYear,
         )
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
