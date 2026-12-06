@@ -330,7 +330,8 @@ onMounted(async () => {
   left: 0; top: 0; bottom: 0;
   /* 之前是 linear-gradient(90deg, var(--mint), var(--mint))：两端同色的渐变等于纯色。
      而 --mint 实色叠 var(--text-main) 只有 2.90:1，100% 胜率时百分比数字正好压在整条
-     填充上看不清。改成 55% 通道值填充，数字对填充 5.90:1、对空槽 10.97:1，都过 AA。 */
+     填充上看不清。改成 55% 通道值填充（叠在轨道自身的 --surface-subtle 上约是 #83b9b1），
+     数字对填充 5.55:1、对空槽 10.97:1，都过 AA。 */
   background: rgb(var(--mint-rgb) / 0.55);
   border-radius: 9px;
   transition: width 0.3s ease;
