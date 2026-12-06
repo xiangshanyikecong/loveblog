@@ -512,7 +512,8 @@ docker-compose -f docker-compose.prod.yml exec postgres psql -U love love_node -
    > docker compose --env-file .env.production -f docker-compose.prod.yml up -d backend
    > ```
    >
-   > **上面这条命令还有一个前置条件：`.env.production` 里被 Compose 用到的值不能有 `$`。**
+   > **上面这条命令还有一串前置条件：`.env.production` 里被 Compose 用到的值不能出现下面几类写法，
+   > 最先撞上的是 `$`。**
    > `--env-file` 会对未加引号的值做变量展开，`longpassword$FOO` 在 `FOO` 未定义时被截成
    > `longpassword`。受影响的不只 `POSTGRES_PASSWORD`：`JWT_SECRET_KEY` 被改写会让所有已登录
    > 会话瞬间失效（值变短时后端还会因密钥长度校验不过直接启动失败），`NETEASE_*`、
@@ -534,17 +535,34 @@ docker-compose -f docker-compose.prod.yml exec postgres psql -U love love_node -
    > awk -F= '
    >   /^[[:space:]]*($|#)/ { next }
    >   {
-   >     v = $0; sub(/^[^=]*=/, "", v)
-   >     if ($0 !~ /=/)                             { print NR ": 这一行没有 =，两边取值不同" }
-   >     else if ($1 !~ /^[A-Za-z_][A-Za-z0-9_]*$/) { print NR ": 变量名非法（脚本会直接退出）" }
-   >     else if (v ~ /^[ \t]|[ \t]$/)              { print $1 ": 值两侧有空格" }
-   >     else if (index(v, "$"))                    { print $1 ": 值里有 $" }
-   >     else if (v ~ /[ \t]#/)                     { print $1 ": 值后面跟着行内注释" }
+   >     p = index($0, "=")
+   >     if (p == 0) { print NR ": 这一行没有 =，两边取值不同"; next }
+   >     key = substr($0, 1, p - 1); v = substr($0, p + 1)
+   >     gsub(/^[ \t]+/, "", key); gsub(/[ \t]+$/, "", key)
+   >     if (key !~ /^[A-Za-z_][A-Za-z0-9_]*$/) { print NR ": 变量名非法（脚本会直接退出）"; next }
+   >     if (v ~ /^[ \t]/ || v ~ /[ \t]$/)      { print key ": 值首尾有空白（含引号外多打的空格）"; next }
+   >     q = substr(v, 1, 1)
+   >     if (q == "\047" || q == "\"") {                      # 整值被引号包住
+   >       n = length(v); body = ""; closed = 0
+   >       for (i = 2; i <= n; i++) {                         # 按 Compose 的规则找收尾引号
+   >         c = substr(v, i, 1)
+   >         if (c == "\\") { body = body c; if (i < n) { body = body substr(v, i + 1, 1); i++ }; continue }
+   >         if (c == q) { closed = i; break }
+   >         body = body c
+   >       }
+   >       if (!closed) { print key ": 引号没有闭合（Compose 报错，脚本原样保留）"; next }
+   >       if (closed < n) { print key ": 闭合引号后面还有内容（Compose 当下一行解析）"; next }
+   >       if (index(body, "\\")) { print key ": 引号值里有反斜杠（Compose 会吞掉或展开）"; next }
+   >       if (q == "\"" && index(body, "$")) { print key ": 双引号值里有 $（Compose 会展开）"; next }
+   >       next
+   >     }
+   >     if (index(v, "$"))  { print key ": 值里有 $（--env-file 会展开或折叠）"; next }
+   >     if (v ~ /[ \t]#/)   { print key ": 值后面跟着行内注释（--env-file 会切掉）"; next }
    >   }' .env.production
    > ```
    >
-   > 五类命中的性质相同：两边**解析规则不一样**，而不是哪种写法更规范。逐条对到源码，
-   > 只有"变量名非法"会在脚本这边当场报错，其余四类都是静默分叉：
+   > 七类命中的性质相同：两边**解析规则不一样**，而不是哪种写法更规范。逐条对到源码，只有
+   > "变量名非法"在脚本这边当场退出、"引号没有闭合"在 Compose 这边直接报错，其余五类都是静默分叉：
    >
    > - 这一行没有 `=`（漏打了一个等号）：脚本的 `key="${line%%=*}"` 和 `value="${line#*=}"`
    >   都匹配不到分隔符，于是各自原样返回整行（`deploy.sh:213-214`），结果是
@@ -554,26 +572,54 @@ docker-compose -f docker-compose.prod.yml exec postgres psql -U love love_node -
    >   `dotenv/parser.go:125`、`145-151`、`56-64`）。同一条命令，一边交出键名本身，一边交出空值。
    > - 变量名非法：含空格的名字两边都拒绝（脚本 `deploy.sh:217-220` 退出；compose-go
    >   parser.go:52-54 报 `key cannot contain a space`）。但数字开头、或名字里带 `-` `.` 的写法，
-   >   脚本退出而 Compose 照收（parser.go:128-131 把这些字符列进白名单），命中这类行时手敲上去的
-   >   部署会带着一个脚本永远不会导出的变量正常运行——所以它也在"不许手敲"的名单里。
-   > - 值两侧有空格：`POSTGRES_PASSWORD= abcdefghijklmnop` 或行尾多一个空格，脚本原样保留
-   >   （`deploy.sh:214` 取 `=` 之后一整行，只在 `deploy.sh:221-222` 剥掉整值两侧的引号），
-   >   Compose 会左右各剪一次空白（parser.go:155、169）。首尾带空格的密码，两边读出的就是两串。
-   > - 值里有 `$`：见上面两条，`--env-file` 会展开或折叠（parser.go:170），脚本按字面传。
-   > - 值后面跟着行内注释：`POSTGRES_PASSWORD=abcdefghijklmnop # note` 这一行，
-   >   `--env-file` 把空白后的 `#` 当注释切掉（parser.go:168），只读到 `abcdefghijklmnop`；而
+   >   脚本退出而 Compose 照收（parser.go:128-131 把这些字符列进白名单），写成 `export KEY=v`
+   >   也一样：Compose 会先吃掉 `export `（parser.go:20、`105-108`），脚本把 `export KEY` 整个当变量名
+   >   而退出。命中这类行时手敲上去的部署会带着一个脚本永远不会导出的变量正常运行——所以它也在
+   >   "不许手敲"的名单里。
+   > - 值首尾有空白：`POSTGRES_PASSWORD= abcdefghijklmnop`、行尾多一个空格，或者引号外面多打了一个
+   >   空格（`KEY= "a"`、`KEY="a" `），脚本原样保留（`deploy.sh:214` 取 `=` 之后一整行，
+   >   `deploy.sh:221-222` 只在值**首字符就是引号且尾字符是同款引号**时才剥），Compose 会左右各剪
+   >   一次空白（parser.go:155、169）。首尾带空格的密码，两边读出的就是两串；引号前那个空格还会让
+   >   脚本根本不剥引号。
+   > - 值里有 `$`：未加引号的值会被展开（parser.go:163-170），双引号里的也会（parser.go:204-207），
+   >   脚本两边都按字面传。所以 `longpassword$FOO` 在 `FOO` 未定义时被截短，`$$` 被折叠成单个 `$`。
+   >   单引号包住的值不报：Compose 对单引号值跳过展开（parser.go:204 的 `quote == prefixDoubleQuote`
+   >   分支），与脚本一致。
+   > - 未加引号的值后面跟着行内注释：`POSTGRES_PASSWORD=abcdefghijklmnop # note` 这一行，
+   >   `--env-file` 把空白后的 `#` 当注释切掉（parser.go:167-168），只读到 `abcdefghijklmnop`；而
    >   `deploy.sh` 取的是 `=` 之后的一整行（`deploy.sh:214`，只剥掉整值两侧的引号，
    >   `deploy.sh:221-222`），` # note` 会原样留在值里。数据库是按脚本那串初始化的，手敲命令
    >   交给 backend 的却是截短后的那串，而 `up -d backend` 又不重建数据库容器——现象与 `$`
-   >   那条一模一样：配置看着没改错，服务却连不上库。
+   >   那条一模一样：配置看着没改错，服务却连不上库。整值带引号的 `#` 不报：注释裁剪只发生在未加引号
+   >   的分支上，`KEY="a # b"` 两边都是 `a # b`。
+   > - 引号值里有反斜杠：`POSTGRES_PASSWORD='long\'password'` 这一行，脚本只剥最外一对引号
+   >   （`deploy.sh:221-222`），得到 `long\'password`；Compose 的引号扫描把 `\'` 当成被转义的引号，
+   >   只吐出一个 `'`（parser.go:182-199），得到 `long'password`。双引号更宽：`expandEscapes`
+   >   会把 `\t`、`\n`、`\"`、`\\`、`\0101` 这类序列整个展开（parser.go:19、`204-207`、`226-255`），
+   >   脚本同样按字面留 `tab\there`。这两种都是"值本身变了"，不是"值被截短"，比对密码是否相等
+   >   更难发现。
+   > - 引号没有闭合、或闭合引号后面还有内容：`JWT_SECRET_KEY="abc` 这种漏掉收尾引号的行，Compose
+   >   直接报 `unterminated quoted value` 并拒绝整个 env 文件（parser.go:217-223），而脚本只是把
+   >   `"abc` 连引号一起 `export` 出去（`deploy.sh:221` 的条件要求首尾都是引号，这里不满足）。
+   >   `KEY="a"b` 则是 Compose 取 `a`、把剩下的 `b` 当成新的一行去解析（parser.go:214 返回
+   >   `src[i+1:]`），脚本交出整串 `"a"b`。
    >
-   > 这条扫描只回答"能不能手敲"，所以宁可误报：把整值用引号包起来的 `#`（`KEY="a # b"`）两边
-   > 其实一致，被报出来也只是把人推回 `./deploy.sh`，而那条路永远是对的。
-   > **上面任何一类命中都不允许手敲那条 compose 命令。**
+   > 这条扫描只回答"文件本身能不能手敲"，所以宁可误报：双引号里那些其实**不构成转义序列**的
+   > 反斜杠（`KEY="C:\path"`，parser.go:19 的 `escapeSeqRegex` 只覆盖 `\a\b\f\n\r\t\v\$"\\` 与
+   > 八进制，`\p` 两边都原样保留）也会被报出来，被报出来只是把人推回 `./deploy.sh`，而那条路永远
+   > 是对的。
    >
-   > `deploy.sh` 逐行取值并 `export`，不做变量展开也不剥行内注释，值里带 `$`、`$$` 或
-   > ` # 注释` 都按字面传给容器，因此**默认就用 `./deploy.sh`**；手敲 compose 只适合上面
-   > 那条扫描毫无输出的站点。
+   > 还有第二个独立前提，扫描看不出来：**当前 shell 里不能残留同名变量**——`--env-file` 的取值
+   > 优先级低于进程环境，见本节开头那段 `unset FCM_PUSH_ENABLED FCM_SERVICE_ACCOUNT_JSON`。
+   > 手敲之前先把 `POSTGRES_PASSWORD`、`POSTGRES_USER`、`POSTGRES_DB`、`JWT_SECRET_KEY`、
+   > `COOKIE_VAULT_KEY`、`REDIS_PASSWORD`、`FCM_PUSH_ENABLED`、`FCM_SERVICE_ACCOUNT_JSON` 这些
+   > 名字 `unset` 掉（或换个干净的 shell），否则文件再规范也会被进程里那个旧值盖掉。
+   >
+   > **上面任何一类命中、或 shell 里残留同名变量，都不允许手敲那条 compose 命令。**
+   >
+   > `deploy.sh` 逐行取值并 `export`，不做变量展开、不剪空白、不剥行内注释、也不处理引号里的
+   > 转义，值里带 `$`、`$$`、` # 注释` 或 `\'` 都按字面传给容器，因此**默认就用 `./deploy.sh`**；
+   > 手敲 compose 只适合上面那条扫描毫无输出、且 shell 里没有残留同名变量的站点。
    >
    > 跑 `./deploy.sh` 也不存在上面那个 shell 残留覆盖的问题，这是推荐它的另一个原因。
    >
