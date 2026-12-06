@@ -370,8 +370,10 @@ async function loadMemories() {
     return;
   }
   try {
-    memories.value = await fetchMemories();
-    await saveSnapshot("memories", memories.value);
+    // 快照必须存原始响应：memories.value 是 Vue 响应式代理，IndexedDB 无法克隆。
+    const data = await fetchMemories();
+    memories.value = data;
+    await saveSnapshot("memories", data);
   } catch {
     // 可选的记忆摘要失败不阻塞首页；离线时读快照。
     const snapshot = await loadSnapshot("memories");
