@@ -1023,7 +1023,12 @@ def main() -> None:
     component_outputs = [
         (ROOT / "web" / "public", "Love Journal Web Client", [("Web client", web)], curated_texts(web)),
         (ROOT / "server", "Love Journal Python Server", [("Python server", server)], curated_texts(server)),
-        (ROOT / "netease-api", "Love Journal NetEase API Helper", [("NetEase API helper", netease)], curated_texts(netease)),
+        (
+            ROOT / "netease-api",
+            "Love Journal NetEase API Helper",
+            [("NetEase API helper", netease)],
+            curated_texts(netease),
+        ),
     ]
     for directory, component, component_sections, extra_texts in component_outputs:
         component_counts = [(name, len(records)) for name, records in component_sections]
