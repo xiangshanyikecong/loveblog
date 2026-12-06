@@ -1474,11 +1474,17 @@ class FrontendRegressionTests(unittest.TestCase):
     def test_auth_store_clears_state_on_logout_and_unauthorized(self) -> None:
         auth_store = (self.PROJECT_ROOT / "web" / "src" / "stores" / "auth.js").read_text(encoding="utf-8")
         self.assertIn("setUnauthorizedHandler(clearAuthState)", auth_store)
-        self.assertIn("clearAuthState({ disposeResources: true })", auth_store)
+        # 显式登出的那次清场必须带上 `wipeOffline: true`（会话过期走默认 `false` 保数据），
+        # 所以这里比的是完整调用文本，而不是 `disposeResources` 那一小截——自 a118f6a 起
+        # 源码里已经没有只带 `disposeResources` 的写法了。
+        self.assertIn("clearAuthState({ disposeResources: true, wipeOffline: true })", auth_store)
         self.assertIn('localStorage.setItem(LOGOUT_PENDING_KEY, "true")', auth_store)
         self.assertIn("pendingLogoutPromise = logoutApi()", auth_store)
         self.assertLess(
-            auth_store.index("clearAuthState({ disposeResources: true })", auth_store.index("async function logout()")),
+            auth_store.index(
+                "clearAuthState({ disposeResources: true, wipeOffline: true })",
+                auth_store.index("async function logout()"),
+            ),
             auth_store.index("return retryPendingLogout()", auth_store.index("async function logout()")),
         )
         self.assertIn("return true", auth_store)

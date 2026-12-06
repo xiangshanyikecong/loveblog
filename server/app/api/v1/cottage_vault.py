@@ -155,7 +155,16 @@ def create_vault_entry(
     current_user: User = Depends(get_current_user),
 ) -> VaultEntryResponse:
     ensure_partner(current_user)
-    if db.query(VaultMeta).filter(VaultMeta.id == 1).first() is None:
+    # Take the same meta-row lock rekey uses, so a re-key can never run
+    # concurrently with an insert and strand a fresh entry under a stale
+    # key. SQLite (dev/tests) ignores FOR UPDATE but is single-writer anyway.
+    meta = (
+        db.query(VaultMeta)
+        .filter(VaultMeta.id == 1)
+        .with_for_update()
+        .first()
+    )
+    if meta is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=get_message("error.vault_not_initialized"))
     entry = VaultEntry(
         author_id=current_user.id,
@@ -182,6 +191,17 @@ def update_vault_entry(
     current_user: User = Depends(get_current_user),
 ) -> VaultEntryResponse:
     ensure_partner(current_user)
+    # Lock the meta row so an update/delete cannot interleave with a re-key
+    # (an entry updated mid-rekey would carry the old key's ciphertext).
+    meta = (
+        db.query(VaultMeta)
+        .filter(VaultMeta.id == 1)
+        .with_for_update()
+        .first()
+    )
+    if meta is None:
+        # The vault must exist for an entry update/re-key to be meaningful.
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=get_message("error.vault_not_initialized"))
     entry = (
         db.query(VaultEntry)
         .options(joinedload(VaultEntry.author))
@@ -225,6 +245,11 @@ def reset_vault(
     destructive and irreversible; the UI must confirm before calling it.
     """
     ensure_partner(current_user)
+    # 与 create/update/rekey 采用一致的加锁顺序：先锁 meta 行，再删 entries。
+    # 否则并发时可形成环路死锁——update 持 entry 锁等 meta，而 reset 持 entry
+    # 删除等待 meta 删除；PostgreSQL 会中止其中一个事务并让调用方收到 500。
+    # SQLite（测试/开发）忽略 FOR UPDATE，本身就是单写者。
+    db.query(VaultMeta).filter(VaultMeta.id == 1).with_for_update().first()
     entry_count = db.query(VaultEntry).count()
     # Hard delete: the ciphertext is useless once the meta (salt/verifier) is
     # gone, so leaving soft-deleted rows around would only retain dead bytes.
@@ -257,7 +282,16 @@ def rekey_vault(
     payload would become permanently undecryptable once the meta changes).
     """
     ensure_partner(current_user)
-    meta = db.query(VaultMeta).filter(VaultMeta.id == 1).first()
+    # Lock the vault meta row for the whole re-key transaction. Without the
+    # lock a concurrently-created entry (posted between our snapshot and the
+    # commit) would be stored under the OLD salt/verifier and become
+    # undecryptable the moment the new meta commits — a data-loss window.
+    meta = (
+        db.query(VaultMeta)
+        .filter(VaultMeta.id == 1)
+        .with_for_update()
+        .first()
+    )
     if meta is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=get_message("error.vault_not_initialized"))
 

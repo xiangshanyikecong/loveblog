@@ -658,10 +658,19 @@ import {
   setupChatKey,
 } from "../../../lib/api";
 import { parseError } from "../../../utils/helpers";
+import { choiceDialog } from "../../../lib/dialog";
 
 const showMessage = inject("showMessage", () => {});
 const { t } = useI18n();
-const CHAT_DRAFT_STORAGE_KEY = "love_cottage_chat_draft_v1";
+// 草稿按账号隔离：key 带 uid 后缀，换账号登录不会把前一账号没发出去的
+// 私密消息回显进输入框。登出时（clearAuthState）该 key 会一并清除。
+const CHAT_DRAFT_STORAGE_KEY = () => {
+  const uid = window?.localStorage?.getItem("love_uid") || "";
+  return `love_cottage_chat_draft_v1:${uid || "anonymous"}`;
+};
+// 账号隔离改造之前的全局草稿 key（无 uid 后缀）。归属无法自动确认，
+// 只能通过显式对话框让用户决定恢复或丢弃，见 migrateLegacyDraft。
+const LEGACY_CHAT_DRAFT_STORAGE_KEY = "love_cottage_chat_draft_v1";
 const RECALL_WINDOW_MS = 2 * 60 * 1000;
 const TYPING_IDLE_MS = 1800;
 
@@ -1284,9 +1293,11 @@ function replyToMessage(message) {
 
 function saveDraftToStorage() {
   if (typeof window === "undefined") return;
+  // 账号 uid 只有在 fetchMe() 成功后才写入 localStorage（见 onMounted）。
+  // 未登录/未取到时退回匿名 key，避免把前一个账号的草稿覆盖到新账号下。
   try {
     window.localStorage.setItem(
-      CHAT_DRAFT_STORAGE_KEY,
+      CHAT_DRAFT_STORAGE_KEY(),
       JSON.stringify({
         draft: draft.value,
         futureAtInput: futureAtInput.value
@@ -1300,13 +1311,62 @@ function saveDraftToStorage() {
 function restoreDraftFromStorage() {
   if (typeof window === "undefined") return;
   try {
-    const raw = window.localStorage.getItem(CHAT_DRAFT_STORAGE_KEY);
+    const raw = window.localStorage.getItem(CHAT_DRAFT_STORAGE_KEY());
     if (!raw) return;
     const data = JSON.parse(raw);
     draft.value = String(data?.draft || "");
     futureAtInput.value = String(data?.futureAtInput || "");
   } catch (_) {
     /* ignore */
+  }
+}
+
+function removeLegacyDraftKey() {
+  try {
+    window.localStorage.removeItem(LEGACY_CHAT_DRAFT_STORAGE_KEY);
+  } catch (_) {
+    /* ignore */
+  }
+}
+
+// 升级前的草稿存在无后缀的全局 key 上，账号隔离后不再被读取。归属未确认
+// 前不能自动塞给下一个登录的账号，因此显式询问用户：恢复到当前输入框，
+// 或丢弃并清理旧记录。取消/关闭对话框则保留旧记录，下次进入再问。
+async function migrateLegacyDraft() {
+  if (typeof window === "undefined") return;
+  let raw = null;
+  try {
+    raw = window.localStorage.getItem(LEGACY_CHAT_DRAFT_STORAGE_KEY);
+  } catch (_) {
+    return;
+  }
+  if (!raw) return;
+  let legacy = null;
+  try {
+    legacy = JSON.parse(raw);
+  } catch (_) {
+    legacy = null;
+  }
+  const legacyDraft = String(legacy?.draft || "");
+  if (!legacyDraft.trim()) {
+    removeLegacyDraftKey();
+    return;
+  }
+  const choice = await choiceDialog(t("cottageChat.legacyDraftPrompt"), [
+    { label: t("cottageChat.legacyDraftRestore"), value: "restore" },
+    { label: t("cottageChat.legacyDraftDiscard"), value: "discard", danger: true },
+  ]);
+  if (!componentAlive) return;
+  if (choice === "restore") {
+    // 与当前账号已有草稿合并，不覆盖未发送内容。
+    draft.value = draft.value.trim() ? `${draft.value}\n${legacyDraft}` : legacyDraft;
+    if (!futureAtInput.value && legacy?.futureAtInput) {
+      futureAtInput.value = String(legacy.futureAtInput);
+    }
+    saveDraftToStorage();
+    removeLegacyDraftKey();
+  } else if (choice === "discard") {
+    removeLegacyDraftKey();
   }
 }
 
@@ -2034,6 +2094,9 @@ onMounted(async () => {
     const me = await fetchMe();
     if (lifecycle !== lifecycleGeneration) return;
     myUid.value = me.uid;
+    // fetchMe 成功后 love_uid 已落盘，此时询问旧草稿归属可写入正确的账号 key。
+    // 不 await：对话框等待用户期间，聊天初始化照常进行。
+    void migrateLegacyDraft();
   } catch (_) {
     if (lifecycle !== lifecycleGeneration) return;
   }

@@ -1,0 +1,469 @@
+/*
+ * Love Journal - a private journal + blog + real-time interaction platform for couples.
+ * Copyright (C) 2026 Love Journal Contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, version 3 of the License.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// public/sw.js 是独立的经典脚本（不进打包），这里用假 self 直接执行它的源码，
+// 断言缓存规则本身：受保护内容一律不落盘，媒体只在应用显式标记公开时才缓存。
+import { readFileSync } from "node:fs";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const SW_SOURCE = readFileSync(new URL("../../../public/sw.js", import.meta.url), "utf8");
+const ORIGIN = "https://love.test";
+const RUNTIME_CACHE = "love-node-runtime-v4";
+
+function fakeHeaders(entries = {}) {
+  const map = new Map(Object.entries(entries).map(([key, value]) => [key.toLowerCase(), value]));
+  return { get: (name) => map.get(String(name).toLowerCase()) ?? null };
+}
+
+function fakeResponse({ status = 200, body = null, contentType = "application/json", jsonFails = false, headers = {} } = {}) {
+  const res = {
+    status,
+    headers: fakeHeaders({ "content-type": contentType, ...headers }),
+    clone: () => fakeResponse({ status, body, contentType, jsonFails, headers }),
+    json: () => (jsonFails ? Promise.reject(new Error("not json")) : Promise.resolve(body)),
+    text: () => Promise.resolve(typeof body === "string" ? body : JSON.stringify(body ?? "")),
+  };
+  return res;
+}
+
+function createCacheStore() {
+  const entries = new Map();
+  const keyOf = (req) => (typeof req === "string" ? req : req?.url);
+  return {
+    entries,
+    async match(req) {
+      return entries.get(keyOf(req));
+    },
+    async put(req, res) {
+      entries.set(keyOf(req), res);
+    },
+    async delete(req) {
+      entries.delete(keyOf(req));
+    },
+    async keys() {
+      return [...entries.keys()].map((url) => ({ url }));
+    },
+  };
+}
+
+function createCaches(initial = {}) {
+  const stores = new Map(Object.entries(initial).map(([name, cache]) => [name, cache]));
+  return {
+    stores,
+    open(name) {
+      if (!stores.has(name)) stores.set(name, createCacheStore());
+      return Promise.resolve(stores.get(name));
+    },
+    async match(req) {
+      for (const cache of stores.values()) {
+        const hit = await cache.match(req);
+        if (hit) return hit;
+      }
+      return undefined;
+    },
+    async delete(name) {
+      return stores.delete(name);
+    },
+    async keys() {
+      return [...stores.keys()];
+    },
+  };
+}
+
+function makeRequest(path, { method = "GET", headers = {}, mode = "cors" } = {}) {
+  return { method, mode, url: `${ORIGIN}${path}`, headers: fakeHeaders(headers) };
+}
+
+function loadServiceWorker(fetchImpl, caches) {
+  const listeners = {};
+  const self = {
+    location: { origin: ORIGIN },
+    addEventListener: (type, handler) => {
+      (listeners[type] ||= []).push(handler);
+    },
+    skipWaiting: () => Promise.resolve(),
+    clients: {
+      claim: () => Promise.resolve(),
+      matchAll: () => Promise.resolve([]),
+      openWindow: () => Promise.resolve(null),
+    },
+  };
+  new Function("self", "caches", "fetch", SW_SOURCE)(self, caches, fetchImpl);
+  return { listeners, self };
+}
+
+async function settle() {
+  for (let round = 0; round < 5; round += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+}
+
+describe("service worker cache policy", () => {
+  let fetchImpl;
+  let caches;
+  let listeners;
+
+  beforeEach(() => {
+    fetchImpl = vi.fn();
+    caches = createCaches();
+    listeners = loadServiceWorker(fetchImpl, caches).listeners;
+  });
+
+  async function dispatch(path, init) {
+    const req = makeRequest(path, init);
+    let intercepted = false;
+    let pending = null;
+    const waited = [];
+    for (const handler of listeners.fetch || []) {
+      handler({
+        request: req,
+        respondWith: (value) => { intercepted = true; pending = value; },
+        waitUntil: (promise) => waited.push(Promise.resolve(promise)),
+      });
+    }
+    if (!intercepted) return { intercepted: false, response: null, waited };
+    return { intercepted: true, response: await pending, waited };
+  }
+
+  /** 模拟页面在 controller 缺席时也会走注册表发送的登出清库消息。 */
+  async function clearOfflineCache() {
+    for (const handler of listeners.message || []) {
+      const waited = [];
+      handler({ data: { type: "LOVE_CLEAR_OFFLINE_CACHE" }, waitUntil: (p) => waited.push(Promise.resolve(p)) });
+      await Promise.all(waited);
+    }
+  }
+
+  async function runtimeEntries() {
+    const store = caches.stores.get(RUNTIME_CACHE);
+    return store ? [...store.entries.keys()] : [];
+  }
+
+  it("never caches /uploads media the app did not mark public", async () => {
+    fetchImpl.mockResolvedValue(fakeResponse({ contentType: "image/jpeg", body: null }));
+
+    const result = await dispatch("/uploads/articles/private.jpg");
+
+    expect(result.intercepted).toBe(false);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    await settle();
+    expect(await runtimeEntries()).toEqual([]);
+  });
+
+  it("caches media the app marked public *and* the server attested public", async () => {
+    fetchImpl.mockResolvedValue(
+      fakeResponse({ contentType: "image/jpeg", headers: { "x-love-media-cache": "public" } }),
+    );
+
+    const result = await dispatch("/uploads/articles/public.jpg?love_cache=public");
+    expect(result.intercepted).toBe(true);
+    await result.response;
+    await settle();
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(await runtimeEntries()).toEqual([`${ORIGIN}/uploads/articles/public.jpg?love_cache=public`]);
+  });
+
+  it("does not trust the app's own love_cache=public mark without server attestation", async () => {
+    // 查询参数是客户端自证：已登录用户请求私有图片同样拿到 200，只认参数就会
+    // 把私有媒体写进按 URL 索引、跨账号命中的缓存。服务端没发这条头 = 不缓存。
+    fetchImpl.mockResolvedValue(
+      fakeResponse({ contentType: "image/jpeg", headers: { "x-love-media-cache": "private" } }),
+    );
+
+    const result = await dispatch("/uploads/articles/actually-private.jpg?love_cache=public");
+    await result.response;
+    await settle();
+
+    expect(await runtimeEntries()).toEqual([]);
+  });
+
+  it("deletes every cached copy of a resource that turns password-protected", async () => {
+    // 作者把一篇公开文章改成密码保护：拒写新副本还不够，本机之前那份明文正文必须
+    // 一起消失（含带其它账号标记的同资源变体），否则断网时 network-first 还会交出去。
+    fetchImpl.mockResolvedValue(fakeResponse({ body: { aid: "a1", visibility: "public" } }));
+    const first = await dispatch("/api/v1/articles/a1?love_uid=u1");
+    await first.response;
+    await settle();
+    const store = caches.stores.get(RUNTIME_CACHE);
+    await store.put(
+      { url: `${ORIGIN}/api/v1/articles/a1?love_uid=u2` },
+      fakeResponse({ body: { aid: "a1", visibility: "public" } }),
+    );
+    expect(await runtimeEntries()).toHaveLength(2);
+
+    fetchImpl.mockResolvedValue(fakeResponse({ body: { aid: "a1", visibility: "password_protected" } }));
+    const second = await dispatch("/api/v1/articles/a1?love_uid=u3");
+    await second.response;
+    await settle();
+
+    expect(await runtimeEntries()).toEqual([]);
+  });
+
+  it("purges cached media when the app reports a protection change", async () => {
+    // 受保护响应里已经没有配图地址了，SW 自己删不干净；应用发来 LOVE_PURGE_MEDIA_CACHE
+    // 消息，把媒体副本整批清掉，并按资源标识清掉提到它的 API 副本。
+    const store = await caches.open(RUNTIME_CACHE);
+    await store.put(
+      { url: `${ORIGIN}/uploads/articles/a1.jpg?love_cache=public` },
+      fakeResponse({ contentType: "image/jpeg" }),
+    );
+    await store.put(
+      { url: `${ORIGIN}/api/v1/articles?love_uid=u1` },
+      fakeResponse({ body: { items: [{ aid: "a1", excerpt: "列表里的明文摘要" }] } }),
+    );
+    await store.put(
+      { url: `${ORIGIN}/api/v1/albums?love_uid=u1` },
+      fakeResponse({ body: { items: [{ alb_id: "b1" }] } }),
+    );
+
+    for (const handler of listeners.message || []) {
+      const waited = [];
+      handler({ data: { type: "LOVE_PURGE_MEDIA_CACHE", paths: [], ids: ["a1"] }, waitUntil: (p) => waited.push(Promise.resolve(p)) });
+      await Promise.all(waited);
+    }
+
+    // 图片整批走，正文提到 a1 的那份列表走，与这次变更无关的相册列表留着。
+    expect(await runtimeEntries()).toEqual([`${ORIGIN}/api/v1/albums?love_uid=u1`]);
+  });
+
+  it("drops list copies of a resource the moment a protected response lands", async () => {
+    // 一篇文章改成密码保护：详情 URL 的副本早被删过，但列表 URL 里那条摘要是一份
+    // 独立缓存。只按 URL 清理等于从列表这条路把明文留在本机（§7.1）。
+    const store = await caches.open(RUNTIME_CACHE);
+    await store.put(
+      { url: `${ORIGIN}/api/v1/articles?love_uid=u1` },
+      fakeResponse({ body: { items: [{ aid: "a1", excerpt: "旧摘要" }, { aid: "a2" }] } }),
+    );
+    await store.put(
+      { url: `${ORIGIN}/api/v1/dashboard?love_uid=u1` },
+      fakeResponse({ body: { latest_articles: [{ aid: "a9" }] } }),
+    );
+
+    fetchImpl.mockResolvedValue(fakeResponse({ body: { aid: "a1", visibility: "password_protected" } }));
+    const result = await dispatch("/api/v1/articles/a1?love_uid=u1");
+    await result.response;
+    await settle();
+
+    expect(await runtimeEntries()).toEqual([`${ORIGIN}/api/v1/dashboard?love_uid=u1`]);
+  });
+
+  it("clears every JSON copy and stops re-caching when no identifier can be matched", async () => {
+    // 应用认不出这次变更涉及哪个资源（载荷只暴露了访问密码）：无法界定范围就整批清
+    // JSON 副本，并在短窗口内不再落 API 缓存，挡住在途的旧响应把明文写回来。
+    const store = await caches.open(RUNTIME_CACHE);
+    await store.put(
+      { url: `${ORIGIN}/api/v1/articles?love_uid=u1` },
+      fakeResponse({ body: { items: [{ aid: "zz" }] } }),
+    );
+
+    for (const handler of listeners.message || []) {
+      const waited = [];
+      handler({ data: { type: "LOVE_PURGE_MEDIA_CACHE", paths: [] }, waitUntil: (p) => waited.push(Promise.resolve(p)) });
+      await Promise.all(waited);
+    }
+    expect(await runtimeEntries()).toEqual([]);
+
+    fetchImpl.mockResolvedValue(fakeResponse({ body: { items: [] } }));
+    const blocked = await dispatch("/api/v1/articles?love_uid=u1");
+    await blocked.response;
+    await settle();
+    expect(await runtimeEntries()).toEqual([]);
+
+    // 窗口内公开的配图同样被全局媒体栅栏挡住（既有行为：认不出范围时按最保守的一档来），
+    // 30s 后自行恢复。这里只验证栅栏期间不落新副本，不追求"清完立刻还能缓存"。
+    fetchImpl.mockResolvedValue(
+      fakeResponse({ contentType: "image/jpeg", headers: { "x-love-media-cache": "public" } }),
+    );
+    const media = await dispatch("/uploads/articles/public.jpg?love_cache=public");
+    await media.response;
+    await settle();
+    expect(await runtimeEntries()).toEqual([]);
+  });
+
+  it("fences a resource so a late in-flight response cannot re-add protected content", async () => {
+    // 竞态：改保护之前发出的请求更晚落盘。判定受保护之后，这条在途响应不许再
+    // 把旧正文写回缓存。
+    let releaseStale;
+    const stalePromise = new Promise((resolve) => {
+      releaseStale = resolve;
+    });
+    fetchImpl.mockReturnValueOnce(stalePromise);
+    const stale = dispatch("/api/v1/articles/a1?love_uid=u1");
+
+    fetchImpl.mockResolvedValue(fakeResponse({ body: { aid: "a1", visibility: "password_protected" } }));
+    const fresh = await dispatch("/api/v1/articles/a1?love_uid=u1");
+    await fresh.response;
+    await settle();
+
+    releaseStale(fakeResponse({ body: { aid: "a1", visibility: "public", content: "旧正文" } }));
+    await stale;
+    await settle();
+
+    expect(await runtimeEntries()).toEqual([]);
+  });
+
+  it("does not cache a password-protected article response fetched without the header", async () => {
+    fetchImpl.mockResolvedValue(
+      fakeResponse({ body: { aid: "a1", visibility: "password_protected", blocks: [{ content: "私密正文" }] } }),
+    );
+
+    const result = await dispatch("/api/v1/articles/a1?love_uid=u1");
+    expect(result.intercepted).toBe(true);
+    await (await result.response).json();
+    await settle();
+
+    expect(await runtimeEntries()).toEqual([]);
+  });
+
+  it("does not cache a list whose items include protected content", async () => {
+    fetchImpl.mockResolvedValue(
+      fakeResponse({
+        body: { items: [{ aid: "ok", visibility: "public" }, { aid: "hide", requires_password: true }], total: 2 },
+      }),
+    );
+
+    const result = await dispatch("/api/v1/articles?love_uid=u1");
+    await result.response;
+    await settle();
+
+    expect(await runtimeEntries()).toEqual([]);
+  });
+
+  it("does not cache a moment list whose items use the capitalized Encrypted enum", async () => {
+    // Moment/Event 的可见性来自另一套枚举（Public / PartnersOnly / Encrypted），
+    // 且响应没有 is_encrypted 字段——逐字比较 "password_protected" 会整份放行。
+    fetchImpl.mockResolvedValue(
+      fakeResponse({
+        body: { items: [{ id: "m1", visibility: "Public" }, { id: "m2", visibility: "Encrypted" }] },
+      }),
+    );
+
+    const result = await dispatch("/api/v1/timeline?love_uid=u1");
+    await result.response;
+    await settle();
+
+    expect(await runtimeEntries()).toEqual([]);
+  });
+
+  it("fails closed on a visibility value the app does not recognize", async () => {
+    fetchImpl.mockResolvedValue(fakeResponse({ body: { items: [{ id: "m1", visibility: "TeamWide" }] } }));
+
+    const result = await dispatch("/api/v1/timeline?love_uid=u1");
+    await result.response;
+    await settle();
+
+    expect(await runtimeEntries()).toEqual([]);
+  });
+
+  it("still caches whitelisted read-only content that is not protected", async () => {
+    fetchImpl.mockResolvedValue(fakeResponse({ body: { items: [{ aid: "ok", visibility: "public" }], total: 1 } }));
+
+    const result = await dispatch("/api/v1/articles?love_uid=u1");
+    await result.response;
+    await settle();
+
+    expect(await runtimeEntries()).toEqual([`${ORIGIN}/api/v1/articles?love_uid=u1`]);
+  });
+
+  it("fails closed when a whitelisted response body cannot be inspected", async () => {
+    fetchImpl.mockResolvedValue(fakeResponse({ jsonFails: true }));
+
+    const result = await dispatch("/api/v1/articles/a1?love_uid=u1");
+    await result.response;
+    await settle();
+
+    expect(await runtimeEntries()).toEqual([]);
+  });
+
+  it("keeps the request-header exclusion for password requests", async () => {
+    fetchImpl.mockResolvedValue(fakeResponse({ body: { aid: "a1", visibility: "public" } }));
+
+    const result = await dispatch("/api/v1/articles/a1?love_uid=u1", { headers: { "X-Content-Password": "hunter2" } });
+
+    expect(result.intercepted).toBe(false);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("leaves API reads without an account mark completely to the network", async () => {
+    fetchImpl.mockResolvedValue(fakeResponse({ body: { items: [] } }));
+
+    const result = await dispatch("/api/v1/articles");
+
+    expect(result.intercepted).toBe(false);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    await settle();
+    expect(await runtimeEntries()).toEqual([]);
+  });
+
+  it("never hands the previous account's snapshot to another account", async () => {
+    fetchImpl.mockResolvedValue(fakeResponse({ body: { items: [{ aid: "mine", visibility: "private" }] } }));
+    const first = await dispatch("/api/v1/articles?love_uid=u1");
+    await first.response;
+    await settle();
+    expect(await runtimeEntries()).toEqual([`${ORIGIN}/api/v1/articles?love_uid=u1`]);
+
+    // 换账号后同一 URL 命不中上一个账号的条目：断网时只能得到"没有缓存"，
+    // 而不是别人的 JSON。未登录（无标记）更是完全不拦截。
+    fetchImpl.mockRejectedValue(new Error("offline"));
+    const other = await dispatch("/api/v1/articles?love_uid=u2");
+    expect(other.intercepted).toBe(true);
+    expect(await other.response).toBeUndefined();
+    expect((await dispatch("/api/v1/articles")).intercepted).toBe(false);
+  });
+
+  it("drops a whitelisted response that lands after logout cleared the cache", async () => {
+    let release;
+    fetchImpl.mockReturnValue(new Promise((resolve) => { release = resolve; }));
+
+    const inflight = dispatch("/api/v1/articles?love_uid=u1");
+    await clearOfflineCache();
+    release(fakeResponse({ body: { items: [{ aid: "ok", visibility: "public" }] } }));
+    await (await inflight).response;
+    await settle();
+
+    expect(await runtimeEntries()).toEqual([]);
+  });
+
+  it("keeps the fetch event alive until the cache write finishes", async () => {
+    fetchImpl.mockResolvedValue(fakeResponse({ body: { items: [{ aid: "ok", visibility: "public" }] } }));
+
+    const result = await dispatch("/api/v1/articles?love_uid=u1");
+    await result.response;
+    expect(result.waited).toHaveLength(1);
+    await Promise.all(result.waited);
+
+    expect(await runtimeEntries()).toEqual([`${ORIGIN}/api/v1/articles?love_uid=u1`]);
+  });
+
+  it("purges the legacy runtime cache (which may hold protected media) on activate", async () => {
+    const legacy = createCacheStore();
+    await legacy.put({ url: `${ORIGIN}/uploads/old-secret.jpg` }, fakeResponse({ contentType: "image/jpeg" }));
+    caches.stores.set("love-node-runtime-v1", legacy);
+    caches.stores.set("love-node-runtime-v3", legacy);
+    expect(await caches.keys()).toContain("love-node-runtime-v1");
+
+    let waited = null;
+    for (const handler of listeners.activate || []) {
+      handler({ waitUntil: (promise) => { waited = promise; } });
+    }
+    await waited;
+
+    expect(await caches.keys()).not.toContain("love-node-runtime-v1");
+    expect(await caches.keys()).not.toContain("love-node-runtime-v3");
+  });
+});

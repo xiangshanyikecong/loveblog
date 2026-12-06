@@ -41,6 +41,96 @@ ANDROID_INPUTS = (
     "gradle/libs.versions.toml",
     "app/build.gradle.kts",
 )
+# Notice texts for packages whose published artifacts omit their own license file, so a
+# regenerated document cannot silently drop the attribution the license requires. The text
+# is mirrored from the upstream repository; keep the package name as the mapping key.
+CURATED_LICENSE_TEXTS: dict[str, str] = {
+    # npm tarballs of `saxes` contain no LICENSE file, so the notice is mirrored from
+    # https://github.com/lddubeau/saxes/blob/master/LICENSE.
+    "saxes": """The ISC License
+
+Copyright (c) Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
+IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+====
+
+The following license is the one that governed sax, from which saxes
+was forked. Isaac Schlueter is not *directly* involved with saxes so
+don't go bugging him for saxes issues.
+
+The ISC License
+
+Copyright (c) Isaac Z. Schlueter and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
+IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+====
+
+`String.fromCodePoint` by Mathias Bynens is no longer used, but it can
+still be found in old commits. It was once used according to terms of
+MIT License, as follows:
+
+    Copyright Mathias Bynens <https://mathiasbynens.be/>
+
+    Permission is hereby granted, free of charge, to any person obtaining
+    a copy of this software and associated documentation files (the
+    "Software"), to deal in the Software without restriction, including
+    without limitation the rights to use, copy, modify, merge, publish,
+    distribute, sublicense, and/or sell copies of the Software, and to
+    permit persons to whom the Software is furnished to do so, subject to
+    the following conditions:
+
+    The above copyright notice and this permission notice shall be
+    included in all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+    EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+    MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+    NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+    LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+    OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+    WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.""",
+}
+
+
+def fence_for(content: str) -> str:
+    """Return a fence longer than every backtick run inside a notice text."""
+    longest = max((len(run) for run in re.findall(r"`+", content)), default=0)
+    return "`" * max(3, longest + 1)
+
+
+def curated_texts(records: Iterable[PackageRecord]) -> list[tuple[str, str]]:
+    """Curated notices for records that declare a license but ship no license text."""
+    texts = []
+    for record in records:
+        content = CURATED_LICENSE_TEXTS.get(record.name)
+        if content is None or record.license_files:
+            continue
+        texts.append((f"{record.name} {record.version} (LICENSE)", content.strip()))
+    return texts
+
+
 AI_REVIEW_LIMITATION = (
     "AI-assisted compilation and review limitation: These notices were assembled with artificial "
     "intelligence assistance and have not received a complete legal or manual completeness review. "
@@ -790,15 +880,6 @@ def find_apache_license(records: list[PackageRecord]) -> str:
     raise RuntimeError("Could not locate a local copy of the Apache License 2.0 text")
 
 
-def code_fence(content: str) -> str:
-    """Return a fenced-code delimiter longer than any backtick run inside `content`.
-
-    许可原文可能自带 ```，外层围栏必须比它更长，否则代码块会被内层提前关闭。
-    """
-    longest = max((len(run) for run in re.findall(r"`+", content)), default=0)
-    return "`" * max(3, longest + 1)
-
-
 def license_text_section(records: list[PackageRecord], extra_texts: list[tuple[str, str]] | None = None) -> str:
     collected = collect_license_texts(records)
     for label, content in extra_texts or []:
@@ -813,10 +894,7 @@ def license_text_section(records: list[PackageRecord], extra_texts: list[tuple[s
         lines.append("No license or notice text files were available from the resolved artifacts.")
         return "\n".join(lines)
     for index, (content, labels) in enumerate(ordered, start=1):
-        # 许可原文自己就带 ```（pillow 的 LICENSE 里嵌了 BDF/PCF 的代码块），
-        # 三反引号围栏会被内层提前闭合，后面的正文就被当成 Markdown 解析、
-        # 原文换行与缩进全丢。围栏长度取"正文里最长反引号串 + 1"，最短 3。
-        fence = code_fence(content)
+        fence = fence_for(content)
         lines.extend(
             [
                 f"### Text {index}",
@@ -939,13 +1017,18 @@ def main() -> None:
         android_apache_extra.append(("Android dependencies declared as Apache-2.0", apache_text))
     write_text(
         ROOT / "THIRD_PARTY_LICENSES.md",
-        render_document("Third-Party Software Notices", sections, android_apache_extra),
+        render_document("Third-Party Software Notices", sections, android_apache_extra + curated_texts(all_records)),
     )
 
     component_outputs = [
-        (ROOT / "web" / "public", "Love Journal Web Client", [("Web client", web)], []),
-        (ROOT / "server", "Love Journal Python Server", [("Python server", server)], []),
-        (ROOT / "netease-api", "Love Journal NetEase API Helper", [("NetEase API helper", netease)], []),
+        (ROOT / "web" / "public", "Love Journal Web Client", [("Web client", web)], curated_texts(web)),
+        (ROOT / "server", "Love Journal Python Server", [("Python server", server)], curated_texts(server)),
+        (
+            ROOT / "netease-api",
+            "Love Journal NetEase API Helper",
+            [("NetEase API helper", netease)],
+            curated_texts(netease),
+        ),
     ]
     for directory, component, component_sections, extra_texts in component_outputs:
         component_counts = [(name, len(records)) for name, records in component_sections]
@@ -965,7 +1048,7 @@ def main() -> None:
         render_document(
             "Love Journal Android Client Third-Party Notices",
             [("Android client release runtime", android)],
-            android_apache_extra,
+            android_apache_extra + curated_texts(android),
         ),
     )
 

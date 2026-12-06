@@ -43,15 +43,22 @@ services:
           memory: 256m
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
+      # redis-cli reads REDISCLI_AUTH for auth. The password never appears in
+      # process arguments: it is written (umask 077) to a config file and the
+      # argv only names that file.
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
     # AOF 持久化（everysec）：硬重启最多丢 ~1 秒写入。默认 RDB 快照间隔
     # 可达分钟级，会导致加密存的网易云 Cookie 等数据在异常重启后丢失。
-    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --appendonly yes"]
+    command:
+      - sh
+      - -c
+      - umask 077; printf 'requirepass %s\n' "$$REDIS_PASSWORD" > /tmp/redis.conf; exec redis-server /tmp/redis.conf --appendonly yes
     volumes:
       - redis_data:/data
     networks:
       - love-network
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli --no-auth-warning -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      test: ["CMD-SHELL", "redis-cli --no-auth-warning ping | grep -q PONG"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -97,6 +104,9 @@ services:
     container_name: love-backend-prod
     restart: always
     logging: *default-logging
+    # 与镜像内非 root 用户一致（uid/gid 10001）。宿主机挂载目录由 deploy.sh
+    # 自动 chown；若自定义运行 uid，请同步覆盖这两个变量并自行调整目录属主。
+    user: "${BACKEND_UID:-10001}:${BACKEND_GID:-10001}"
     # backend 是内存大头（uvicorn + 数据集快照 + 备份构建），给 1 GiB 余量；
     # pids 限制防止 fork 炸弹。资源限制防 OOM 拖垮宿主机。
     # Compose v5 不允许 pids_limit 与 deploy.resources.limits 共存，统一走 deploy。
@@ -105,6 +115,15 @@ services:
         limits:
           memory: 1g
           pids: 512
+    # 容器加固：只读根文件系统 + 丢弃高危 capabilities + 禁止提权。
+    # backend 需写 /app/uploads、/app/backups（已挂卷）与 /tmp（临时备份构建）。
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     environment:
       APP_NAME: ${APP_NAME:-Love Journal}
       APP_ENV: production
@@ -188,6 +207,28 @@ services:
       resources:
         limits:
           memory: 256m
+    # 静态站点容器：只读根文件系统。官方 nginx 镜像启动仍要写 pid 文件
+    # （/var/run/nginx.pid）并可能触碰缓存目录，写路径与 nginx 服务
+    # 一律用 tmpfs 承载，否则容器启动即因只读文件系统崩溃。
+    # 注意不要给 /var/log/nginx 挂 tmpfs：镜像自带的 access/error 日志是
+    # 指向 /dev/stdout、/dev/stderr 的软链接，挂载后链接被遮住，请求日志
+    # 就变成内存里的真文件，在 256m 上限下会挤爆内存并丢日志。
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /var/run
+      - /run
+    # 不能 cap_drop: ALL。镜像自带的 main 配置以 root master 启动、再按
+    # `user nginx;` 把 worker 降权：setgid()/setuid() 需要 SETUID/SETGID，
+    # 缺失时 worker 初始化直接终止（ngx_worker_process_init），服务起不来。
+    # 只丢弃其余能力，保留降权所需的这两个。
+    cap_drop:
+      - ALL
+    cap_add:
+      - SETUID
+      - SETGID
+    security_opt:
+      - no-new-privileges:true
     networks:
       - love-network
     depends_on:
@@ -212,13 +253,30 @@ services:
     ports:
       - "${HTTP_PORT:-80}:80"
       - "${HTTPS_PORT:-443}:443"
+    # nginx 只服务静态内容与反代：只读根文件系统（conf 全部 :ro 挂载），
+    # 写路径（缓存/pid）用 tmpfs。不能 cap_drop: ALL —— nginx.conf 里
+    # `user nginx;` 要求 root master 能 setuid/setgid 降到 worker 用户，
+    # 否则 worker 初始化即失败。保留这两个能力，其余全部丢弃。
+    # 日志不挂 tmpfs：nginx.conf 与 conf.d 都已显式写 /dev/stdout、
+    # /dev/stderr，挂 /var/log/nginx 只会把请求日志堆进 256m 内存上限。
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /var/run
+      - /run
+    cap_drop:
+      - ALL
+    cap_add:
+      - SETUID
+      - SETGID
+    security_opt:
+      - no-new-privileges:true
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./nginx/conf.d:/etc/nginx/conf.d:ro
       - ./nginx/snippets:/etc/nginx/snippets:ro  # 共享安全头片段（add_header 继承修复）
       - ./nginx/ssl:/etc/nginx/ssl:ro  # SSL 证书目录
       - ./nginx/ssl-challenge:/var/www/certbot:ro  # ACME 挑战目录（certbot webroot 申请/续期）
-      - ./server/uploads:/var/www/uploads:ro  # 静态文件服务
     depends_on:
       - web
       - backend

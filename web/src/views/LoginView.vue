@@ -105,7 +105,8 @@ import { useI18n } from "vue-i18n";
 import { CircleCheck, LogIn } from "@lucide/vue";
 import { api } from "../lib/api";
 import { parseError } from "../utils/helpers";
-import { useAuth } from "../stores/auth";
+import { useAuth, wipeAfterAccountSwitch } from "../stores/auth";
+import { resumeOutboxAfterAuth } from "../lib/offline/outbox";
 
 const { t } = useI18n();
 const showMessage = inject("showMessage");
@@ -134,13 +135,54 @@ function isTotpRequired(error) {
 
 async function completeLogin(payload) {
   const { data } = await api.post("/v1/auth/login", payload);
+  // 新会话一建立，上一个账号的 uid 就两份都不能再用了：
+  // - love_outbox_uid：队列归属，必须立刻失效，否则 A 的待重放写入会用
+  //   当前会话发出去；
+  // - love_uid：聊天草稿的分 key。若不清，/me 失败时新账号的草稿会写进
+  //   旧账号的 key，等于把两个账号的内容混在一起。
+  //
+  // 代价是 /me 失败时草稿暂时落到匿名 key。这比串账号安全：匿名 key 的内容
+  // 不会被当成别人的。等 /me 成功后再写回正确 uid。
+  // 摘 key 之前先把旧 uid 抄下来：会话过期后的"同一个人重新登录"必须保住他还没
+  // 同步出去的队列与草稿（§6.2），只有确认换了别人才清库（下面的 wipeAfterAccountSwitch）。
+  let previousUid = null;
+  try {
+    previousUid = window.localStorage.getItem("love_uid");
+    window.localStorage.removeItem("love_outbox_uid");
+    window.localStorage.removeItem("love_uid");
+  } catch (_) {
+    // 存储不可用时队列与草稿本来也无法工作，忽略。
+  }
   setAuthToken(data.access_token, data.role, { newSession: true });
+  // 登录即记录 uid，聊天草稿等按账号隔离的本地数据依赖它分 key。
+  try {
+    const me = await api.get("/v1/auth/me");
+    if (me?.data?.uid) {
+      window.localStorage.setItem("love_uid", me.data.uid);
+      window.localStorage.setItem("love_outbox_uid", me.data.uid);
+      // 换了人 = 这台电脑上的隐私边界重新生效，主动登出之外唯一允许清库的一条路。
+      wipeAfterAccountSwitch(previousUid, me.data.uid);
+    }
+  } catch (_) {
+    // uid 不是登录的硬性依赖；拿不到时草稿退回匿名 key，不阻塞登录。
+    // 两个 key 都保持为空：队列项一律不派发（见 outbox.belongsToCurrentAccount），
+    // 宁可暂不同步，也不能把上一个账号的内容用当前会话提交。
+  }
+
+  // 重新登录成功就是"解除 401 暂停"的唯一时机：光把会话救回来不会自动
+  // 恢复重放——authPaused 之前只有队列面板的「立即同步」会清除，用户被动
+  // 过期后重新登录，队列会一直显示暂停、每轮 flush 直接返回。
+  // 换账号也走这里：归属校验（belongsToCurrentAccount）在派发时逐条把关，
+  // 别人的队列项不会用当前会话发出去，只是不再整体卡住。
+  resumeOutboxAfterAuth();
 
   showMessage(canManageContent.value ? t("auth.loginSuccess") : t("auth.loginSuccessLimited"));
 
-  const redirect = typeof route.query.redirect === "string" && route.query.redirect.startsWith("/")
-    ? route.query.redirect
-    : { name: "dashboard" };
+  // 仅接受站内路径：必须以单个 "/" 开头（"//" 是协议相对 URL，会指向外部
+  // 站点），也不接受 "/\..." 之类变体。
+  const rawRedirect = typeof route.query.redirect === "string" ? route.query.redirect : "";
+  const redirect =
+    /^\/(?!\/)[^\\]*$/.test(rawRedirect) ? rawRedirect : { name: "dashboard" };
   router.push(redirect);
 }
 

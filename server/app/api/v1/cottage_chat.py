@@ -22,7 +22,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
@@ -186,6 +186,12 @@ def _to_response(
 
 
 def _visible_message_query(db: Session):
+    # 可见 = 已释放，或“到期但尚未释放”的未来消息：到期后消息本就应该出现在
+    # 收件人的会话里，而释放动作只发生在写侧调用（POST /chat/read 等）。如果
+    # 历史查询只认 released_at，收件人恰好 WebSocket 未连上时，释放广播无人
+    # 接收、客户端也不会重新拉取历史，消息会被静默吞掉（服务端却已标记已读）。
+    # 与 chat_state 的未读口径保持一致；未到期的消息依旧不可见。
+    now = datetime.now(timezone.utc)
     return (
         db.query(ChatMessage)
         .options(
@@ -194,7 +200,10 @@ def _visible_message_query(db: Session):
         )
         .filter(
             ChatMessage.deleted_at.is_(None),
-            ChatMessage.released_at.is_not(None),
+            or_(
+                ChatMessage.released_at.is_not(None),
+                ChatMessage.visible_at <= now,
+            ),
         )
     )
 
@@ -411,10 +420,13 @@ def list_messages(
 ) -> ChatHistoryResponse:
     ensure_partner(current_user)
 
-    released = release_due_future_messages(db)
-    if released:
-        db.commit()
-
+    # Pure read, like every other GET: A GET must never mutate state. Past
+    # their visible_at, future messages already count as visible in
+    # _visible_message_query, so history fetches no longer depend on the
+    # release broadcast reaching the recipient over the websocket — a client
+    # whose socket registered late (or never) still sees due messages when it
+    # pulls history. The write-side calls (POST /chat/read on page load,
+    # POST /chat/messages on send) still run the actual release + broadcast.
     query = _visible_message_query(db)
     if before_id is not None:
         query = query.filter(ChatMessage.id < before_id)
@@ -813,17 +825,23 @@ def chat_state(
     current_user: User = Depends(get_current_user),
 ) -> ChatStateResponse:
     ensure_partner(current_user)
-    released = release_due_future_messages(db)
-    if released:
-        db.commit()
+    # Pure read: a GET must not mutate state. Future messages that are due but
+    # not yet released are still counted as unread here (visible_at <= now) so
+    # the badge stays correct until a partner's next write-side call
+    # (POST /chat/read, /chat/messages …) runs the actual release. Otherwise a
+    # link previewer crawling this URL would trip the release as a side effect.
     counterpart = resolve_counterpart(db, current_user)
+    now = datetime.now(timezone.utc)
     unread = (
         db.query(func.count(ChatMessage.id))
         .filter(
             ChatMessage.sender_id != current_user.id,
             ChatMessage.read_at.is_(None),
             ChatMessage.deleted_at.is_(None),
-            ChatMessage.released_at.is_not(None),
+            or_(
+                ChatMessage.released_at.is_not(None),
+                ChatMessage.visible_at <= now,
+            ),
         )
         .scalar()
         or 0

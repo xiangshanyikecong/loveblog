@@ -19,6 +19,7 @@ import { computed, ref } from "vue";
 import {
   deletePushSubscription,
   fetchPushPublicKey,
+  fetchPushSubscriptions,
   markNotificationRead,
   savePushSubscription
 } from "./api";
@@ -63,6 +64,11 @@ async function getRegistration() {
   if (!("serviceWorker" in navigator)) {
     throw new Error(t("pwa.swUnsupported"));
   }
+  // 开发模式刻意不注册 sw.js（见 initPwa）：此时 navigator.serviceWorker.ready
+  // 会永远挂起，必须立刻报错，让推送按钮及时恢复可用而不是卡在 pushBusy。
+  if (!import.meta.env.PROD) {
+    throw new Error(t("pwa.swDisabledInDev"));
+  }
   const registration = await navigator.serviceWorker.ready;
   serviceWorkerReady.value = true;
   return registration;
@@ -99,6 +105,98 @@ async function syncBrowserSubscription() {
   hasPushSubscription.value = Boolean(subscription);
 }
 
+function subscriptionPayload(subscription) {
+  const json = subscription.toJSON();
+  return {
+    endpoint: json.endpoint,
+    expiration_time: json.expirationTime ?? null,
+    keys: {
+      p256dh: json.keys?.p256dh || "",
+      auth: json.keys?.auth || ""
+    },
+    user_agent: window.navigator.userAgent
+  };
+}
+
+/**
+ * 把浏览器里已经存在的推送订阅补登记给服务端。
+ *
+ * 两种时序会让「浏览器有订阅、服务端没有记录」：
+ * 1. 从备份恢复到空库——出于安全，归档里的 push 凭据行一律不导入（见
+ *    server/app/api/v1/export.py），Android 会在启动时重发 FCM token，web 端
+ *    此前只能等用户关掉再打开推送，期间界面显示已开启而推送其实永久失效；
+ * 2. 换账号后浏览器仍保留上一个账号的订阅——服务端按归属保护拒绝改绑（409），
+ *    新账号从此收不到推送。
+ *
+ * 归属保护保持不变：本地订阅被服务端判为「属于其它账号」时，注销它并为当前账号
+ * 申请一个全新的订阅，而不是把别人的 endpoint 抢过来。
+ * 任何网络/未登录错误都不会注销本地订阅。
+ */
+export async function ensureBrowserSubscriptionRegistered() {
+  if (!pushSupported.value) {
+    return false;
+  }
+
+  let registration;
+  let subscription;
+  try {
+    registration = await getRegistration();
+    subscription = await registration.pushManager.getSubscription();
+  } catch {
+    // 开发模式不注册 Service Worker，推送本就不起作用。
+    return false;
+  }
+
+  hasPushSubscription.value = Boolean(subscription);
+  if (!subscription || window.Notification?.permission !== "granted") {
+    return false;
+  }
+
+  const endpoint = subscription.toJSON()?.endpoint;
+  try {
+    const list = await fetchPushSubscriptions();
+    if ((list?.items || []).some((item) => item.endpoint === endpoint)) {
+      return false;
+    }
+  } catch {
+    // 未登录 / 网络异常：保持现状，绝不能因此破坏本地订阅。
+    return false;
+  }
+
+  try {
+    await savePushSubscription(subscriptionPayload(subscription));
+    return true;
+  } catch (error) {
+    const detail = error?.response?.status === 409 ? error.response?.data?.detail : null;
+    if (detail?.code !== "push_endpoint_owned_by_other_account") {
+      return false;
+    }
+    await subscription.unsubscribe().catch(() => {});
+    hasPushSubscription.value = false;
+
+    const config = await fetchPushPublicKey().catch(() => null);
+    if (!config?.enabled || !config?.public_key) {
+      return false;
+    }
+    const fresh = await registration.pushManager
+      .subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(config.public_key)
+      })
+      .catch(() => null);
+    if (!fresh) {
+      return false;
+    }
+    try {
+      await savePushSubscription(subscriptionPayload(fresh));
+      hasPushSubscription.value = true;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
 export async function initPwa(router) {
   if (initialized) {
     return;
@@ -120,7 +218,10 @@ export async function initPwa(router) {
     isInstalled.value = true;
   });
 
-  if ("serviceWorker" in navigator) {
+  // Register only in production: sw.js serves same-origin requests cache-first,
+  // which in dev returns stale Vite modules after every code change and blanks
+  // the page until the worker is manually unregistered.
+  if ("serviceWorker" in navigator && import.meta.env.PROD) {
     try {
       await navigator.serviceWorker.register("/sw.js");
       await syncBrowserSubscription();
@@ -158,7 +259,11 @@ export async function refreshPushState() {
     await syncBrowserSubscription();
   } catch {
     hasPushSubscription.value = false;
+    return;
   }
+  // 刷新状态时顺带补登记：恢复备份、换账号之后进入通知设置页即可自愈，
+  // 不再需要用户手动关掉再打开推送。
+  await ensureBrowserSubscriptionRegistered().catch(() => false);
 }
 
 export async function promptInstall() {
@@ -186,6 +291,10 @@ export async function enablePushNotifications() {
       throw new Error(t("pwa.pushServerOff"));
     }
 
+    // 先确认 Service Worker 注册可用，再申请系统通知权限：
+    // 注册不可用（如开发模式）时直接快速失败，不弹无意义的权限框。
+    const registration = await getRegistration();
+
     const permission =
       window.Notification.permission === "granted"
         ? "granted"
@@ -195,7 +304,6 @@ export async function enablePushNotifications() {
       throw new Error(t("pwa.permissionDenied"));
     }
 
-    const registration = await getRegistration();
     let subscription = await registration.pushManager.getSubscription();
     if (!subscription) {
       subscription = await registration.pushManager.subscribe({
@@ -204,16 +312,8 @@ export async function enablePushNotifications() {
       });
     }
 
-    const json = subscription.toJSON();
-    await savePushSubscription({
-      endpoint: json.endpoint,
-      expiration_time: json.expirationTime ?? null,
-      keys: {
-        p256dh: json.keys?.p256dh || "",
-        auth: json.keys?.auth || ""
-      },
-      user_agent: window.navigator.userAgent
-    });
+    const json = subscriptionPayload(subscription);
+    await savePushSubscription(json);
     hasPushSubscription.value = true;
   } finally {
     pushBusy.value = false;

@@ -79,6 +79,35 @@ class ThirdPartyNoticeGeneratorTests(unittest.TestCase):
         self.assertEqual(generator.license_from_files([("LICENSE", apache_text)]), "Apache-2.0")
         self.assertEqual(generator.license_from_files([("NOTICE", "custom legal notice")]), "NOASSERTION")
 
+    def test_notice_fence_outgrows_fences_inside_the_text(self) -> None:
+        self.assertEqual(generator.fence_for("plain notice"), "```")
+        self.assertEqual(generator.fence_for("outer\n```\ninner\n```"), "````")
+        self.assertEqual(generator.fence_for("longest ````` run"), "``````")
+
+    def test_rendered_notice_keeps_nested_fences_literal(self) -> None:
+        record = generator.PackageRecord(
+            "pillow",
+            "12.3.0",
+            "MIT-CMU",
+            "https://github.com/python-pillow/Pillow",
+            license_files=[("LICENSE", "PIL license\n```\nBDF README\n```\nPCF README")],
+        )
+        section = generator.license_text_section([record])
+        self.assertIn("````text\nPIL license", section)
+        self.assertEqual(section.count("````"), 2)
+        self.assertEqual(section.count("```text"), 1)
+
+    def test_curated_texts_cover_packages_without_a_license_file(self) -> None:
+        without_text = generator.PackageRecord("saxes", "6.0.0", "ISC", "https://github.com/lddubeau/saxes")
+        texts = generator.curated_texts([without_text])
+        self.assertEqual([label for label, _ in texts], ["saxes 6.0.0 (LICENSE)"])
+        self.assertIn("The ISC License", texts[0][1])
+
+        with_text = generator.PackageRecord(
+            "saxes", "6.0.0", "ISC", "https://github.com/lddubeau/saxes", license_files=[("LICENSE", "The ISC License")]
+        )
+        self.assertEqual(generator.curated_texts([with_text]), [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -18,6 +18,8 @@
 import axios from "axios";
 import { t } from "../locales";
 import { compressImage } from "../utils/imageCompress";
+import { OutboxQueuedError, captureRequestOwner, enqueueFailedRequest, hasUnfinishedForResource, matchQueueable } from "./offline/outbox";
+import { isPublicAssetPath, markPublicContent } from "./offline/snapshots";
 
 function isAbsoluteUrl(value) {
   return /^(?:[a-z]+:)?\/\//i.test(value);
@@ -30,7 +32,10 @@ function hasCustomScheme(value) {
 const SAFE_REMOTE_ASSET_PROTOCOLS = new Set(["http:", "https:"]);
 
 function isSafeInlineAssetUrl(value) {
-  return /^(?:blob:|data:(?:image|audio|video)\/)/i.test(value);
+  // Image allowlist is bitmap-only: data:image/svg+xml is deliberately
+  // rejected because SVG is a script-execution vector if it is ever handed
+  // to a navigation/iframe sink. Audio/video data URLs cannot execute script.
+  return /^(?:blob:|data:(?:image\/(?:png|gif|jpe?g|webp|avif)|audio\/|video\/))/i.test(value);
 }
 
 function trimTrailingSlash(value) {
@@ -92,6 +97,33 @@ function buildAssetUrl(pathname, search = "", hash = "") {
   return new URL(suffix, assetBaseOrigin).toString();
 }
 
+// 缓存标记：只有被应用**主动登记为公开**的上传资源才带上（登记条件见
+// offline/snapshots.js 的 markPublicContent——响应里 visibility === "public"
+// 且不需要密码，与请求头无关）。sw.js 据此判定能否落盘，未标记的 /uploads/
+// 一律不进任何缓存，密码保护内容因此不可能被留在本机。
+export const PUBLIC_ASSET_CACHE_PARAM = "love_cache";
+
+function withPublicCacheMark(pathname, search = "") {
+  if (!isPublicAssetPath(normalizeAssetPath(pathname))) return search;
+  if (new URLSearchParams(search.replace(/^\?/, "")).get(PUBLIC_ASSET_CACHE_PARAM) === "public") {
+    return search;
+  }
+  return `${search}${search ? "&" : "?"}${PUBLIC_ASSET_CACHE_PARAM}=public`;
+}
+
+function splitAssetReference(rawPath) {
+  const raw = String(rawPath || "");
+  const hashIndex = raw.indexOf("#");
+  const hash = hashIndex >= 0 ? raw.slice(hashIndex) : "";
+  const withoutHash = hashIndex >= 0 ? raw.slice(0, hashIndex) : raw;
+  const queryIndex = withoutHash.indexOf("?");
+  return {
+    pathname: queryIndex >= 0 ? withoutHash.slice(0, queryIndex) : withoutHash,
+    search: queryIndex >= 0 ? withoutHash.slice(queryIndex) : "",
+    hash,
+  };
+}
+
 export function resolveApiUrl(path = "") {
   if (!path) {
     return apiBaseURL;
@@ -143,7 +175,7 @@ export function resolveAssetUrl(path = "") {
       if (!isInternalAssetPath(parsed.pathname)) {
           return rawPath;
       }
-      return buildAssetUrl(parsed.pathname, parsed.search, parsed.hash);
+      return buildAssetUrl(parsed.pathname, withPublicCacheMark(parsed.pathname, parsed.search), parsed.hash);
     } catch {
       return rawPath;
     }
@@ -153,10 +185,19 @@ export function resolveAssetUrl(path = "") {
     return "";
   }
 
-  return buildAssetUrl(rawPath);
+  const reference = splitAssetReference(rawPath);
+  return buildAssetUrl(
+    reference.pathname,
+    withPublicCacheMark(reference.pathname, reference.search),
+    reference.hash,
+  );
 }
 
 export function rewriteAssetUrlsInHtml(html = "") {
+  // SECURITY: this parses the input with innerHTML. The caller MUST pass
+  // already-sanitized HTML (the article view sanitizes with DOMPurify before
+  // calling this). Never feed raw server/user HTML through here — do the
+  // sanitization first or extend this function to sanitize internally.
   const rawHtml = String(html || "");
   if (!rawHtml || typeof document === "undefined") {
     return rawHtml;
@@ -167,7 +208,16 @@ export function rewriteAssetUrlsInHtml(html = "") {
 
   for (const element of container.querySelectorAll("img[src], source[src], video[src], audio[src]")) {
     if (element.hasAttribute("src")) {
-      element.setAttribute("src", resolveAssetUrl(element.getAttribute("src") || ""));
+      const raw = element.getAttribute("src") || "";
+      element.setAttribute("src", resolveAssetUrl(raw));
+      // External (cross-origin) images become a tracking pixel: they leak the
+      // viewer's IP and visit time to the remote host. Referrer-Policy already
+      // limits the referer on the page level; no-referrer on the request
+      // itself keeps the host from seeing even the origin when a third-party
+      // <img> is embedded in article HTML.
+      if (isAbsoluteUrl(raw) && !isInternalAssetPath(new URL(raw, runtimeOrigin || "http://localhost").pathname)) {
+        element.setAttribute("referrerpolicy", "no-referrer");
+      }
     }
   }
 
@@ -186,7 +236,77 @@ export function rewriteAssetUrlsInHtml(html = "") {
 
 export const api = axios.create({
   baseURL: apiBaseURL,
-  withCredentials: true
+  withCredentials: true,
+  // 弱网下请求不再无限悬挂；上传等长请求在各上传函数里单独放宽。
+  timeout: 15000
+});
+
+// 离线写入队列（P1）：白名单内的创建类写请求在发出前就带上幂等键，
+// 断网失败入队后重放复用同一个键，服务端保证不重复创建。
+// 与 web/public/sw.js 的 API_READONLY_CACHE 一一对应：Service Worker 只缓存这批
+// 只读接口的响应，也只有它们需要带上账号标记 love_uid，让缓存键天然按账号隔离
+// （登出后 love_uid 被移除，请求不再带标记 → 既不会被缓存，也命中不了上一个
+// 会话留下的条目）。服务端忽略未知查询参数，标记不改变任何接口行为。
+const SESSION_SCOPED_READ_PATHS = [
+  /^\/v1\/dashboard$/,
+  /^\/v1\/timeline$/,
+  /^\/v1\/timeline\/memories$/,
+  /^\/v1\/articles$/,
+  /^\/v1\/articles\/[^/]+$/,
+  /^\/v1\/albums$/,
+  /^\/v1\/albums\/[^/]+$/,
+  /^\/v1\/checkins$/,
+];
+
+function sessionScopedReadPath(url) {
+  const raw = String(url || "").split("?")[0].split("#")[0];
+  const base = apiBaseURL === "/" ? "" : String(apiBaseURL).replace(/\/+$/, "");
+  const path = base && raw.startsWith(base) ? raw.slice(base.length) : raw;
+  return SESSION_SCOPED_READ_PATHS.some((pattern) => pattern.test(path)) ? path : null;
+}
+
+/** 给会被离线缓存的只读 GET 追加当前账号标记（未登录时原样返回）。 */
+export function withSessionCacheMark(config) {
+  if (String(config?.method || "get").toLowerCase() !== "get") return config;
+  if (!sessionScopedReadPath(config?.url)) return config;
+  const uid = globalThis.localStorage?.getItem("love_uid") || "";
+  if (!uid || /[?&]love_uid=/.test(String(config.url))) return config;
+  const joiner = String(config.url).includes("?") ? "&" : "?";
+  return { ...config, url: `${config.url}${joiner}love_uid=${encodeURIComponent(uid)}` };
+}
+
+api.interceptors.request.use(async (config) => {
+  const kind = matchQueueable(config?.method, config?.url);
+  if (kind?.needsKey) {
+    // 调用方自带幂等键时也要接进 __outboxKey：入队只读这个字段，漏接会让重放
+    // 挂上一把新键，服务端把同一篇内容再建一遍（首次请求其实已经建好了）。
+    const callerKey = config.headers["Idempotency-Key"];
+    if (callerKey) {
+      config.__outboxKey = String(callerKey);
+    } else {
+      config.__outboxKey =
+        typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `outbox-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      config.headers["Idempotency-Key"] = config.__outboxKey;
+    }
+  }
+  if (kind) {
+    // 身份在发出的那一刻定死，不在失败入队时现读（可能已经换过账号，§4.2）。
+    config.__outboxUid = captureRequestOwner();
+    // 同资源串行（§6.2）：队列里还有没跑完的同资源项时，这条"在线直发"也必须
+    // 进队列排在它后面。否则用户在旧更新还在重放时点了删除，删除先到服务端，
+    // 队列里那条旧更新随后重放就撞上"文章已删除"。重放自身（__outboxSkip）跳过，
+    // 不然它会在自己的队列项面前再排一条。
+    if (!config.__outboxSkip && (await hasUnfinishedForResource(config, config.__outboxUid))) {
+      const item = await enqueueFailedRequest(kind, config);
+      // 队列没收下（FormData、受保护载荷、归属不明）时不能吞掉这次发送：写入
+      // 既没落队列也没发出去，用户看到的是"保存成功"却是丢稿。此时宁可让顺序
+      // 冒一次险，也把请求发出去。
+      if (item) throw new OutboxQueuedError(kind.kind, item);
+    }
+  }
+  return withSessionCacheMark(config);
 });
 
 let unauthorizedHandler = () => {};
@@ -231,13 +351,34 @@ api.interceptors.response.use(
   (response) => {
     return response;
   },
-  (error) => {
+  async (error) => {
     if (shouldInvalidateSession(error)) {
       unauthorizedHandler();
+    }
+    // 网络类失败 + 白名单写操作 + 未标记跳过 → 入队并返回特殊的
+    // OutboxQueuedError，调用方通过 isOutboxQueued() 识别「已存入待同步
+    // 队列」，给出与普通失败不同的提示。
+    const config = error?.config;
+    if (config && !config.__outboxSkip && isNetworkFailure(error)) {
+      const kind = matchQueueable(config.method, config.url);
+      if (kind) {
+        const item = await enqueueFailedRequest(kind, config);
+        if (item) return Promise.reject(new OutboxQueuedError(kind.kind, item));
+      }
     }
     return Promise.reject(error);
   }
 );
+
+function isNetworkFailure(error) {
+  // 拿到 HTTP 响应说明服务器可达，失败原因不是断网，不进入离线队列。
+  return !error?.response;
+}
+
+/** 调用方用它区分「已离线入队」与真实失败，展示对应的友好提示。 */
+export function isOutboxQueued(error) {
+  return error instanceof OutboxQueuedError || error?.name === "OutboxQueuedError";
+}
 
 export async function fetchDashboard() {
   const { data } = await api.get("/v1/dashboard");
@@ -256,6 +397,8 @@ export async function createEvent(payload) {
 
 export async function fetchArticles(params = {}) {
   const { data } = await api.get("/v1/articles", { params });
+  // 公开文章的封面等资源登记为「可缓存」，见 offline/snapshots.js。
+  markPublicContent(data);
   return data;
 }
 
@@ -268,6 +411,9 @@ export async function fetchArticle(aid, { password = "" } = {}) {
   // Persist the server-issued ETag (the article's current version) so the
   // editor can pass `If-Match` on the next save and detect co-edit conflicts.
   data.__etag = parseEtagHeader(responseHeaders?.etag) ?? data.version ?? null;
+  // 登记依据是响应里的 visibility，与是否带过密码无关：带密码取回的内容
+  // visibility 为 password_protected，不会进登记表，因此永不参与缓存。
+  markPublicContent(data);
   return data;
 }
 
@@ -277,6 +423,7 @@ export async function fetchAlbum(albId, { password = "" } = {}) {
     headers,
     skipAuthInvalidation: true
   });
+  markPublicContent(data);
   return data;
 }
 
@@ -286,13 +433,28 @@ export async function fetchDrafts() {
   return { ...data, items: (data.items || []).filter(a => a.status !== "Published") };
 }
 
-export async function createArticle(payload) {
-  const { data } = await api.post("/v1/articles", payload);
+/**
+ * 创建文章。`localId` 是本次创作的本地句柄（编辑器作用域，如 "new"）：离线
+ * 入队时随请求一起存进写队列，重放成功后由 outbox 记下「本地句柄 → 服务端
+ * aid」，后续保存才会改成更新而不是再建一篇。
+ *
+ * `protection` 声明**这次写入的内容**是否属于本机永不落盘的一类（密码保护/加密/
+ * 填了访问密码）。载荷里通常只有 `visibility`，服务端文章上的 `is_encrypted` 不
+ * 在里面——只判载荷会把「加密 + private」的正文写进 IndexedDB 明文队列（§2.1）。
+ * 只有调用方知道当前编辑态，所以密级由它绑定：传 `false` 才允许离线入队，
+ * 传 `true` 或不传（状态未确认）一律拒绝入队，联网后由用户重发。
+ */
+export async function createArticle(payload, { localId = null, protection = null } = {}) {
+  const config = {};
+  if (localId) config.__outboxLocalId = String(localId);
+  if (protection !== null) config.__outboxProtected = protection === true;
+  const { data } = await api.post("/v1/articles", payload, config);
   return data;
 }
 
 export async function fetchAlbums() {
   const { data } = await api.get("/v1/albums");
+  markPublicContent(data);
   return data;
 }
 
@@ -323,12 +485,22 @@ async function uploadImageWithCompression(file, endpoint) {
   const formData = new FormData();
   formData.append("file", payload);
 
-  const { data } = await api.post(endpoint, formData, {
+  const config = {
     headers: {
-      "Content-Type": "multipart/form-data"
+      "Content-Type": "multipart/form-data", timeout: 60000
     }
-  });
-  return data;
+  };
+  try {
+    const { data } = await api.post(endpoint, formData, config);
+    return data;
+  } catch (error) {
+    // 弱网自愈（设计 §7.2）：网络类失败自动重试一次。纯上传无副作用顺序
+    // 约束，最坏情况服务端多存一个孤儿文件；拿到 HTTP 响应或用户取消则
+    // 不重试。
+    if (error?.response || error?.code === "ERR_CANCELED") throw error;
+    const { data } = await api.post(endpoint, formData, config);
+    return data;
+  }
 }
 
 export async function createCheckin(payload) {
@@ -406,7 +578,7 @@ export async function uploadChatImage(file) {
   const formData = new FormData();
   formData.append("file", file);
   const { data } = await api.post("/v1/uploads/checkin", formData, {
-    headers: { "Content-Type": "multipart/form-data" }
+    headers: { "Content-Type": "multipart/form-data", timeout: 60000 }
   });
   return data;
 }
@@ -415,7 +587,7 @@ export async function uploadChatAudio(file) {
   const formData = new FormData();
   formData.append("file", file);
   const { data } = await api.post("/v1/uploads/chat-audio", formData, {
-    headers: { "Content-Type": "multipart/form-data" }
+    headers: { "Content-Type": "multipart/form-data", timeout: 60000 }
   });
   return data;
 }
@@ -424,7 +596,7 @@ export async function uploadChatEncryptedMedia(blob, filename = "encrypted.enc")
   const formData = new FormData();
   formData.append("file", blob, filename);
   const { data } = await api.post("/v1/uploads/chat-encrypted-media", formData, {
-    headers: { "Content-Type": "multipart/form-data" }
+    headers: { "Content-Type": "multipart/form-data", timeout: 60000 }
   });
   return data;
 }
@@ -640,7 +812,7 @@ export async function uploadWatchVideo(file, onProgress) {
   const formData = new FormData();
   formData.append("file", file);
   const { data } = await api.post("/v1/cottage/watch/sources/upload", formData, {
-    headers: { "Content-Type": "multipart/form-data" },
+    headers: { "Content-Type": "multipart/form-data", timeout: 60000 },
     onUploadProgress: (e) => {
       if (onProgress && e.total) {
         onProgress(Math.round((e.loaded / e.total) * 100));
@@ -783,7 +955,7 @@ export async function uploadFile(file, destination = "avatars") {
 
   const { data } = await api.post(`/v1/uploads/${destination}`, formData, {
     headers: {
-      "Content-Type": "multipart/form-data"
+      "Content-Type": "multipart/form-data", timeout: 60000
     }
   });
   return data;
@@ -824,13 +996,18 @@ export async function fetchStorageStats() {
   return data;
 }
 
-export async function updateArticle(aid, payload, { ifMatch } = {}) {
+export async function updateArticle(aid, payload, { ifMatch, protection = null } = {}) {
   const headers = {};
   if (ifMatch !== undefined && ifMatch !== null && ifMatch !== "") {
     headers["If-Match"] = String(ifMatch);
   }
+  // `protection` 同 createArticle：正文类写入必须由调用方绑定密级，未声明视为未知
+  // 并按受保护处理（§2.1）。这里不能塞进 config 之外的地方——离线入队读的正是
+  // 请求配置上的这个标记。
+  const config = { headers };
+  if (protection !== null) config.__outboxProtected = protection === true;
   try {
-    const { data, headers: responseHeaders } = await api.put(`/v1/articles/${aid}`, payload, { headers });
+    const { data, headers: responseHeaders } = await api.put(`/v1/articles/${aid}`, payload, config);
     data.__etag = parseEtagHeader(responseHeaders?.etag);
     return data;
   } catch (error) {
@@ -838,13 +1015,15 @@ export async function updateArticle(aid, payload, { ifMatch } = {}) {
   }
 }
 
-export async function patchArticle(aid, payload, { ifMatch } = {}) {
+export async function patchArticle(aid, payload, { ifMatch, protection = null } = {}) {
   const headers = {};
   if (ifMatch !== undefined && ifMatch !== null && ifMatch !== "") {
     headers["If-Match"] = String(ifMatch);
   }
+  const config = { headers };
+  if (protection !== null) config.__outboxProtected = protection === true;
   try {
-    const { data, headers: responseHeaders } = await api.patch(`/v1/articles/${aid}`, payload, { headers });
+    const { data, headers: responseHeaders } = await api.patch(`/v1/articles/${aid}`, payload, config);
     data.__etag = parseEtagHeader(responseHeaders?.etag);
     return data;
   } catch (error) {
@@ -1091,7 +1270,7 @@ export async function restorePreflight(file) {
   const formData = new FormData();
   formData.append("file", file);
   const { data } = await api.post("/v1/export/restore/preflight", formData, {
-    headers: { "Content-Type": "multipart/form-data" }
+    headers: { "Content-Type": "multipart/form-data", timeout: 60000 }
   });
   return data;
 }
@@ -1100,7 +1279,7 @@ export async function restoreBackup(file) {
   const formData = new FormData();
   formData.append("file", file);
   const { data } = await api.post("/v1/export/restore", formData, {
-    headers: { "Content-Type": "multipart/form-data" }
+    headers: { "Content-Type": "multipart/form-data", timeout: 60000 }
   });
   return data;
 }
@@ -1119,7 +1298,7 @@ export async function uploadCapsuleMedia(file, onProgress) {
   const formData = new FormData();
   formData.append("file", file);
   const { data } = await api.post("/v1/uploads/capsule", formData, {
-    headers: { "Content-Type": "multipart/form-data" },
+    headers: { "Content-Type": "multipart/form-data", timeout: 60000 },
     onUploadProgress: (e) => {
       if (onProgress && e.total) {
         onProgress(Math.round((e.loaded / e.total) * 100));
@@ -1374,7 +1553,7 @@ export async function uploadLocalTrack(file, meta = {}) {
   if (meta.duration_ms != null) formData.append("duration_ms", String(meta.duration_ms));
   if (meta.cover_url) formData.append("cover_url", meta.cover_url);
   const { data } = await api.post("/v1/cottage/listen/local-tracks", formData, {
-    headers: { "Content-Type": "multipart/form-data" }
+    headers: { "Content-Type": "multipart/form-data", timeout: 60000 }
   });
   return data; // SongMeta
 }

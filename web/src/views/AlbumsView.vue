@@ -17,6 +17,9 @@
 
 <template>
   <div class="content-section">
+    <p v-if="staleFrom" class="offline-stale-notice" role="status">
+      {{ $t('offline.staleNotice', { time: new Date(staleFrom).toLocaleString() }) }}
+    </p>
     <ModuleTabs :items="contentTabs" :label="t('albums.tabAriaLabel')" />
 
     <article class="glass-card section-block">
@@ -95,7 +98,7 @@
         class="glass-card section-block album-card"
         @click="goToAlbum(item.alb_id)"
       >
-        <img v-if="item.cover_url" :src="resolveAssetUrl(item.cover_url)" :alt="item.title" class="album-cover" />
+        <img v-if="item.cover_url" :src="resolveAssetUrl(item.cover_url)" :alt="item.title" class="album-cover" loading="lazy" />
         <p class="entity-title">{{ item.title }}</p>
         <p class="entity-desc">{{ t('albums.mediaCount', { n: item.media_count }) }}</p>
         <p class="entity-desc">{{ item.description || t('albums.noDescription') }}</p>
@@ -119,6 +122,7 @@ import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import ModuleTabs from "../components/ModuleTabs.vue";
 import { fetchAlbums, createAlbum, resolveAssetUrl, uploadAlbumImage } from "../lib/api";
+import { loadSnapshot, saveSnapshot } from "../lib/offline/snapshots";
 import { parseError, formatFileSize, parseTags } from "../utils/helpers";
 import { useAuth } from "../stores/auth";
 
@@ -127,6 +131,8 @@ const showMessage = inject("showMessage");
 const { canManageContent } = useAuth();
 const { t } = useI18n();
 const albums = ref([]);
+// 离线快照回退时记录数据时间（null 表示展示的是实时数据）。
+const staleFrom = ref(null);
 const contentTabs = [
   { label: t("albums.tabArticles"), to: "/articles" },
   { label: t("albums.tabAlbums"), to: "/albums" },
@@ -159,9 +165,21 @@ const albumUploadPreview = reactive({
 
 async function loadAlbums() {
   try {
+    // 封口判据要用它（§7.1）：这份响应的密级只代表「请求发出那一刻」的状态，
+    // 之后用户把内容改成密码保护时，还在途的旧响应必须写不进快照。
+    const requestedAt = Date.now();
     const data = await fetchAlbums();
     albums.value = data.items || [];
+    await saveSnapshot("albums", data, { issuedAt: requestedAt });
+    staleFrom.value = null;
   } catch (error) {
+    // 离线/请求失败时退回最近一份快照，明确标注数据时间。
+    const snapshot = await loadSnapshot("albums");
+    if (snapshot) {
+      albums.value = snapshot.payload.items || [];
+      staleFrom.value = snapshot.fetchedAt;
+      return;
+    }
     showMessage(parseError(error));
   }
 }

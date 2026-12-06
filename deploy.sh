@@ -4,7 +4,7 @@
 # Love Journal 生产环境部署脚本
 # ============================================
 
-set -eu  # 遇到错误立即退出；引用未定义变量也视为错误
+set -euo pipefail  # 遇错即退；未定义变量视为错误；管道任一环失败即整体失败（防 pg_dump 失败被 gzip 掩盖成"备份成功"）
 
 # 无论从哪里调用，都以脚本所在目录作为 Compose 项目根目录。
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -394,6 +394,21 @@ mkdir -p server/uploads/{albums,articles,avatars,timeline,videos}
 mkdir -p server/backups
 mkdir -p nginx/ssl nginx/ssl-challenge nginx/certbot/etc
 mkdir -p nginx/conf.d
+# backend 容器以非 root uid 10001 运行（见 server/Dockerfile），两个 bind mount
+# 的属主必须与之匹配，否则容器无法写上传/备份目录。以 root 执行时自动修正；
+# 非 root 执行（如 docker 组用户）则校验属主并给出修复指引。
+UPLOAD_UID="$(stat -c %u server/uploads 2>/dev/null || echo 0)"
+BACKUP_UID="$(stat -c %u server/backups 2>/dev/null || echo 0)"
+if [ "$(id -u)" = "0" ]; then
+    chown -R 10001:10001 server/uploads server/backups
+elif [ "$UPLOAD_UID" = "10001" ] && [ "$BACKUP_UID" = "10001" ]; then
+    echo -e "${GREEN}✅ server/uploads、server/backups 属主已是 uid 10001${NC}"
+else
+    echo -e "${RED}❌ server/uploads / server/backups 属主不是 10001（backend 容器以该 uid 运行），且未以 root 执行。${NC}"
+    echo "   请运行: sudo chown -R 10001:10001 server/uploads server/backups"
+    echo "   （或在 compose 中用 BACKEND_UID/BACKEND_GID 匹配目录当前属主）"
+    exit 1
+fi
 # love-journal.conf include 的片段文件缺失会让 nginx 容器启动即崩溃，且要等
 # 镜像拉取完、健康检查超时后才暴露——这里提前快速失败并给出修复指引。
 for snippet in $(grep -hoE '/etc/nginx/snippets/[A-Za-z0-9._-]+' nginx/conf.d/*.conf 2>/dev/null | sort -u); do
@@ -456,10 +471,11 @@ if [ -d "server/uploads" ] && [ "$(ls -A server/uploads)" ]; then
     # 备份轮换：仅保留最近 5 份部署快照，避免长期累积占满磁盘。
     # 目录名含固定格式时间戳，字典序降序即时间从新到旧。
     KEEP_COUNT=5
+    # 无旧快照时 ls 返回非零，pipefail 下需显式容忍（轮换是尽力而为）。
     ls -1d backups/uploads_* 2>/dev/null | sort -r | tail -n +$((KEEP_COUNT + 1)) | while IFS= read -r old; do
         echo -e "${YELLOW}🗑️  清理旧部署快照：$old${NC}"
         rm -rf "$old"
-    done
+    done || true
 fi
 
 # 先拉取/构建新版本。旧容器保持运行，拉取或构建失败时不会主动制造停机。
@@ -527,6 +543,8 @@ if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'love-postgres-prod'; 
     if docker exec love-postgres-prod sh -c \
         'pg_dump -U "${POSTGRES_USER:-love}" -d "${POSTGRES_DB:-love_node}"' \
         | gzip > "$PREDEPLOY_DB_FILE"; then
+        # 全库 dump 含全部用户数据，收紧为仅属主可读。
+        chmod 600 "$PREDEPLOY_DB_FILE"
         echo -e "${GREEN}✅ 数据库已备份到 ${PREDEPLOY_DB_FILE}${NC}"
     else
         # 备份失败不直接终止部署（例如 postgres 正处于恢复中的临时状态），
@@ -542,7 +560,7 @@ fi
 ls -1t "${PREDEPLOY_BACKUP_DIR}"/db_*.sql.gz 2>/dev/null | tail -n +6 | while IFS= read -r old; do
     echo -e "${YELLOW}🗑️  清理旧数据库备份：$old${NC}"
     rm -f "$old"
-done
+done || true
 
 # ---------- 迁移失败回滚 ----------
 # 新镜像启动失败（常见诱因：Alembic 迁移出错/健康检查不过）时，把部署前记录

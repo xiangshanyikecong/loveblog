@@ -153,6 +153,7 @@ import {
   patchArticle,
   rollbackArticleVersion,
 } from "../lib/api";
+import { removeArticleDraft } from "../lib/offline/drafts";
 import { confirmDialog } from "../lib/dialog";
 import { t } from "../locales";
 import { parseError, parseTags } from "../utils/helpers";
@@ -200,6 +201,8 @@ async function handleDelete(id) {
   if (!(await confirmDialog(t("adminArticles.confirmDelete"), { danger: true }))) return;
   try {
     await deleteArticle(id);
+    // 文章删除后本地草稿失去归属，一并清理（设计 §5.3）。
+    await removeArticleDraft(id);
     showMessage?.(t("adminArticles.deleteSuccess"));
     await loadArticles();
   } catch (error) {
@@ -244,7 +247,9 @@ async function submitEdit() {
       payload.password = editForm.password;
     }
     
-    await patchArticle(currentEditId, payload);
+    // 管理面板改的是**别人**的文章，列表响应不带 `is_encrypted`，加密状态无法确认
+    // （§2.1 默认拒绝）：一律按受保护处理，离线时不入本机队列，联网后由管理员重发。
+    await patchArticle(currentEditId, payload, { protection: true });
     showMessage?.(t("adminArticles.saveSuccess"));
     showModal.value = false;
     await loadArticles();

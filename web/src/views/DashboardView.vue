@@ -17,6 +17,9 @@
 
 <template>
   <div class="content-section">
+    <p v-if="staleNoticeFrom" class="offline-stale-notice" role="status">
+      {{ $t('offline.staleNotice', { time: new Date(staleNoticeFrom).toLocaleString() }) }}
+    </p>
     <section
       v-if="hasCouple"
       class="home-hero glass-card"
@@ -260,6 +263,7 @@ import EmptyState from "../components/EmptyState.vue";
 import LoveClockDisplay from "../components/LoveClockDisplay.vue";
 import MessageBoard from "../components/MessageBoard.vue";
 import { fetchDashboard, fetchMemories, resolveAssetUrl } from "../lib/api";
+import { loadSnapshot, saveSnapshot } from "../lib/offline/snapshots";
 import { useAuth } from "../stores/auth";
 import { eventGradient, eventStatusText, parseError } from "../utils/helpers";
 
@@ -303,6 +307,15 @@ function initialOf(member, fallback) {
 
 const busy = ref(false);
 const memories = ref([]);
+// 离线快照回退时记录数据时间（null 表示展示的是实时数据）。
+const staleFrom = ref(null);
+// 记忆摘要的快照时间戳独立跟踪：它的回退/提示不依赖 dashboard 请求的成败与先后。
+const memoriesStaleFrom = ref(null);
+const staleNoticeFrom = computed(() => {
+  const times = [staleFrom.value, memoriesStaleFrom.value].filter(Boolean);
+  // 取最早的一份快照时间：只要页面任一区块是离线数据，提示就按最旧的时间标注。
+  return times.length ? Math.min(...times) : null;
+});
 
 const validCountdownEvent = computed(() => {
   const now = new Date();
@@ -328,18 +341,34 @@ function onDayAdvance() {
   dashboard.love_clock.days += 1;
 }
 
+async function applyDashboardData(data) {
+  dashboard.love_clock = data.love_clock;
+  dashboard.stats = data.stats;
+  dashboard.couple = data.couple || { partner_a: null, partner_b: null };
+  dashboard.recent_events = data.recent_events || [];
+  dashboard.latest_articles = data.latest_articles || [];
+  dashboard.latest_albums = data.latest_albums || [];
+}
+
 async function reloadDashboard() {
   busy.value = true;
   try {
+    // 封口判据要用它（§7.1）：这份响应的密级只代表「请求发出那一刻」的状态，
+    // 之后用户把内容改成密码保护时，还在途的旧响应必须写不进快照。
+    const requestedAt = Date.now();
     const data = await fetchDashboard();
-    dashboard.love_clock = data.love_clock;
-    dashboard.stats = data.stats;
-    dashboard.couple = data.couple || { partner_a: null, partner_b: null };
-    dashboard.recent_events = data.recent_events || [];
-    dashboard.latest_articles = data.latest_articles || [];
-    dashboard.latest_albums = data.latest_albums || [];
+    await applyDashboardData(data);
+    await saveSnapshot("dashboard", data, { issuedAt: requestedAt });
+    staleFrom.value = null;
   } catch (error) {
-    showMessage(parseError(error), "error");
+    // 离线/请求失败时退回最近一份快照，明确标注数据时间。
+    const snapshot = await loadSnapshot("dashboard");
+    if (snapshot) {
+      await applyDashboardData(snapshot.payload);
+      staleFrom.value = snapshot.fetchedAt;
+    } else {
+      showMessage(parseError(error), "error");
+    }
   } finally {
     busy.value = false;
   }
@@ -348,12 +377,25 @@ async function reloadDashboard() {
 async function loadMemories() {
   if (!token.value) {
     memories.value = [];
+    memoriesStaleFrom.value = null;
     return;
   }
   try {
-    memories.value = await fetchMemories();
+    // 快照必须存原始响应：memories.value 是 Vue 响应式代理，IndexedDB 无法克隆。
+    // 封口判据要用它（§7.1）：这份响应的密级只代表「请求发出那一刻」的状态，
+    // 之后用户把内容改成密码保护时，还在途的旧响应必须写不进快照。
+    const requestedAt = Date.now();
+    const data = await fetchMemories();
+    memories.value = data;
+    memoriesStaleFrom.value = null;
+    await saveSnapshot("memories", data, { issuedAt: requestedAt });
   } catch {
-    // Keep the dashboard usable when the optional memory summary is unavailable.
+    // 可选的记忆摘要失败不阻塞首页：只要自己有快照就回退，按自身时间戳标注离线。
+    const snapshot = await loadSnapshot("memories");
+    if (snapshot) {
+      memories.value = snapshot.payload;
+      memoriesStaleFrom.value = snapshot.fetchedAt;
+    }
   }
 }
 
