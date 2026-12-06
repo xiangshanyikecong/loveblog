@@ -236,7 +236,7 @@ onMounted(load);
 }
 .gallery-card:hover {
   transform: translateY(-2px);
-  box-shadow: 0 12px 28px rgb(99 102, 241 / 0.16);
+  box-shadow: 0 12px 28px rgb(var(--brand-rgb) / 0.16);
 }
 .gallery-card-link {
   display: block;

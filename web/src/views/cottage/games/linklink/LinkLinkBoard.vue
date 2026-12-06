@@ -102,7 +102,7 @@ const cellsView = computed(() => {
   cursor: default;
 }
 .link-cell.pending {
-  box-shadow: 0 0 0 2px rgb(var(--brand-rgb) / );
+  box-shadow: 0 0 0 2px rgb(var(--brand-rgb) / 0.8);
 }
 .link-board.disabled .link-cell:not(.empty) { opacity: 0.75; }
 </style>

@@ -1052,7 +1052,7 @@ onMounted(() => {
   align-items: center;
   gap: 2rem;
   padding: 1.5rem;
-  background: linear-gradient(135deg, rgb(var(--brand-rgb) / 0.08), rgb(var(--brand-rgb) / ));
+  background: linear-gradient(135deg, rgb(var(--brand-rgb) / 0.08), rgb(var(--brand-rgb) / 0.08));
   border-radius: 16px;
   border: 1px solid rgb(var(--brand-rgb) / 0.2);
 }
@@ -1354,7 +1354,7 @@ onMounted(() => {
 /* Couple Avatars Admin Section */
 .couple-avatars-admin {
   background: linear-gradient(135deg, rgba(255, 182, 193, 0.08), rgba(173, 216, 230, 0.08));
-  border: 1px solid rgb(var(--brand-rgb) / );
+  border: 1px solid rgb(var(--brand-rgb) / 0.2);
   border-radius: 14px;
   padding: 1.5rem;
   margin-bottom: 0.75rem;

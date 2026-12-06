@@ -156,8 +156,8 @@ defineExpose({ showFloat });
   justify-content: center;
 }
 .undo-bar.ask {
-  background: rgb(var(--brand-rgb) / );
-  border: 1px solid rgb(var(--brand-rgb) / );
+  background: rgb(var(--brand-rgb) / 0.12);
+  border: 1px solid rgb(var(--brand-rgb) / 0.4);
   border-radius: 12px;
   padding: 0.4rem 0.8rem;
 }

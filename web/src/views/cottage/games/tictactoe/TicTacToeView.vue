@@ -339,8 +339,8 @@ onBeforeUnmount(() => {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .player-card.active {
-  border-color: rgb(var(--brand-rgb) / );
-  box-shadow: 0 6px 16px rgb(var(--brand-rgb) / );
+  border-color: rgb(var(--brand-rgb) / 0.8);
+  box-shadow: 0 6px 16px rgb(var(--brand-rgb) / 0.25);
 }
 .seat-mark {
   width: 24px;

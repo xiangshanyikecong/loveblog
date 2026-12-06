@@ -220,7 +220,7 @@ onBeforeUnmount(() => {
 }
 
 .pp-item:hover {
-  background: rgb(var(--brand-rgb) / );
+  background: rgb(var(--brand-rgb) / 0.14);
 }
 
 .pp-item:disabled {

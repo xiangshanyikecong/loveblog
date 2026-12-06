@@ -173,7 +173,7 @@ function onClick(event) {
 }
 .mark-x.last,
 .mark-o.last {
-  filter: drop-shadow(0 0 6px rgb(var(--brand-rgb) / ));
+  filter: drop-shadow(0 0 6px rgb(var(--brand-rgb) / 0.55));
 }
 .win-cell {
   fill: rgba(52, 211, 153, 0.22);
