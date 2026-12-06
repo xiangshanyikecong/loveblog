@@ -141,7 +141,7 @@ data class PushDiagnostics(
 1. 图文指引：Firebase 控制台 → 项目设置 → 服务账号 → 生成新私钥；
 2. 一键复制命令（把私钥 JSON 压成单行，bash 与 PowerShell 各一条，复制按钮）；
 3. 提示填入 `.env.production`（与 `docker-compose.prod.yml` 同目录，即生产栈读取的文件）：`FCM_PUSH_ENABLED=true`、`FCM_SERVICE_ACCOUNT_JSON=<单行>`；
-4. 提示重启（复制按钮）：`./deploy.sh`；向导若给出裸 compose 命令，必须写成 `docker compose --env-file .env.production -f docker-compose.prod.yml up -d backend`——不带 `--env-file` 时 Compose 读不到 `.env.production`，`FCM_PUSH_ENABLED` 会退回默认值 `false`，推送静默关闭。手敲这条命令还要求 `.env.production` 里**所有被 Compose 用到的值都不含 `$`、也没有 ` # 行内注释`**（`--env-file` 会展开 `$NAME` 把值截断，`$$` 也会被折叠成单个 `$`，还会把空白后的 `#` 当注释切掉，而 `deploy.sh` 是按字面写进去的；`up -d backend` 不重建数据库容器，两边取值一旦不同就连不上库），判断方法见 `DEPLOYMENT_GUIDE.md` 的「服务端配置（FCM / Android）」一节；不确定就直接用 `./deploy.sh`。
+4. 提示重启（复制按钮）：`./deploy.sh`；向导若给出裸 compose 命令，必须写成 `docker compose --env-file .env.production -f docker-compose.prod.yml up -d backend`——不带 `--env-file` 时 Compose 读不到 `.env.production`，`FCM_PUSH_ENABLED` 会退回默认值 `false`，推送静默关闭。手敲这条命令还有两个前提：一是先 `unset FCM_PUSH_ENABLED FCM_SERVICE_ACCOUNT_JSON`，两边的优先级是反的（脚本是文件覆盖 shell，`--env-file` 是进程环境覆盖文件），shell 里残留的 `FCM_PUSH_ENABLED=false` 会无声盖掉文件里的 `true`；二是 `.env.production` 要过 `DEPLOYMENT_GUIDE.md`「服务端配置（FCM / Android）」那节的手敲自检（七类差异：未加引号或双引号值里的 `$`、行内注释、值首尾空白、缺 `=`、非法变量名、引号值里的反斜杠、未闭合引号），因为 `--env-file` 会展开 `$NAME` 把值截断、把空白后的 `#` 当注释切掉、把 `\'` 吞成一个 `'`，而 `deploy.sh` 是按字面写进去的；`up -d backend` 不重建数据库容器，两边取值一旦不同就连不上库。判断方法见同一节；不确定就直接用 `./deploy.sh`。
 5. 【我已完成，重新检测】→ 重调 `/push/status`，`enabled=true` 才放行（unknown 时允许"跳过检测，继续"并提示最终以实际收推为准）。
 
 **S3 客户端配置（若 `firebaseInitialized=false`）**：
