@@ -36,11 +36,51 @@ const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 快照最长保留 7 天
 /** 服务端可见性枚举里唯一表示「需要密码才能看」的值。 */
 const PROTECTED_VISIBILITY = "password_protected";
 
+// ---- 可见性枚举归一化（设计文档 §2.1、§7.1）----
+//
+// 服务端有两套拼法：文章/相册用小写下划线（ContentVisibility：private /
+// partners_only / guest_viewable / public / password_protected），时光轴与
+// 活动用首字母大写（Visibility：Public / PartnersOnly / Encrypted），而且
+// 后者的响应**没有 is_encrypted 字段**——加密状态只写在 visibility 里。
+// 逐字比较 `=== "password_protected"` 会把 "Encrypted" 判成可落盘内容。
+// 所以判定前先归一化：压小写、去掉下划线/空格/连字符，再查别名表。
+const VISIBILITY_ALIASES = {
+  private: "private",
+  partnersonly: "partners_only",
+  partneronly: "partners_only",
+  guestviewable: "guest_viewable",
+  public: "public",
+  passwordprotected: PROTECTED_VISIBILITY,
+  // 时光轴/活动的「加密」与文章的密码保护同一密级：内容只对能解密的一方可见。
+  encrypted: "encrypted",
+};
+
 /**
- * 一份响应数据是否包含密码保护内容。
+ * 把任意来源的可见性取值压成规范值。字段缺失（不是字符串）返回 null；
+ * 认不出的字符串返回 "unknown"——调用方必须把 "unknown" 当作受保护处理
+ * （默认拒绝），这样服务端新增枚举值时不会因为前端漏改而把内容写进本机。
+ */
+export function normalizeVisibility(value) {
+  if (typeof value !== "string") return null;
+  const key = value.trim().toLowerCase().replace(/[\s_-]+/g, "");
+  if (!key) return null;
+  return VISIBILITY_ALIASES[key] ?? "unknown";
+}
+
+/** 该 visibility 是否属于「本机绝不落盘」的一类（含未知取值，默认拒绝）。 */
+export function isProtectedVisibilityValue(value) {
+  const normalized = normalizeVisibility(value);
+  if (normalized === null) return false; // 字段不存在时不由 visibility 判定
+  return normalized === PROTECTED_VISIBILITY || normalized === "encrypted" || normalized === "unknown";
+}
+
+/**
+ * 一份响应数据是否包含密码保护/加密内容。
  *
  * 列表项与嵌套字段里只要有一处标记受保护，整份数据就判定为受保护：快照与
  * 缓存都是整份写入，宁可少缓存一份数据，也不能把受保护内容留在本机。
+ * 「逐资源判」是硬要求（§7.1）——列表响应的首层通常没有 visibility，
+ * 只判首层等于整份放行。
  * 与 public/sw.js 的同名判定保持一致（SW 是独立脚本，无法 import）。
  */
 export function isProtectedContentPayload(value, depth = 0) {
@@ -48,7 +88,8 @@ export function isProtectedContentPayload(value, depth = 0) {
   if (Array.isArray(value)) {
     return value.some((entry) => isProtectedContentPayload(entry, depth + 1));
   }
-  if (value.visibility === PROTECTED_VISIBILITY || value.requires_password === true) return true;
+  if (value.requires_password === true || value.is_encrypted === true) return true;
+  if (isProtectedVisibilityValue(value.visibility)) return true;
   return Object.values(value).some((entry) => isProtectedContentPayload(entry, depth + 1));
 }
 
@@ -81,6 +122,18 @@ function collectUploadPaths(value, out = [], depth = 0) {
   return out;
 }
 
+/** 递归收集响应里所有「自带 visibility 的资源对象」，用于逐资源判定（§7.1）。 */
+function collectVisibilityNodes(value, out = [], depth = 0) {
+  if (!value || typeof value !== "object" || depth > 6) return out;
+  if (Array.isArray(value)) {
+    for (const entry of value) collectVisibilityNodes(entry, out, depth + 1);
+    return out;
+  }
+  if (typeof value.visibility === "string") out.push(value);
+  for (const entry of Object.values(value)) collectVisibilityNodes(entry, out, depth + 1);
+  return out;
+}
+
 /** 把一条资源路径规整成登记表用的形式（去掉查询串/哈希，保证绝对路径）。 */
 function toRegistryPath(value) {
   const raw = String(value || "").trim();
@@ -107,18 +160,19 @@ export function markPublicAssetPaths(values) {
 }
 
 /**
- * 从一次文章/相册响应里登记其公开资源：单对象看自身可见性，列表逐条判定。
- * 非公开（含 private / partners_only / 密码保护）一律不登记。
+ * 从一次文章/相册响应里登记其公开资源。
+ *
+ * **逐资源判，不判响应首层**（§7.1）：递归找出所有自带 `visibility` 的对象，
+ * 每个独立判定——列表响应的首层没有可见性字段，按首层判等于整份放行；
+ * 反过来，混合列表里那些确实公开的图片也不该被邻居连坐。
+ * 只有归一化后**确实是 public**、且不带密码/加密标记的资源才登记，
+ * 未知取值一律不登记（默认拒绝）。
  */
 export function markPublicContent(payload) {
-  if (!payload || typeof payload !== "object") return;
-  const candidates = Array.isArray(payload)
-    ? payload
-    : [payload, ...(Array.isArray(payload.items) ? payload.items : [])];
-  for (const item of candidates) {
-    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
-    if (item.visibility !== "public" || item.requires_password === true) continue;
-    markPublicAssetPaths(collectUploadPaths(item));
+  for (const node of collectVisibilityNodes(payload)) {
+    if (normalizeVisibility(node.visibility) !== "public") continue;
+    if (node.requires_password === true || node.is_encrypted === true) continue;
+    markPublicAssetPaths(collectUploadPaths(node));
   }
 }
 

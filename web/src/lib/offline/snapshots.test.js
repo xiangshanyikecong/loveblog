@@ -23,6 +23,8 @@ import { resetOfflineDbForTests } from "./db";
 import {
   clearPublicAssetMarks,
   isProtectedContentPayload,
+  isProtectedVisibilityValue,
+  normalizeVisibility,
   isPublicAssetPath,
   loadSnapshot,
   markPublicContent,
@@ -148,5 +150,69 @@ describe("public asset marking", () => {
 
     expect(isPublicAssetPath("/uploads/articles/one.jpg?x=1")).toBe(true);
     expect(isPublicAssetPath("/uploads/articles/one.jpg#frag")).toBe(true);
+  });
+});
+
+describe("visibility enum normalization", () => {
+  // 服务端两套拼法：文章/相册用小写下划线（ContentVisibility），时光轴/活动
+  // 用首字母大写（Visibility：Public / PartnersOnly / Encrypted），且后者的响应
+  // 里**没有 is_encrypted 字段**。逐字比较 "password_protected" 会把加密内容放行。
+  it("maps both spellings onto one canonical value", () => {
+    expect(normalizeVisibility("public")).toBe("public");
+    expect(normalizeVisibility("Public")).toBe("public");
+    expect(normalizeVisibility("PartnersOnly")).toBe("partners_only");
+    expect(normalizeVisibility("partners_only")).toBe("partners_only");
+    expect(normalizeVisibility("password_protected")).toBe("password_protected");
+    expect(normalizeVisibility("Encrypted")).toBe("encrypted");
+    expect(normalizeVisibility("TeamWide")).toBe("unknown");
+    expect(normalizeVisibility(undefined)).toBeNull();
+    expect(normalizeVisibility("   ")).toBeNull();
+  });
+
+  it("treats encrypted and unknown values as protected, partners-only as not", () => {
+    expect(isProtectedVisibilityValue("Encrypted")).toBe(true);
+    expect(isProtectedVisibilityValue("password_protected")).toBe(true);
+    expect(isProtectedVisibilityValue("TeamWide")).toBe(true); // 未知取值默认拒绝
+    expect(isProtectedVisibilityValue("PartnersOnly")).toBe(false);
+    expect(isProtectedVisibilityValue("private")).toBe(false);
+    expect(isProtectedVisibilityValue(undefined)).toBe(false); // 字段缺失不由它判定
+  });
+
+  it("rejects a moment list whose items use the capitalized Encrypted value", () => {
+    expect(
+      isProtectedContentPayload({ items: [{ mid: "m1", visibility: "Public" }, { mid: "m2", visibility: "Encrypted" }] }),
+    ).toBe(true);
+    expect(isProtectedContentPayload({ items: [{ mid: "m1", visibility: "PartnersOnly" }] })).toBe(false);
+    expect(isProtectedContentPayload({ items: [{ mid: "m1", is_encrypted: true }] })).toBe(true);
+    expect(isProtectedContentPayload({ items: [{ mid: "m1", visibility: "TeamWide" }] })).toBe(true);
+  });
+
+  it("refuses to store a snapshot of encrypted content", async () => {
+    expect(await saveSnapshot("timeline:page:1", { items: [{ mid: "m1", visibility: "Encrypted" }] })).toBe(false);
+    expect(await loadSnapshot("timeline:page:1")).toBeNull();
+  });
+
+  it("checks every resource in the payload, not just its top level", async () => {
+    // 列表响应的首层没有 visibility；受保护内容藏在列表项里时整份都不能落盘。
+    const buried = { dates: [{ moments: [{ mid: "m1", visibility: "public" }, { mid: "m2", requires_password: true }] }] };
+    expect(await saveSnapshot("timeline:buried", buried)).toBe(false);
+    expect(await loadSnapshot("timeline:buried")).toBeNull();
+  });
+
+  it("marks public assets per resource and skips unknown visibility", () => {
+    markPublicContent({
+      items: [
+        { aid: "a1", visibility: "public", cover: "/uploads/a1.jpg" },
+        { mid: "m1", visibility: "Encrypted", content: "/uploads/secret.jpg" },
+        { mid: "m2", visibility: "TeamWide", content: "/uploads/odd.jpg" },
+        { mid: "m3", visibility: "Public", content: "/uploads/moment.jpg" },
+        { mid: "m4", visibility: "public", requires_password: true, content: "/uploads/gated.jpg" },
+      ],
+    });
+    expect(isPublicAssetPath("/uploads/a1.jpg")).toBe(true);
+    expect(isPublicAssetPath("/uploads/moment.jpg")).toBe(true);
+    expect(isPublicAssetPath("/uploads/secret.jpg")).toBe(false);
+    expect(isPublicAssetPath("/uploads/odd.jpg")).toBe(false);
+    expect(isPublicAssetPath("/uploads/gated.jpg")).toBe(false);
   });
 });

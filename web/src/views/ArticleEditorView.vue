@@ -376,6 +376,10 @@ function captureLocalDraft() {
     coverUrl: article.value.cover_url,
     baseVersion: baseVersion.value,
     serverUpdatedAt: serverUpdatedAt.value,
+    // 密级随编辑态走（§5.1）：改成密码保护（或填了访问密码）后正文不再落盘，
+    // saveArticleDraft 会顺手删掉本机之前那份明文副本。
+    visibility: article.value.visibility,
+    requiresPassword: Boolean(article.value.password),
   }).then((saved) => {
     if (saved && !blank) lastLocalSaved.value = new Date().toLocaleTimeString();
   });

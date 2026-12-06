@@ -21,19 +21,78 @@
 //
 // 草稿以明文存储（与 Android 端 Room 本地库同一密级，见设计文档 §8），
 // 仅存标题/正文/封面地址等编辑态；访问密码字段永不落盘。
+//
+// 两条硬规则（§4.2、§5.1）：
+// 1. **键里带账号段**（`uid:<love_uid>:article:<aid>`）。不带账号段时，同一浏览器
+//    里账号 A 留下的新建草稿会被 B 打开编辑器命中并恢复，而 §5.2 的恢复判据只是
+//    "键是否存在 + 内容是否非空"，看不出这不是 B 写的。
+// 2. **受保护文章的草稿不落盘**：可见性是密码保护/加密（含认不出的取值）时拒写，
+//    并顺手删掉本机已有的那一份——文章改成密码保护之后，之前存的明文草稿不能留下。
 
 import { forgetIdMapping, lookupIdMapping, offlineStore, rememberIdMapping } from "./db";
+import { isProtectedVisibilityValue } from "./snapshots";
 
 const DRAFT_PREFIX = "article:";
 const ARTICLE_ID_KIND = "article";
+const UID_KEY_PREFIX = "uid:";
 
-export function draftKeyForArticle(aid) {
-  return `${DRAFT_PREFIX}${aid || "new"}`;
+/** 草稿键用的账号标识：与聊天草稿同一个 `love_uid`（/v1/auth/me 成功后写入、登出即删）。 */
+function currentDraftUid() {
+  try {
+    return globalThis.localStorage?.getItem("love_uid") || null;
+  } catch {
+    return null;
+  }
 }
 
 /** 本地创作句柄：未落库的新文章统一用 "new"，与草稿键保持同构。 */
 function normalizeLocalAid(aid) {
   return aid == null || aid === "" ? "new" : String(aid);
+}
+
+/**
+ * 草稿主键。**拿不到 uid 时返回 null**——不知道这份草稿属于谁就不落盘也不读，
+ * 共享电脑上宁可少存一次自动保存（服务端 30s 自动保存与写入队列仍是兜底），
+ * 也不能让下一个人打开编辑器看到上一个人在写什么。
+ */
+export function draftKeyForArticle(aid, uid = currentDraftUid()) {
+  if (!uid) return null;
+  return `${UID_KEY_PREFIX}${uid}:${DRAFT_PREFIX}${normalizeLocalAid(aid)}`;
+}
+
+/** 这份编辑态是否属于「正文绝不落盘」的一类（§5.1）。未知可见性按受保护处理。 */
+export function draftContentIsProtected({ visibility = null, isEncrypted = false, requiresPassword = false } = {}) {
+  if (isEncrypted === true || requiresPassword === true) return true;
+  return isProtectedVisibilityValue(visibility);
+}
+
+// 旧版本（键不带账号段）残留的草稿：不迁移、不认领，见到就删。
+// 把 `article:new` 迁进某个账号，等于在换账号后把 A 的正文交给 B。
+let legacyDraftSwept = false;
+
+/** 仅测试用：让清理标记回到"本次会话还没扫过"，用例之间互不影响。 */
+export function resetDraftSweepForTests() {
+  legacyDraftSwept = false;
+}
+
+async function sweepLegacyDrafts() {
+  if (legacyDraftSwept) return;
+  legacyDraftSwept = true;
+  try {
+    // 两个独立事务：idb 的自动提交事务在 `await` 之后可能已经关闭，
+    // 拿同一个 store 先 getAllKeys 再 delete 会撞上 TransactionInactiveError。
+    const read = await offlineStore("drafts", "readonly");
+    if (!read) return;
+    const keys = (await read.getAllKeys()) || [];
+    const stale = keys.filter((key) => typeof key === "string" && !key.startsWith(UID_KEY_PREFIX));
+    if (!stale.length) return;
+    const write = await offlineStore("drafts");
+    if (!write) return;
+    await Promise.all(stale.map((key) => write.delete(key)));
+  } catch {
+    // 清理失败不影响草稿主流程；下一次写入再试。
+    legacyDraftSwept = false;
+  }
 }
 
 /**
@@ -47,23 +106,38 @@ export async function saveArticleDraft({
   coverUrl = null,
   baseVersion = null,
   serverUpdatedAt = null,
+  visibility = null,
+  isEncrypted = false,
+  requiresPassword = false,
 }) {
+  // 先清旧键再开写入事务：同一 store 上叠两个读写事务只会有一个是白等。
+  await sweepLegacyDrafts();
   const store = await offlineStore("drafts");
   if (!store) return false;
-  const key = draftKeyForArticle(aid);
+  const ownerUid = currentDraftUid();
+  const key = draftKeyForArticle(aid, ownerUid);
+  if (!key) return false;
   try {
+    if (draftContentIsProtected({ visibility, isEncrypted, requiresPassword })) {
+      // 受保护内容拒写，同时清掉旧副本（§5.1）。
+      await store.delete(key);
+      return false;
+    }
     if (!String(title || "").trim() && !String(content || "").trim()) {
       await store.delete(key);
       return true;
     }
     await store.put({
       key,
+      ownerUid,
       aid: aid || null,
       title: title || "",
       content: content || "",
       coverUrl: coverUrl || null,
       baseVersion: baseVersion ?? null,
       serverUpdatedAt: serverUpdatedAt ?? null,
+      visibility: visibility ?? null,
+      isEncrypted: Boolean(isEncrypted),
       updatedAt: Date.now(),
     });
     return true;
@@ -72,12 +146,18 @@ export async function saveArticleDraft({
   }
 }
 
-/** 读取一篇文章的本地草稿；不存在或存储不可用时返回 null。 */
+/** 读取一篇文章的本地草稿；不存在、未登录或存储不可用时返回 null。 */
 export async function loadArticleDraft(aid) {
   const store = await offlineStore("drafts", "readonly");
   if (!store) return null;
+  const ownerUid = currentDraftUid();
+  const key = draftKeyForArticle(aid, ownerUid);
+  if (!key) return null;
   try {
-    return (await store.get(draftKeyForArticle(aid))) || null;
+    const record = await store.get(key);
+    // 键里的账号段与记录里的 ownerUid 必须同源：手改/迁移异常的记录一律视为无草稿。
+    if (record && record.ownerUid && record.ownerUid !== ownerUid) return null;
+    return record || null;
   } catch {
     return null;
   }
@@ -86,8 +166,10 @@ export async function loadArticleDraft(aid) {
 export async function removeArticleDraft(aid) {
   const store = await offlineStore("drafts");
   if (!store) return false;
+  const key = draftKeyForArticle(aid);
+  if (!key) return true;
   try {
-    await store.delete(draftKeyForArticle(aid));
+    await store.delete(key);
     return true;
   } catch {
     return false;
