@@ -1345,6 +1345,25 @@ function removeLegacyDraftKey() {
   }
 }
 
+// 这次 `/me` 成功本身就证明了"当前是谁"，但 `fetchMe()` 只回数据、不落盘（写
+// `love_uid` 的是 `initAuth` 与 LoginView）。启动那次 `/me` 恰好失败（离线/5xx）、
+// 而这个组件自己拉的 `fetchMe()` 随后成功的场景下，`love_uid` 仍是空的：草稿会退回
+// anonymous 键，旧草稿迁移也永远问不起来——用户只能重进页面再试。这里补一次同步，
+// 且**只在标记缺失时写**：已有账号标记属于登录流程的判断，不该被组件覆盖。
+function rememberVerifiedUid(uid) {
+  if (!uid || typeof window === "undefined") return;
+  try {
+    if (!window.localStorage.getItem("love_uid")) {
+      window.localStorage.setItem("love_uid", uid);
+    }
+    if (!window.localStorage.getItem("love_outbox_uid")) {
+      window.localStorage.setItem("love_outbox_uid", uid);
+    }
+  } catch (_) {
+    /* 存储不可用：迁移照旧跳过，不影响聊天本身可用。 */
+  }
+}
+
 // 升级前的草稿存在无后缀的全局 key 上，账号隔离后不再被读取。归属未确认
 // 前不能自动塞给下一个登录的账号，因此显式询问用户：恢复到当前输入框，
 // 或丢弃并清理旧记录。取消/关闭对话框则保留旧记录，下次进入再问。
@@ -2108,6 +2127,9 @@ onMounted(async () => {
     const me = await fetchMe();
     if (lifecycle !== lifecycleGeneration) return;
     myUid.value = me.uid;
+    // 先把这个已验证的账号写进草稿用的标识，再走迁移守卫：migrateLegacyDraft 在
+    // love_uid 缺失时会直接返回，把"询问旧草稿归属"推迟到下一次进入页面。
+    rememberVerifiedUid(me.uid);
     // fetchMe 成功后 love_uid 已落盘，此时询问旧草稿归属可写入正确的账号 key。
     // 不 await：对话框等待用户期间，聊天初始化照常进行。
     void migrateLegacyDraft();
