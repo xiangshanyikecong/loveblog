@@ -355,6 +355,99 @@ describe("service worker cache policy", () => {
     await Promise.all(result.waited);
   });
 
+  it("will not serve a public 304 whose copy was revoked while the probe was in flight", async () => {
+    // 顺序是"403 先完成、公开 304 后到达"：`304 + public` 只证明服务端处理那次请求时媒体还是
+    // 公开的，它盖不住随后收到的撤权判定。副本对象早就读进内存，删除缓存条目撤不回它，
+    // 所以这条分支返回前也必须查栅栏。
+    const path = await seedPublicMediaCopy();
+    let releaseProbe;
+    const slowProbe = new Promise((resolve) => {
+      releaseProbe = resolve;
+    });
+    fetchImpl.mockImplementationOnce(() => slowProbe);
+    const first = dispatch(path);
+    await settle();
+
+    fetchImpl.mockResolvedValueOnce(fakeResponse({ status: 403 }));
+    const second = await dispatch(path);
+    expect((await second.response).status).toBe(403);
+    await settle();
+    expect(await runtimeEntries()).not.toContain(`${ORIGIN}${path}`);
+
+    // 撤权之后才到达的那条 304：服务端当时确实还签着 public。
+    releaseProbe(fakeResponse({ status: 304, headers: { "x-love-media-cache": "public", etag: '"1-10"' } }));
+    // 补看的那次普通请求给出"现在只有本人能读"的判定。
+    fetchImpl.mockResolvedValueOnce(
+      fakeResponse({ contentType: "image/jpeg", headers: { "x-love-media-cache": "private", etag: '"1-10"' } }),
+    );
+    const result = await first;
+    const res = await result.response;
+
+    // 交出去的是刚拿到的完整响应，不是那张撤权前的旧副本（旧副本标着 public）。
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-love-media-cache")).toBe("private");
+    const refetch = fetchImpl.mock.calls.at(-1);
+    expect(refetch[0]).toBe(`${ORIGIN}${path}`);
+    expect(refetch[1]?.headers?.["If-None-Match"]).toBeUndefined();
+    expect(refetch[1]?.cache).toBe("no-store");
+    await Promise.all(result.waited);
+    await settle();
+    expect(await runtimeEntries()).not.toContain(`${ORIGIN}${path}`);
+  });
+
+  it("still removes a late write once the fence window has lapsed and its record was pruned", async () => {
+    // `isFenced` 到期时会把 `protectedFences` 里的记录删掉。若"提交后补判"只看那张表，
+    // 那么只要在这之前有任何一次同路径判定把过期记录顺手清了，晚到的写入就再也认不出
+    // 自己躲过了那次清理。设立时刻另存台账，保留时间远长于窗口，就是为了兜住这种顺序。
+    const path = await seedPublicMediaCopy();
+    const store = caches.stores.get(RUNTIME_CACHE);
+    const realPut = store.put.bind(store);
+    let releasePut;
+    let parked = false;
+    store.put = async (req, res) => {
+      if (!parked) {
+        parked = true;
+        // 只卡住第一条写入：后面那次合法落盘要照常提交，否则测不到"清理之后又写回来"。
+        await new Promise((resolve) => {
+          releasePut = resolve;
+        });
+      }
+      return realPut(req, res);
+    };
+
+    const publicImage = () =>
+      fakeResponse({ contentType: "image/jpeg", headers: { "x-love-media-cache": "public", etag: '"1-10"' } });
+    fetchImpl.mockResolvedValueOnce(publicImage());
+    const writer = dispatch(path);
+    await settle(); // 让这条写入走到"卡在提交上"
+
+    fetchImpl.mockResolvedValueOnce(fakeResponse({ status: 403 }));
+    const revoked = await dispatch(path);
+    expect((await revoked.response).status).toBe(403);
+    await settle();
+
+    const realNow = Date.now;
+    try {
+      // 窗口过去，并且有一次同路径判定把过期的栅栏记录删掉（`isFenced` 的清理分支）。
+      Date.now = () => realNow() + 31_000;
+      fetchImpl.mockResolvedValueOnce(publicImage());
+      const later = await dispatch(path);
+      expect((await later.response).status).toBe(200);
+      await Promise.all(later.waited);
+      await settle();
+      expect(await runtimeEntries()).toContain(`${ORIGIN}${path}`);
+    } finally {
+      Date.now = realNow;
+    }
+
+    releasePut();
+    const done = await writer;
+    await Promise.all(done.waited);
+    await settle();
+    // 撤权期间上路的那次写入，提交时栅栏已经"看不见"了——台账仍然认得，副本必须不在。
+    expect(await runtimeEntries()).not.toContain(`${ORIGIN}${path}`);
+  });
+
   it("removes a copy whose write lands after the revocation sweep already ran", async () => {
     // `deleteMediaCopies` 只删它调用那一刻快照里已有的条目。一条已通过入口栅栏检查的公开
     // 响应如果在清理之后才提交，副本就会复活，而那次检查早就过去了——只能按栅栏的设立

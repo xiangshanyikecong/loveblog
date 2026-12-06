@@ -289,10 +289,16 @@ tar -xzf uploads_backup.tar.gz -C server/
 docker-compose --env-file .env.production -f docker-compose.prod.yml up -d
 ```
 
-> 第 4 步优先写 `./deploy.sh`。手敲这条 `--env-file` 命令只在 `.env.production` 里每个值都
-> 不含 `$`、且没有 ` # 行内注释` 时才安全——`deploy.sh` 按字面取值，而 Compose 会展开 `$`
-> 并把空白后的 `#` 当注释切掉，两边读出的密码可能不是同一个，`up -d` 又不重建数据库容器。
-> 自检命令（只打印变量名，不打印值）见 `DEPLOYMENT_GUIDE.md` 的「服务端配置（FCM / Android）」。
+> 第 4 步优先写 `./deploy.sh`，但**站点若首次部署用的是源码构建、或自定义过 `VITE_API_BASE_URL`，
+> 这里必须写成 `./deploy.sh --build`**：不带 `--build` 时脚本先 `pull` GHCR 预构建镜像，其中 Web
+> 镜像的接口地址已在 Actions 里固化成 `/api`（见 `docker-compose.prod.yml` 中 `web` 服务上方注释），
+> 于是备份恢复完成的同时，Web 也被换成了访问错误地址的版本。
+>
+> 手敲第 4 步那条 `--env-file` 命令，只在 `.env.production` 里每个值都不含 `$`、值两侧没有多余
+> 空格、没有 ` # 行内注释`、且每行都带 `=` 时才安全——`deploy.sh` 按字面取值，而 Compose 会展开
+> `$`、剪掉值两侧的空白、把空白后的 `#` 当注释切掉，并把没有 `=` 的那一行改从进程环境继承，
+> 两边读出的密码可能根本不是同一个，`up -d` 又不重建数据库容器。逐条判据与自检命令（只打印变量名，
+> 不打印值）见 `DEPLOYMENT_GUIDE.md` 的「服务端配置（FCM / Android）」。
 
 ### 磁盘空间不足
 ```bash
