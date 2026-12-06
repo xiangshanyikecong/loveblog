@@ -108,12 +108,13 @@ flush 引擎（online/visibilitychange/focus 触发）────────�
 ```js
 // store: drafts —— 写作草稿（P0）
 { key: "uid:<love_uid>:article:local:<localId>" | "uid:<love_uid>:article:<aid>",
-                                          // 主键。**必须带账号段**：`love_uid` 由
-                                          // stores/auth.js 在 /v1/auth/me 成功后写入、
-                                          // 登出即删。不带账号段时，同一浏览器里 A 留下
+                                          // 主键。**必须带账号段**，且这段取**编辑器打开时**
+                                          // 绑定的 uid（下面的 `ownerUid`），不是写入时现读的
+                                          // `love_uid`：不带账号段时，同一浏览器里 A 留下
                                           // 的新建草稿会被 B 打开编辑器时命中并恢复
-                                          // （§5.2 的判据只有"键是否存在"）。换账号登录
-                                          // 不改键，A 的草稿原地留着等 A 回来，B 读不到。
+                                          // （§5.2 的判据只有"键是否存在"）；取写入时的 uid
+                                          // 则会跨越一次切号，把 A 的正文存进 B 的作用域。换
+                                          // 账号登录不改键，A 的草稿原地留着等 A 回来，B 读不到。
                                           // 拿不到 `love_uid` 时**不落盘也不读**（键为
                                           // null）：共享电脑上宁可少一次自动保存，也不能
                                           // 让下一个人看到上一个人在写什么。
@@ -132,8 +133,15 @@ flush 引擎（online/visibilitychange/focus 触发）────────�
                                           // 被读出并迁到服务端 id，新写入不再产生；不带账号
                                           // 段的旧键不迁移、不认领，读写草稿时首次触发一次整
                                           // 批删除（同 §4.2 快照的处置）。
-  ownerUid: string | null,                // 写入当时的 uid，与键里的账号段同源；
-                                          // 读取时再核对一次，二者不一致一律视为无草稿
+  ownerUid: string | null,                // **编辑器打开时**绑定的 uid（`saveArticleDraft({
+                                          // sessionUid })`），与键里的账号段同源：A 的编辑器
+                                          // 还开着、另一标签页登录了 B，写入时现读的 `love_uid`
+                                          // 已是 B，那份正文就会挂到 `uid:<B>:…` 并把 ownerUid
+                                          // 记成 B，B 重开编辑器被提示恢复别人的稿。所以账号段
+                                          // 取打开那一刻的值，写入时当前 uid 已与它不符即**拒写**
+                                          // （返回 false，排队期间再复核一次），与 §6.2 出站队列
+                                          // "请求发出时绑定归属"同一条原则。读取时再核对一次，
+                                          // 键里的账号段与 ownerUid 不一致一律视为无草稿。
   aid: string | null,
   title: string,
   content: string,                        // markdown 原文（与提交 payload 一致）
@@ -229,6 +237,7 @@ flush 引擎（online/visibilitychange/focus 触发）────────�
 - **输入防抖 3s**：监听标题输入与 vditor `input` 事件（vditor 已有关键回调出口，`RichTextEditor.vue:93-232`），内容非空才写。
 - **只有正文参与防抖是不够的，编辑态里的"非文本改动"也要触发一次写入**：可见性下拉、加密开关、共同创作/伴侣可编辑开关、状态（草稿↔发布）、标签、摘要都在 `ArticleEditorView.vue` 里被 watch，任一变化立即调一次 `saveArticleDraft()`（不等 3s，也不要求正文非空）。理由同 §5.2 那条最容易丢的编辑：一次"改成仅自己可见"没有正文变化，若只有输入事件驱动落盘，这次改动在关页前根本不在这份草稿里。
 - **每次写入都带上全部可编辑字段**（`title/content/coverUrl/visibility/isEncrypted/requiresPassword/excerpt/tags/status/partnerCanEdit/isCoCreated`，见 §4.2）：草稿是"这一刻的编辑态快照"而不是增量。只带正文会让"只改了标签"的那一次自动保存把上一次存的标签覆盖回 null，恢复出来反而丢字段。`password` 不在列表里，值永不落盘。
+- **落盘用的账号段是编辑器打开时绑定的那一个**（`saveArticleDraft({ sessionUid })`，§4.2）：防抖写入与强制 flush 都不现读 `love_uid`。A 的编辑器还开着、另一标签页登录了 B 之后，A 这一侧的后续写入一律**拒写**（返回 `false`，排队落地前再复核一次），而不是把 A 的正文存进 `uid:<B>:…`。§8 的切号清库不能替代这条：清库发生在 `/v1/auth/me` 确认换人之后、是异步且可能失败的（无痕/配额/关页竞态），而这一步要求的是"从今往后不再写"。恢复侧同样按打开时的 uid 取键，所以 B 无论何时打开编辑器都看不到 A 的草稿。
 - **强制 flush**：`beforeunload`、`visibilitychange → hidden`、路由离开守卫（复用 `ArticleEditorView.vue:622-629` 的现有拦截点）三个时机同步写入（IndexedDB 事务在 unload 前发起即可，浏览器会保证已提交事务完成）。
 - 本地草稿与现有 30s 直传自动保存**并存**：本地草稿先落（毫秒级、必成功），网络自动保存失败（`ArticleEditorView.vue:560` 的 `saveError` 分支）时不清本地草稿——这是"关页即丢"问题的直接补丁。
 - **需密码/加密文章的草稿同样永不落盘**（§2.1 的第一、二行，与 §8 表同一条判据）。草稿是明文 markdown，"受保护内容不落盘"这条红线涵盖编辑态正文，不只是已保存的响应；否则一篇密码保护文章的全文会以"未同步草稿"的形式躺在本机 IndexedDB 里，绕过 §7.1 的全部缓存判定。具体规则：
@@ -418,6 +427,7 @@ kind 为真且非重放自身（config.__outboxSkip）：
 - 比对的字段必须**在服务端响应里可见**，否则该字段按「无法证明」处理（不收敛为成功）。`cover_url` 原先不在 `ArticleSummaryResponse` 里：既让编辑器加载时拿不到封面（PUT 回来就是 null，改一次正文就抹掉封面），也让这条逐字段比对永远卡在该字段上。服务端已在 `server/app/schemas/article.py` 与 `api/v1/articles.py::_article_to_summary` 补上 `cover_url`（与其他文本字段同样走 `_mask_if_encrypted`），比对因此可以真正逐字段收敛。`password` 字段永不回读，带它的更新一律进冲突。
 - 服务端的操作识别（上表 `PUT/PATCH` 行的改造项）落地后，这条路应由服务端返回"该 key 的上次结果版本"来直接判定，内容比对退为辅助。
 - 与 §6.2 的 `external_conflict` / `replay_self_conflict` 标记对应：只有逐字段全等才允许收敛为成功。
+- **编辑器的 `blocks` 载荷不带 `bid`**（`ArticleEditorView.vue` 把块拍平成 markdown，保存时再拆回来），所以服务端不能只靠 `bid` 认段落。`update_article` 的归属规则：`bid` 命中优先，没命中时按"**内容 + 类型逐字相同**"在本篇**未被认领过**的旧段落里回认一条，命中即视为未改动——沿用原作者并保留原 `bid`；改过内容的段落无从与旧行对应，一律归当前编辑者（宁可少算一次保留，也不能替别人猜署名）。离线重放因此不需要为保住作者归属而回传 `bid`，但要做协作高亮/评论锚点的客户端仍应把服务端回读的 `bid` 带上，那条路更精确。回归见 `server/tests/test_regressions.py::test_article_update_without_bid_keeps_each_block_author`。
 
 ### 6.4 媒体与队列边界（v1 决策）
 
@@ -487,7 +497,7 @@ norm(v) = 压小写、去掉下划线/连字符/空格后查别名表，输出 {
 
 强制点（**逐资源判，不是只判响应首层**）：
 
-1. `snapshots.js` 的 `saveSnapshot(key, payload, { issuedAt })`：入口即递归校验，`payload` 里任一条目命中 `neverPersist` 直接返回 `false` 不写库，并顺手删掉同 key 的旧快照（文章改成密码保护后，本机之前的明文副本不能继续留着）；视图层（`ArticleDetailView.vue` 等）不得再用 `if (!password)` 这类"本次有没有输密码"的旁路条件代替它。
+1. `snapshots.js` 的 `saveSnapshot(key, payload, { issuedAt })`：入口即递归校验，`payload` 里任一条目命中 `neverPersist` 直接返回 `false` 不写库，并顺手删掉同 key 的旧快照（文章改成密码保护后，本机之前的明文副本不能继续留着），**以及本账号作用域内任何提到这些资源标识的快照**——一篇文章的明文摘要不止在 `article:<aid>` 那一份里，列表、时光轴、仪表盘的 `latest_articles` 各存了一份独立数据，只删详情键等于从列表这条路把明文留下（范围与兜底见下方"公开性会变"规则三件套第 1 条）；视图层（`ArticleDetailView.vue` 等）不得再用 `if (!password)` 这类"本次有没有输密码"的旁路条件代替它。
    **旧响应不得把快照写回来**（提交前校验）。只判载荷自身挡不住这个交错：一篇公开文章的响应还在途中，用户把它改成密码保护，受保护的那次响应先到 → 同 key 快照被删；随后旧响应落地，它带的仍是改动前的**公开**载荷，密级检查放行，明文被重新写入本机。所以密级判定必须绑定"这份数据是什么时候的请求"：
    - 每次识别到受保护内容，就把本机的**封口时刻**推进到 `Date.now()`（内存态，`snapshots.js` 的 `protectionSealedAt`）。
    - 写快照的前提是 `issuedAt > 封口时刻`。`issuedAt` 由各视图在 **fetch 之前**取 `Date.now()` 并透传（`AlbumDetailView`/`AlbumsView`/`ArticleDetailView`/`ArticlesView`/`DashboardView`(dashboard + memories)/`TimelineView` 六个入口七处调用）；没传按"发出时刻未知"处理 → 封窗口内一律拒写，宁可少一份快照也不猜。
@@ -509,9 +519,9 @@ norm(v) = 压小写、去掉下划线/连字符/空格后查别名表，输出 {
 - SW 落盘条件（`public/sw.js`）：`url.pathname` 以 `/uploads/` 开头 **且** `love_cache=public` **且** `res.status === 200` **且** `content-type` 以 `image/` 开头 **且** 响应带 `X-Love-Media-Cache: public`，五条齐备才 cache-first 写入，缺一即透传不缓存。服务端没签名就绝不落盘，客户端伪造参数最多改变缓存键。
 - 没被标记（或没拿到签名）的图片既不写缓存，也不可能被离线回退命中——缓存键就带着标记，天然对不上，所以"私有/受保护文章配图离线时能否显示"这个问题的答案是明确的**否**（隐私优先，宁破图不泄露）。公开配图离线可见才是本节的收益。
 - **公开性会变，缓存必须跟着变**（§7.1 的 v3 → v4 就是为这条让路的）。一篇原本公开的文章改成密码保护后，拒写新副本还不够：本机可能已经存着上一次的明文正文与配图，断网时 network-first 仍会把它们交出去。规则三件套：
-  1. 判定为受保护的响应在**拒写的同时删除该资源在运行时缓存里的所有副本**（同一 `aid` 可能以多个 `love_uid` 变体存过，按去掉账号标记的资源键归组一起删），并把它引用的 `/uploads/...` 路径一并删掉。
-  2. 删完给该资源挂**围栏**（`PROTECTED_FENCE_MS = 30000`）：围栏期内任何来源的写入（包括判定之前就已发出、更晚返回的在途请求）一律丢弃，否则"旧请求晚到"会把刚清掉的明文重新填回去。整批清理（登出、应用上报保护变更）时给媒体挂全局围栏。围栏有两层：按 URL 的过期时间戳（`protectedFences`，`LOVE_PURGE_MEDIA_CACHE` 与受保护判定都会立栏）和全局版本号（`cacheEpoch`，只在 `LOVE_CLEAR_OFFLINE_CACHE` 即登出/切号清库时 +1）——派发前捕获的 `epoch` 与当前值不等时 `putRuntimeCache()`/`purgeProtectedCopies()` 直接返回，在途请求晚到的结果就写不回来了。
-  3. 应用侧登记过、但受保护响应里已经不出现的图片（正文里配图地址被服务端抹掉了，SW 自己抠不出来），由 `snapshots.js`/`drafts.js` 发 `LOVE_PURGE_MEDIA_CACHE` 消息，把登记表里的路径交给 SW 删；拿不到具体路径时按 `*` 清掉全部媒体条目。消息发给 `navigator.serviceWorker.controller`，controller 缺席（页面还没被接管）时退到 `getRegistration().active`。
+  1. 判定为受保护的响应在**拒写的同时删除该资源在本机的所有副本**，范围按"标识"而不是按"URL"：运行时缓存里同一 `aid` 可能以多个 `love_uid` 变体存过（按去掉账号标记的资源键归组一起删），**再加上任何正文提到这些资源标识的 JSON 条目**——列表 URL 里的那条摘要与详情 URL 是两份互不相干的缓存副本，只删触发那条 URL 就会把明文留在列表里；IndexedDB 侧同构，`snapshots.js` 的 `purgeSnapshotsReferencing()` 扫本账号作用域的全部快照，载荷里出现同一 `RESOURCE_ID_FIELDS`（`aid`/`alb_id`/`mid`/`eid`/`cid`/`pid`/`jid`）标识即删。一个标识都认不出来时（整份载荷被判受保护、却没有可比对的 id）**整批清理本作用域快照与全部 JSON 副本**：界定不了范围就按最保守的一档来，代价只是重新联网拉一次，而留一份"可能含它"的副本不是折中而是泄漏。它引用的 `/uploads/...` 路径一并删掉。作用域过滤仍然保留：A 的密级变更不该删 B 的公开快照，那超出了本次判定的授权。
+  2. 删完给该资源挂**围栏**（`PROTECTED_FENCE_MS = 30000`）：围栏期内任何来源的写入（包括判定之前就已发出、更晚返回的在途请求）一律丢弃，否则"旧请求晚到"会把刚清掉的明文重新填回去。整批清理（登出、应用上报保护变更）时给媒体挂全局围栏；应用发来的 `LOVE_PURGE_MEDIA_CACHE` 带 `ids` 时，`sw.js` 另给**非媒体（API JSON）响应**挂一段同样时长的全局栅栏（`jsonFenceUntil`）——被删掉的列表副本正可能有一份"判定之前发出、判定之后返回"的旧响应在途，只删不拦等于白删。SW 自己判定为受保护的那条路径只删副本、**不**挂这道全局 JSON 栅栏：一条常年含加密项的列表若每次响应都关死 JSON 缓存，离线可浏览性会被永久削掉，而那份响应本来就不会被缓存。围栏有两层：按 URL 的过期时间戳（`protectedFences`，`LOVE_PURGE_MEDIA_CACHE` 与受保护判定都会立栏）和全局版本号（`cacheEpoch`，只在 `LOVE_CLEAR_OFFLINE_CACHE` 即登出/切号清库时 +1）——派发前捕获的 `epoch` 与当前值不等时 `putRuntimeCache()`/`purgeProtectedCopies()` 直接返回，在途请求晚到的结果就写不回来了。
+  3. 应用侧登记过、但受保护响应里已经不出现的图片（正文里配图地址被服务端抹掉了，SW 自己抠不出来），由 `snapshots.js`/`drafts.js` 发 `LOVE_PURGE_MEDIA_CACHE` 消息，把登记表里的路径交给 SW 删；拿不到具体路径时按 `*` 清掉全部媒体条目。同一条消息额外带 `ids`（`purgeSnapshotsReferencing()` 抠出的那批资源标识），SW 据此删掉正文提到它们的 JSON 副本。消息发给 `navigator.serviceWorker.controller`，controller 缺席（页面还没被接管）时退到 `getRegistration().active`。
 
 **显式排除（命中即透传，绝不缓存）：** `/v1/listen/**`（R8.4）、`/v1/admin/**`、`/v1/auth/**`、`/v1/push/**`、命中 §7.1 `neverPersist` 的响应（需密码/加密，含密码保护文章及其列表）、**没有当前账号标记 `love_uid` 的只读 API 请求**、**没有 `love_cache=public` 标记或服务端未签名 `public` 的 `/uploads/` 图片**、携带 `x-content-password` 请求头的请求、处于保护围栏内的资源、非 GET。
 
@@ -578,7 +588,7 @@ P1 的服务端改动不是"一揽子幂等键改造"，按端点已经拆成三
 
 ## 10. 测试计划
 
-- **单元（vitest + fake-indexeddb）**：草稿写入/恢复/清理时序（含"保存途中继续输入则草稿保留"、"加载失败仍提示恢复"、"需密码/加密文章的草稿被拒写且旧草稿被删"、"草稿键随账号变化：A 的草稿 B 读不到"）；outbox 状态机（网络失败退避、409 保留、401 暂停、4xx 死信、幂等键复用——**包括调用方自带键时 `__outboxKey` 仍等于该键**、无 `ownerUid` 记录不派发、`__outboxUid` 在发出时定身份、同资源 `ifMatch` 向前推进、**同资源队首退避时后续项不得越过、其他资源照常派发**、`baselineKnown: false` 的更新**不自动定版而是转冲突**（`lastError: "baseline_unknown"`），且版本推进不会替它补上一个 `ifMatch`）、**在线直发在同资源还有 pending/conflict/dead 项时被改写进队列**（`hasUnfinishedForResource`；重放自身带 `__outboxSkip` 不受影响）、**死信冻住该资源且只冻该资源**（队首是 `dead` 时同资源后面的 pending 项不派发、别的资源照发；`blockedResources` 计入该资源、"重试"或"丢弃"后归零并恢复派发；`pendingCount` 不含它）、**跨标签页派发租约**（同一项被 `claimedBy` 指向别的标签页且未过期时本轮跳过整个资源；TTL 过期后可被夺回；派发结束 `claimedBy` 清空；认领与读队首落在同一事务里）、**正文类写入未声明密级时拒绝入队**（`article.create`/`article.update` 缺 `__outboxProtected` 即拒；显式 `true` 拒；`false` 才入队；`article.delete` 不受该约束）、**创建类缺本地创作句柄时拒绝入队**）；快照封口（受保护响应落地后，`issuedAt` 早于封口时刻的公开载荷写不回同 key 快照；不传 `issuedAt` 时同样拒写；窗口过期后恢复正常写入）；密级判定（`neverPersist` / `canRegisterAsPublicAsset` 对 `password_protected`、`PartnersOnly`、`Encrypted`、`public`、未知取值各判一次，列表项嵌套受保护条目时整份拒绝）；SW 排除规则（用请求构造断言，覆盖账号标记 `love_uid` 缺失、`love_cache=public` 缺失、受保护响应体三类取值）。
+- **单元（vitest + fake-indexeddb）**：草稿写入/恢复/清理时序（含"保存途中继续输入则草稿保留"、"加载失败仍提示恢复"、"需密码/加密文章的草稿被拒写且旧草稿被删"、"草稿键随账号变化：A 的草稿 B 读不到"、"切号后仍打开的旧编辑器写入被拒（`sessionUid` 与当前 uid 不符即不落盘）"）；outbox 状态机（网络失败退避、409 保留、401 暂停、4xx 死信、幂等键复用——**包括调用方自带键时 `__outboxKey` 仍等于该键**、无 `ownerUid` 记录不派发、`__outboxUid` 在发出时定身份、同资源 `ifMatch` 向前推进、**同资源队首退避时后续项不得越过、其他资源照常派发**、`baselineKnown: false` 的更新**不自动定版而是转冲突**（`lastError: "baseline_unknown"`），且版本推进不会替它补上一个 `ifMatch`）、**在线直发在同资源还有 pending/conflict/dead 项时被改写进队列**（`hasUnfinishedForResource`；重放自身带 `__outboxSkip` 不受影响）、**死信冻住该资源且只冻该资源**（队首是 `dead` 时同资源后面的 pending 项不派发、别的资源照发；`blockedResources` 计入该资源、"重试"或"丢弃"后归零并恢复派发；`pendingCount` 不含它）、**跨标签页派发租约**（同一项被 `claimedBy` 指向别的标签页且未过期时本轮跳过整个资源；TTL 过期后可被夺回；派发结束 `claimedBy` 清空；认领与读队首落在同一事务里）、**正文类写入未声明密级时拒绝入队**（`article.create`/`article.update` 缺 `__outboxProtected` 即拒；显式 `true` 拒；`false` 才入队；`article.delete` 不受该约束）、**创建类缺本地创作句柄时拒绝入队**）；快照封口（受保护响应落地后，`issuedAt` 早于封口时刻的公开载荷写不回同 key 快照；不传 `issuedAt` 时同样拒写；窗口过期后恢复正常写入）；快照的**跨键清理**（一篇改成密码保护后，列表/仪表盘快照里提到同一 `aid` 的那份一起删，没提到的留着；数字/嵌套标识都认得；载荷认不出任何标识时整批清理本作用域；别账号的快照不受影响）；密级判定（`neverPersist` / `canRegisterAsPublicAsset` 对 `password_protected`、`PartnersOnly`、`Encrypted`、`public`、未知取值各判一次，列表项嵌套受保护条目时整份拒绝）；SW 排除规则（用请求构造断言，覆盖账号标记 `love_uid` 缺失、`love_cache=public` 缺失、受保护响应体三类取值、**受保护响应落地后列表 JSON 副本被按标识删除**、`LOVE_PURGE_MEDIA_CACHE` 带 `ids` 时只清提到它的条目、不带 `ids` 时整批清 JSON 并在窗口内暂停 API 落盘）。
 - **手工矩阵**（Chrome DevTools）：
   - Offline + 关标签 → 重开恢复草稿；
   - 断网写时光轴 → 恢复网络自动重放 → 服务端恰好一条（幂等验证：抓包确认同一 Idempotency-Key）；

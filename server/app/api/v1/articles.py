@@ -512,6 +512,21 @@ def update_article(
         existing = next(
             (b for b in previous_blocks if b["bid"] == item.bid), None
         ) if item.bid else None
+        if existing is None:
+            # 不带 bid 的客户端（Web 编辑器把段落拍平成 markdown 再提交，手里根本没有
+            # bid）也要保住作者署名：按"内容 + 类型"在本篇旧段落里找一条还没被认领过
+            # 的，命中即视为未改动，沿用原作者与 bid。只有逐字相同才算——改过内容的段落
+            # 无从与旧行对应，宁可归给当前编辑者，也不能把别人的署名猜出来。
+            existing = next(
+                (
+                    b
+                    for b in previous_blocks
+                    if b["bid"] not in reused_bids
+                    and b["content"] == item.content
+                    and b["block_type"] == item.block_type
+                ),
+                None,
+            )
         unchanged = (
             existing is not None
             and existing["content"] == item.content
