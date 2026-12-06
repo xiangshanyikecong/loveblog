@@ -117,7 +117,7 @@ flush 引擎（online/visibilitychange/focus 触发）────────�
   aid: string | null,
   title: string,
   content: string,                        // markdown 原文（与提交 payload 一致）
-  coverUrl: string | null,               // 与 saveArticleDraft({ coverUrl }) 同名
+  coverUrl: string | null,                // 与 saveArticleDraft({ coverUrl }) 同名
   baseVersion: number | null,             // 打开时的服务端 version，恢复判定的唯一依据（§5.2）
   serverUpdatedAt: string | null,         // 打开时服务端 updated_at，仅作诊断记录
   visibility: string | null,              // 编辑态可见性，§5.1 的落盘准入判据
