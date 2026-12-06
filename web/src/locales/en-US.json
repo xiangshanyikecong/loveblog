@@ -100,7 +100,8 @@
     "networkError": "Cannot connect to server, please check the URL or make sure the service is running",
     "requestTimeout": "Request timed out, please try again later",
     "genericError": "Operation failed, please try again later",
-    "genericRetryError": "Operation failed, please check and try again"
+    "genericRetryError": "Operation failed, please check and try again",
+    "outboxQueued": "Queued for offline sync — it will be sent automatically once you are back online"
   },
   "auth": {
     "logoutSuccess": "Logged out",

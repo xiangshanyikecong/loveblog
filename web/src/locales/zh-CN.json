@@ -100,7 +100,8 @@
     "networkError": "连接不上服务器，请检查链接地址或确认服务已经启动",
     "requestTimeout": "请求超时了，请稍后再试",
     "genericError": "操作没有完成，请稍后再试",
-    "genericRetryError": "操作没有完成，请检查后再试"
+    "genericRetryError": "操作没有完成，请检查后再试",
+    "outboxQueued": "已加入离线同步队列，恢复网络后会自动发送"
   },
   "auth": {
     "logoutSuccess": "已退出登录",
