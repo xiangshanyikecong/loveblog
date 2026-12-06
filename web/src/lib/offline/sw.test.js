@@ -35,6 +35,7 @@ function fakeResponse({ status = 200, body = null, contentType = "application/js
     headers: fakeHeaders({ "content-type": contentType, ...headers }),
     clone: () => fakeResponse({ status, body, contentType, jsonFails, headers }),
     json: () => (jsonFails ? Promise.reject(new Error("not json")) : Promise.resolve(body)),
+    text: () => Promise.resolve(typeof body === "string" ? body : JSON.stringify(body ?? "")),
   };
   return res;
 }
@@ -215,7 +216,7 @@ describe("service worker cache policy", () => {
 
   it("purges cached media when the app reports a protection change", async () => {
     // 受保护响应里已经没有配图地址了，SW 自己删不干净；应用发来 LOVE_PURGE_MEDIA_CACHE
-    // 消息，把媒体副本整批清掉，只留与隐私无关的条目。
+    // 消息，把媒体副本整批清掉，并按资源标识清掉提到它的 API 副本。
     const store = await caches.open(RUNTIME_CACHE);
     await store.put(
       { url: `${ORIGIN}/uploads/articles/a1.jpg?love_cache=public` },
@@ -223,7 +224,51 @@ describe("service worker cache policy", () => {
     );
     await store.put(
       { url: `${ORIGIN}/api/v1/articles?love_uid=u1` },
-      fakeResponse({ body: { items: [] } }),
+      fakeResponse({ body: { items: [{ aid: "a1", excerpt: "列表里的明文摘要" }] } }),
+    );
+    await store.put(
+      { url: `${ORIGIN}/api/v1/albums?love_uid=u1` },
+      fakeResponse({ body: { items: [{ alb_id: "b1" }] } }),
+    );
+
+    for (const handler of listeners.message || []) {
+      const waited = [];
+      handler({ data: { type: "LOVE_PURGE_MEDIA_CACHE", paths: [], ids: ["a1"] }, waitUntil: (p) => waited.push(Promise.resolve(p)) });
+      await Promise.all(waited);
+    }
+
+    // 图片整批走，正文提到 a1 的那份列表走，与这次变更无关的相册列表留着。
+    expect(await runtimeEntries()).toEqual([`${ORIGIN}/api/v1/albums?love_uid=u1`]);
+  });
+
+  it("drops list copies of a resource the moment a protected response lands", async () => {
+    // 一篇文章改成密码保护：详情 URL 的副本早被删过，但列表 URL 里那条摘要是一份
+    // 独立缓存。只按 URL 清理等于从列表这条路把明文留在本机（§7.1）。
+    const store = await caches.open(RUNTIME_CACHE);
+    await store.put(
+      { url: `${ORIGIN}/api/v1/articles?love_uid=u1` },
+      fakeResponse({ body: { items: [{ aid: "a1", excerpt: "旧摘要" }, { aid: "a2" }] } }),
+    );
+    await store.put(
+      { url: `${ORIGIN}/api/v1/dashboard?love_uid=u1` },
+      fakeResponse({ body: { latest_articles: [{ aid: "a9" }] } }),
+    );
+
+    fetchImpl.mockResolvedValue(fakeResponse({ body: { aid: "a1", visibility: "password_protected" } }));
+    const result = await dispatch("/api/v1/articles/a1?love_uid=u1");
+    await result.response;
+    await settle();
+
+    expect(await runtimeEntries()).toEqual([`${ORIGIN}/api/v1/dashboard?love_uid=u1`]);
+  });
+
+  it("clears every JSON copy and stops re-caching when no identifier can be matched", async () => {
+    // 应用认不出这次变更涉及哪个资源（载荷只暴露了访问密码）：无法界定范围就整批清
+    // JSON 副本，并在短窗口内不再落 API 缓存，挡住在途的旧响应把明文写回来。
+    const store = await caches.open(RUNTIME_CACHE);
+    await store.put(
+      { url: `${ORIGIN}/api/v1/articles?love_uid=u1` },
+      fakeResponse({ body: { items: [{ aid: "zz" }] } }),
     );
 
     for (const handler of listeners.message || []) {
@@ -231,8 +276,23 @@ describe("service worker cache policy", () => {
       handler({ data: { type: "LOVE_PURGE_MEDIA_CACHE", paths: [] }, waitUntil: (p) => waited.push(Promise.resolve(p)) });
       await Promise.all(waited);
     }
+    expect(await runtimeEntries()).toEqual([]);
 
-    expect(await runtimeEntries()).toEqual([`${ORIGIN}/api/v1/articles?love_uid=u1`]);
+    fetchImpl.mockResolvedValue(fakeResponse({ body: { items: [] } }));
+    const blocked = await dispatch("/api/v1/articles?love_uid=u1");
+    await blocked.response;
+    await settle();
+    expect(await runtimeEntries()).toEqual([]);
+
+    // 窗口内公开的配图同样被全局媒体栅栏挡住（既有行为：认不出范围时按最保守的一档来），
+    // 30s 后自行恢复。这里只验证栅栏期间不落新副本，不追求"清完立刻还能缓存"。
+    fetchImpl.mockResolvedValue(
+      fakeResponse({ contentType: "image/jpeg", headers: { "x-love-media-cache": "public" } }),
+    );
+    const media = await dispatch("/uploads/articles/public.jpg?love_cache=public");
+    await media.response;
+    await settle();
+    expect(await runtimeEntries()).toEqual([]);
   });
 
   it("fences a resource so a late in-flight response cannot re-add protected content", async () => {
