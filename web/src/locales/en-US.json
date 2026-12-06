@@ -1234,6 +1234,7 @@
     "reloadAborted": "Local changes discarded, reloading the latest version.",
     "conflictCancelled": "Save cancelled: version conflict.",
     "conflictStaleRetry": "The editor changed while the conflict dialog was open, so the overwrite was not retried. Check the current article and save again.",
+    "reloadStaleAborted": "The editor changed while the conflict dialog was open, so nothing was reloaded. Check the current article and try again.",
     "saveFailed": "Save failed, please try again later",
     "saveFailedWithReason": "Save failed: {reason}",
     "saveQueuedNotice": "Added to the sync queue; it will be replayed in order once you are back online. Until then this device still holds the only copy.",

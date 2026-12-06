@@ -1722,6 +1722,7 @@
     "reloadAborted": "已放弃本地修改，重新载入最新版本。",
     "conflictCancelled": "保存已取消：版本冲突。",
     "conflictStaleRetry": "编辑状态已变化，未执行覆盖重试。请确认当前文章后重新保存。",
+    "reloadStaleAborted": "编辑状态已变化，未重新载入。请确认当前文章后重试。",
     "saveFailed": "保存失败，请稍后重试",
     "saveFailedWithReason": "保存失败：{reason}",
     "saveQueuedNotice": "已加入待同步队列，网络恢复后会按顺序自动发送；在此之前本机仍是这份内容的唯一副本。",

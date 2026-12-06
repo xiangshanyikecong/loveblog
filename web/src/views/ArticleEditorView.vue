@@ -840,8 +840,13 @@ async function saveArticle({ status = article.value.status, notify = false, forc
         // 服务端版本号写到别的文章缓冲上，递归的 forceSave 也会带着过期的载荷落盘，
         // 正好覆盖掉用户新打开那篇的内容。所以身份复查必须在改状态之前。
         if (!saveStillCurrent(saveIdentity)) {
+          // 这里的反馈不能挂在 notify 上：自动保存与快捷键保存都是 notify: false，
+          // 而能走到这一支说明用户刚刚在冲突框里点了「覆盖」，此时编辑器很可能已随
+          // 路由卸载，写 saveError 没有任何地方看得见，等于静默吞掉一次明确的操作。
+          // alertDialog 的状态挂在 App.vue 的 AppDialog 上，不随编辑器销毁，所以无
+          // 条件弹一次，让「没执行覆盖」这件事必须被看见。
           saveError.value = t('articleEditor.conflictStaleRetry');
-          if (notify) await alertDialog(t('articleEditor.conflictStaleRetry'));
+          await alertDialog(t('articleEditor.conflictStaleRetry'));
           return false;
         }
         // 用户选择覆盖：把 baseVersion 更新为服务端最新版本号后强制重试，
@@ -852,8 +857,15 @@ async function saveArticle({ status = article.value.status, notify = false, forc
         return await saveArticle({ status, notify, forceSave: true });
       }
       if (choice === 'reload') {
+        // 身份复查要在 loadArticle 之前：切走之后 route.params.aid 已是另一篇，
+        // 这时重载会把那一篇的服务端内容当成本文的最新结果盖掉编辑态。
+        // reloadAborted 的文案是「已重新载入」，所以过期分支不能复用它，也不能
+        // 静默返回——同样是刚点过按钮的场景，走全局 AppDialog 报告。
+        if (!saveStillCurrent(saveIdentity)) {
+          await alertDialog(t('articleEditor.reloadStaleAborted'));
+          return false;
+        }
         saveError.value = t('articleEditor.reloadAborted');
-        if (!saveStillCurrent(saveIdentity)) return false;
         await loadArticle();
         return false;
       }
