@@ -358,10 +358,11 @@ async function load({ password = "" } = {}) {
     const data = await fetchAlbum(route.params.alb_id, { password });
     if (generation !== loadGeneration) return;
     album.value = data;
+    // 任何一次成功拉取都是实时数据，立即清除离线标注。
+    staleFrom.value = null;
     // 密码保护内容永不落盘（设计 §8 隐私边界）：仅无密码的成功拉取入快照。
     if (!password) {
       await saveSnapshot(`album:${route.params.alb_id}`, data);
-      staleFrom.value = null;
     }
     requiresPassword.value = false;
     accessError.value = "";
@@ -396,6 +397,7 @@ function submitPassword() {
 function resetForRoute() {
   loadGeneration += 1;
   album.value = null;
+  staleFrom.value = null;
   lightboxMedia.value = null;
   requiresPassword.value = false;
   passwordInput.value = "";
