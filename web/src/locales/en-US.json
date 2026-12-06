@@ -70,6 +70,7 @@
     "needAtLeast2Choices": "choiceDialog requires at least 2 choices"
   },
   "errors": {
+    "outboxQueued": "You're offline — this change is queued and will sync automatically once you reconnect",
     "dateInvalid": "Invalid date format",
     "eventToday": "Today",
     "eventDaysLeft": "In {n} days",
@@ -1209,6 +1210,11 @@
     "back": "Back",
     "titlePlaceholder": "Enter article title...",
     "unsaved": "● Unsaved",
+    "localDraftFound": "Found a local draft that never reached the server ({time}). Restore it?",
+    "localDraftHint": "Saved on this device only, not yet synced to the server",
+    "localSaved": "Saved locally {time}",
+    "restore": "Restore draft",
+    "discard": "Delete draft (cannot be undone)",
     "saved": "✓ Saved",
     "settings": "Settings",
     "saving": "Saving...",
@@ -1263,6 +1269,9 @@
     "imageAlt": "Image"
   },
   "cottageChat": {
+    "legacyDraftFound": "Found a draft left over from an older version. Restore it into the current account's composer? Ownership cannot be verified, and Discard deletes it.",
+    "legacyDraftRestore": "Restore to this account",
+    "legacyDraftDiscard": "Discard draft (cannot be undone)",
     "backToCottage": "Back to cottage",
     "noPartner": "No partner yet",
     "quickActions": "Quick actions",
@@ -2501,5 +2510,5 @@
     "en-US": "English",
     "ja-JP": "日本語"
   },
-  "offline": {"offlineBanner": "Offline · edits are saved on this device", "pending": "{count} pending sync", "syncNow": "Sync now", "syncing": "Syncing…", "authPaused": "Session expired — sign in again to resume syncing", "queueTitle": "Offline sync queue", "empty": "Queue is empty. Everything is synced.", "lastSync": "Last sync {time}", "pendingLabel": "Pending", "conflict": "Version conflict", "dead": "Failed", "overwrite": "Overwrite server", "retry": "Retry", "copy": "Copy content", "copied": "Copied", "drop": "Discard", "staleNotice": "Offline data · saved {time}", "kind": {"article.create": "Create article", "article.update": "Update article", "article.delete": "Delete article", "moment.create": "Post moment", "moment.delete": "Delete moment", "moment.comment": "Moment comment", "checkin.create": "Check-in"}}
+  "offline": {"offlineBanner": "Offline · edits are saved on this device", "pending": "{count} pending sync", "syncNow": "Sync now", "syncing": "Syncing…", "authPaused": "Session expired — sign in again to resume syncing", "queueTitle": "Offline sync queue", "empty": "Queue is empty. Everything is synced.", "lastSync": "Last sync {time}", "pendingLabel": "Pending", "conflict": "Version conflict", "dead": "Failed", "overwrite": "Overwrite server", "retry": "Retry", "copy": "Copy content", "copied": "Copied", "drop": "Discard", "staleNotice": "Offline data · saved {time}", "kind": {"article": {"create": "Create article", "update": "Update article", "delete": "Delete article"}, "moment": {"create": "Post moment", "delete": "Delete moment", "comment": "Moment comment"}, "checkin": {"create": "Check-in"}}}
 }
