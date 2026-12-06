@@ -69,7 +69,9 @@ export function useAuth() {
         // The response interceptor clears a genuinely expired session. A
         // transient network/5xx failure must not silently log the user out.
         if (generation === authGeneration && error?.response?.status === 401) {
-          clearAuthState();
+          // 会话过期（被动登出）：保留离线数据。用户离线期间排队的写入
+          // 不该因为会话过期而丢失——重新登录后还能继续重放。
+          clearAuthState({ wipeOffline: false });
         }
         // 非 401 的失败（离线、5xx）不能清 love_uid：它同时是聊天草稿的
         // 分 key，清掉会让该账号的草稿被当成匿名内容存取，恢复网络后也读不
@@ -86,7 +88,8 @@ export function useAuth() {
 
   function setAuthToken(newToken, role, { newSession = false } = {}) {
     if (!newToken) {
-      clearAuthState();
+      // 没有 token 同样属于被动状态，保留离线数据。
+      clearAuthState({ wipeOffline: false });
       return;
     }
     if (newSession) {
@@ -102,7 +105,17 @@ export function useAuth() {
     }
   }
 
-  function clearAuthState({ disposeResources = true } = {}) {
+  /**
+   * 清空本地鉴权状态。
+   *
+   * @param disposeResources 是否停掉与用户绑定的资源（一起听等）
+   * @param wipeOffline 是否清空离线数据（草稿/写队列/快照）
+   *
+   * `wipeOffline` 必须只在**显式登出**时为 true。会话过期（401）走的也是
+   * 这里，若一并清库，用户离线期间排队的写入会在被动登出时被删光——而这些
+   * 正是他最想保住的内容。过期后队列保持原样，重新登录即可继续重放。
+   */
+  function clearAuthState({ disposeResources = true, wipeOffline = true } = {}) {
     authGeneration += 1;
     if (disposeResources) {
       disposeListenPlayer();
@@ -125,7 +138,8 @@ export function useAuth() {
     } catch (_) {
       // 存储不可用时静默跳过。
     }
-    // 隐私边界：登出即清空本机离线数据（草稿/写队列/只读快照）与 SW
+    if (!wipeOffline) return;
+    // 隐私边界：显式登出即清空本机离线数据（草稿/写队列/只读快照）与 SW
     // 运行时缓存，覆盖共享电脑场景。存储不可用时静默跳过。
     wipeOfflineData().catch(() => {});
     // navigator 在 Node 20 及以下不存在，测试环境按缺失处理。
@@ -179,9 +193,14 @@ export function useAuth() {
   const canManageContent = computed(() => isAuth.value && isPartnerUser.value);
 
   if (!unauthorizedHandlerBound) {
-    setUnauthorizedHandler(clearAuthState);
+    // 拦截器的全局 401 处理属于被动过期，必须保留离线数据；直接传
+    // clearAuthState 会按默认参数 wipeOffline=true 把队列和草稿清掉。
+    setUnauthorizedHandler(() => clearAuthState({ wipeOffline: false }));
     unauthorizedHandlerBound = true;
   }
+
+  /** 当前鉴权代次：异步操作可用它判断结果是否已过期（例如登出后才回来的响应）。 */
+  const authEpoch = computed(() => authGeneration);
 
   if (!onlineRetryBound && typeof window !== "undefined") {
     window.addEventListener("online", () => {
@@ -195,6 +214,7 @@ export function useAuth() {
     currentUserRole,
     isPartnerUser,
     canManageContent,
+    authEpoch,
     initAuth,
     prepareForLogin,
     setAuthToken,
