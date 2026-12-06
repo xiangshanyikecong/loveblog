@@ -28,11 +28,13 @@
 // - 网络类失败按 1s/5s/15s/30s/60s/120s 退避重试，超过 8 次转死信。
 //
 // 隐私边界：队列只存 JSON 载荷，不存 FormData/媒体；密码保护内容的写入
-// （带 X-Content-Password 头）不入队。
+// 不入队。判定不看请求头（作者/伴侣保存受保护文章时并不带
+// X-Content-Password），而是看载荷本身是否声明受保护或携带访问密码。
 
 import { computed, ref } from "vue";
 import { bindDraftToServerAid, resolveDraftServerAid } from "./drafts";
 import { offlineStore } from "./db";
+import { isProtectedContentPayload } from "./snapshots";
 
 export const OUTBOX_MAX_ATTEMPTS = 8;
 const BACKOFF_MS = [1000, 5000, 15000, 30000, 60000, 120000];
@@ -215,6 +217,28 @@ function scheduleRetry() {
 
 // ---- 入队（由 api.js 拦截器调用） ----
 
+/**
+ * 载荷是否声明了密码保护（或直接携带访问密码）。
+ *
+ * 判定只看**数据本身**，不看请求头：作者与伴侣保存自己的受保护内容时前端
+ * 根本不带 X-Content-Password，靠头判定等于没判。访问密码一旦进 IndexedDB
+ * 就是明文躺在本机（见 drafts.js「访问密码字段永不落盘」），所以这类写入
+ * 整条拒绝入队，联网后由用户重发。
+ */
+function payloadMarksProtectedContent(data) {
+  let body = data;
+  if (typeof body === "string") {
+    try {
+      body = JSON.parse(body);
+    } catch {
+      return false;
+    }
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return false;
+  if (typeof body.password === "string" && body.password.trim()) return true;
+  return isProtectedContentPayload(body);
+}
+
 export async function enqueueFailedRequest(kind, config) {
   const s = await store();
   if (!s) return null;
@@ -222,6 +246,7 @@ export async function enqueueFailedRequest(kind, config) {
   if (typeof FormData !== "undefined" && config.data instanceof FormData) return null;
   const headers = config.headers || {};
   if (headers["X-Content-Password"] || headers["x-content-password"]) return null;
+  if (payloadMarksProtectedContent(config.data)) return null;
 
   // 归属账号必须在**入队当时**就确定。没有确定 uid 的写入一律不入队：
   // 这类记录之后无法证明属于谁，若被当成匿名放行或事后认领给某个账号，
@@ -424,6 +449,28 @@ async function completeResolvedCreate(item, resourceId) {
   return "done";
 }
 
+/**
+ * 统一的退避重试记账：累加 attempts、写下一次尝试时间，累计超过上限转死信。
+ * 所有"这次没成、下次再试"的分支都必须走这里——否则队列每 2 秒空转一轮，
+ * 永远到不了死信，用户也看不到失败原因（409 消歧的 GET 失败就是这种情形）。
+ */
+async function recordRetry(item, error) {
+  const s = await store();
+  if (!s) return "retry";
+  const fresh = await s.get(item.id);
+  if (!fresh) return "done";
+  const status = error?.response?.status;
+  const lastError = error?.message || (status ? `HTTP ${status}` : "network error");
+  const attempts = (fresh.attempts || 0) + 1;
+  if (attempts >= OUTBOX_MAX_ATTEMPTS) {
+    await s.put({ ...fresh, attempts, status: "dead", lastError });
+    return "dead";
+  }
+  const delay = BACKOFF_MS[Math.min(attempts - 1, BACKOFF_MS.length - 1)];
+  await s.put({ ...fresh, attempts, nextAttemptAt: Date.now() + delay, lastError });
+  return "retry";
+}
+
 async function handleReplayFailure(item, error) {
   const s = await store();
   if (!s) return "dead";
@@ -475,19 +522,7 @@ async function handleReplayFailure(item, error) {
   }
 
   // 网络类 / 5xx：退避重试；累计 8 次尝试仍失败转死信。
-  const attempts = (fresh.attempts || 0) + 1;
-  if (attempts >= OUTBOX_MAX_ATTEMPTS) {
-    await s.put({ ...fresh, attempts, status: "dead", lastError: error?.message || "network error" });
-    return "dead";
-  }
-  const delay = BACKOFF_MS[Math.min(attempts - 1, BACKOFF_MS.length - 1)];
-  await s.put({
-    ...fresh,
-    attempts,
-    nextAttemptAt: Date.now() + delay,
-    lastError: error?.message || (status ? `HTTP ${status}` : "network error"),
-  });
-  return "retry";
+  return recordRetry(item, error);
 }
 
 /**
@@ -509,9 +544,10 @@ async function handleUpdateConflict(item) {
   } catch (error) {
     // 401 说明会话已失效：必须让队列整体暂停等重新登录，否则会每 2 秒
     // 重试一次 PUT+GET 空转（skipAuthInvalidation 已挡住全局处理，这里
-    // 就得自己回 "auth"）。其余失败（离线/5xx）按可重试处理。
+    // 就得自己回 "auth"）。其余失败（离线/5xx）同样按普通退避记账，
+    // 不能直接回 "retry"：那样 attempts 永远不涨，8 次上限形同虚设。
     if (error?.response?.status === 401) return "auth";
-    return "retry";
+    return recordRetry(item, error);
   }
 
   const expected = safeParse(item.body) || {};
