@@ -46,9 +46,17 @@ jobs:
           JWT_SECRET_KEY: "ci-test-secret-not-for-production-at-least-32-chars"
         run: pytest -q
 
-  # SQLite 会忽略 SELECT ... FOR UPDATE，也容忍部分 PostgreSQL 会拒绝的语法
-  # （例如对 OUTER JOIN 加 FOR UPDATE）。行锁、隔离级别、唯一约束并发这类
-  # 问题因此测不出来——生产用 PostgreSQL，必须在同款数据库上跑一遍。
+  # 生产用 PostgreSQL，而 SQLite 会忽略 SELECT ... FOR UPDATE，也容忍部分 PostgreSQL
+  # 会拒绝的语法（例如对 OUTER JOIN 加 FOR UPDATE）：行锁、隔离级别、唯一约束并发
+  # 这类问题在 SQLite 上根本测不出来。
+  #
+  # 说清楚这个 job 实际覆盖了什么：套件里大多数用例自建内存 SQLite engine（它们不看
+  # `DATABASE_URL`），换连接串并不会把它们搬到 PostgreSQL 上，它们在这里跑的仍是
+  # SQLite。真正吃这条 job 的是 `tests/test_postgres_semantics.py`——它只在
+  # `LOVE_REQUIRE_POSTGRES=1` 时运行，并且先断言 engine 的 dialect 确为 postgresql，
+  # 连不上真库就让 job 直接报错，而不是安静跳过留下"已验证过"的假象。其余用例在这
+  # 里额外提供一层"依赖与迁移能在 psycopg2 环境下导入并跑通"的覆盖。
+  # 内存 SQLite 的那份 job（server-test）保持不变，本地 `pytest` 的行为也不受影响。
   server-test-postgres:
     name: Server (PostgreSQL)
     runs-on: ubuntu-latest
@@ -100,6 +108,9 @@ jobs:
         env:
           APP_ENV: test
           DATABASE_URL: "postgresql+psycopg2://lovejournal:ci-postgres-password@localhost:5432/lovejournal_ci"
+          # 只有显式要求时才跑 PostgreSQL 专属用例；缺连接串时它们必须报错而不是跳过，
+          # 详见 tests/test_postgres_semantics.py 的模块说明。
+          LOVE_REQUIRE_POSTGRES: "1"
           REDIS_URL: "redis://localhost:6379/0"
           JWT_SECRET_KEY: "ci-test-secret-not-for-production-at-least-32-chars"
         run: pytest -q

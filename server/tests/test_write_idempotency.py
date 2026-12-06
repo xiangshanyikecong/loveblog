@@ -243,6 +243,7 @@ class WriteIdempotencyTests(unittest.TestCase):
         离开被删除的旧资源，仍带着旧 replaced_resource_id 的落后请求匹配不到
         行，必须 409 并回传胜者 id，映射保持不变、输家新建资源随事务回滚。
         """
+        from app.models.article import Article
         from app.services.idempotency import (
             IdempotencyConflict,
             find_created_resource_id,
@@ -256,13 +257,21 @@ class WriteIdempotencyTests(unittest.TestCase):
             db.commit()
 
             # 第一次重放：映射仍指向被删资源，替换合法。
+            winner_article = Article(author_id=user.id, aid="aid-winner", title="赢家的文章")
+            db.add(winner_article)
             remember_created_resource(
                 db, user, "article", "stale-key", "aid-winner",
                 replaced_resource_id="aid-deleted",
             )
             db.commit()
 
-            # 第二个仍在途的陈旧重放仍以为映射指向 aid-deleted。
+            # 第二个仍在途的陈旧重放仍以为映射指向 aid-deleted。它已经把自己的
+            # 文章 flush 进库（真实路由就是这个时序：先建资源再登记映射），所以
+            # 必须确认这一行**没有**留下——映射正确但库里多出重复资源，正是这个
+            # 守卫要挡住的回归。
+            loser_article = Article(author_id=user.id, aid="aid-loser", title="输家的重复文章")
+            db.add(loser_article)
+            db.flush()
             with self.assertRaises(IdempotencyConflict) as ctx:
                 remember_created_resource(
                     db, user, "article", "stale-key", "aid-loser",
@@ -273,7 +282,7 @@ class WriteIdempotencyTests(unittest.TestCase):
             self.assertEqual(ctx.exception.status_code, 409)
             self.assertEqual(ctx.exception.winner_resource_id, "aid-winner")
 
-            # 映射没有被陈旧请求改写，且库中不存在 aid-loser 的记录。
+            # 映射没有被陈旧请求改写。
             self.assertEqual(
                 find_created_resource_id(db, user, "article", "stale-key"), "aid-winner"
             )
@@ -283,6 +292,17 @@ class WriteIdempotencyTests(unittest.TestCase):
             self.assertEqual(rows, ["aid-winner"])
         finally:
             db.close()
+
+        # 换一个新 Session 读库（缓存里的那条永远看不到未提交的行）：输家的文章
+        # 必须随事务一起丢弃，只剩赢家那一篇。
+        verify = self.SessionLocal()
+        try:
+            aids = verify.execute(
+                text("SELECT aid FROM articles WHERE aid IN ('aid-winner', 'aid-loser')")
+            ).scalars().all()
+            self.assertEqual(sorted(aids), ["aid-winner"])
+        finally:
+            verify.close()
 
     def test_concurrent_registration_of_same_key_is_not_a_500(self) -> None:
         """两个请求同时查空时，后落库者必须拿到 409 而不是唯一约束 500。
