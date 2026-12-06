@@ -29,15 +29,48 @@
 //
 // 隐私边界：队列只存 JSON 载荷，不存 FormData/媒体；密码保护内容的写入
 // 不入队。判定不看请求头（作者/伴侣保存受保护文章时并不带
-// X-Content-Password），而是看载荷本身是否声明受保护或携带访问密码。
+// X-Content-Password），而是看载荷本身是否声明受保护或携带访问密码；载荷
+// 压根没写密级时（加密状态只存在于服务端文章行上）由调用方绑定的
+// `__outboxProtected` 兜底——未声明一律拒写，见 PROTECTION_MUST_BE_BOUND。
 
 import { computed, ref } from "vue";
 import { bindDraftToServerAid, resolveDraftServerBinding } from "./drafts";
-import { offlineStore } from "./db";
+import { offlineStore, updateRecord } from "./db";
 import { isProtectedContentPayload, normalizeVisibility } from "./snapshots";
 
 export const OUTBOX_MAX_ATTEMPTS = 8;
 const BACKOFF_MS = [1000, 5000, 15000, 30000, 60000, 120000];
+
+// 跨标签页派发租约（设计文档 §6.2）。队列存在 IndexedDB 里，同一浏览器的每个标签
+// 页都有一份 `outbox.js` 在监听 online/轮询并派发，同一条 pending 项可能被两个标签
+// 页同时取出：先发的那条推进版本、删掉记录，后发的那条撞一个根本不存在于用户心智
+// 里的 409，还被判成"外部编辑"冻住整条队列。所以发送前先**认领**，认领带时间戳的
+// 租约，派发结束即释放。
+const CLAIM_TTL_MS = 90_000; // 超过此时长视为持有者已崩溃，租约自然失效
+function newTabId() {
+  // sessionStorage：同一标签页刷新后仍是同一个身份（旧租约能被自己回收），
+  // 不同标签页各得一个（这正是需要区分的粒度）。
+  const key = "love:outbox:tab-id";
+  try {
+    const existing = globalThis.sessionStorage?.getItem(key);
+    if (existing) return existing;
+    const created =
+      globalThis.crypto?.randomUUID?.() ?? `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    globalThis.sessionStorage?.setItem(key, created);
+    return created;
+  } catch {
+    // 无痕/存储不可用：退回内存身份，本标签页内仍然唯一。
+    return `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
+const TAB_ID = newTabId();
+
+/** 这条记录是否正被**别的**标签页持有且租约未过期。 */
+function claimedByOther(item, now = Date.now()) {
+  return Boolean(
+    item?.claimedBy && item.claimedBy !== TAB_ID && now - (item.claimedAt || 0) < CLAIM_TTL_MS,
+  );
+}
 
 /**
  * 可离线入队的写操作白名单。`needsKey` 的创建类请求会在发出前被
@@ -52,6 +85,15 @@ export const QUEUEABLE = [
   { kind: "moment.comment", method: "POST", pattern: /^\/v1\/timeline\/[^/]+\/comments$/, needsKey: true },
   { kind: "checkin.create", method: "POST", pattern: /^\/v1\/checkins$/, needsKey: true },
 ];
+
+/**
+ * 必须由调用方绑定密级才允许入队的**正文类**写入（§2.1 / §6.4）。
+ *
+ * 判定依据是「这份载荷会不会把可读正文留在本机」。`article.delete` 不在此列：它没有
+ * 正文，队列里那条 DELETE 重放失败也不会泄露任何内容，把它挡住只会让用户的删除操作
+ * 凭空丢失。
+ */
+const PROTECTION_MUST_BE_BOUND = new Set(["article.create", "article.update"]);
 
 export function matchQueueable(method, url) {
   if (!method || !url) return null;
@@ -107,14 +149,16 @@ const pendingCount = ref(0);
 const flushing = ref(false);
 const authPaused = ref(false);
 const lastQueueEmptyAt = ref(null);
-const enqueuedNotice = ref(0); // 自增事件：新入队一条（横幅弹提示用）
+// 被"未解决的冲突/死信"冻住的资源条数（§6.2）：横幅用它解释"为什么队列不动了"，
+// 否则冻结在用户眼里就等于卡死。
+const blockedResources = ref(0);
 
 export const outboxState = {
   pendingCount,
   flushing,
   authPaused,
   lastQueueEmptyAt,
-  enqueuedNotice,
+  blockedResources,
 };
 
 export function useOutbox() {
@@ -123,7 +167,7 @@ export function useOutbox() {
     flushing,
     authPaused,
     lastQueueEmptyAt,
-    enqueuedNotice,
+    blockedResources,
     isOnline,
   };
 }
@@ -154,16 +198,61 @@ async function store() {
   return offlineStore("outbox");
 }
 
+/**
+ * 待同步条数。
+ *
+ * 用 `status` 索引 `count("pending")` 会把**别的账号**的 pending 项也数进来：横幅于是
+ * 显示"3 项待同步"，面板里却一条都没有（派发与列表都按归属过滤过），用户对着一个动不
+ * 起来的数字。队列本就几十条以内，改成读全表再按归属数。
+ */
 export async function countPending() {
-  const s = await store();
-  if (!s) return 0;
-  return s.index("status").count("pending");
+  const items = await listOutboxItems({ ownOnly: true });
+  return items.filter((item) => item.status === "pending").length;
 }
 
-export async function listOutboxItems() {
+/**
+ * 被冻结的资源条数：某资源的队首是 `conflict` 或 `dead` 时，该资源后面的写操作
+ * 一律不派发（§6.2）。横幅/面板用它告诉用户"这篇为什么还在等着"，而不是让人
+ * 以为同步卡死了。
+ */
+export async function countBlockedResources() {
+  const items = await listOutboxItems({ ownOnly: true });
+  const keys = new Set();
+  for (const item of items) {
+    if (item.status !== "conflict" && item.status !== "dead") continue;
+    keys.add(item.resourceKey || item.url || item.kind);
+  }
+  return keys.size;
+}
+
+/** 认领的租约用完就放掉；记录已被删除/属于别人时什么都不写。 */
+async function releaseClaim(id) {
+  await updateRecord("outbox", id, (record) => {
+    if (!record || record.claimedBy !== TAB_ID) return false;
+    return { ...record, claimedBy: null, claimedAt: 0 };
+  });
+}
+
+async function refreshCounts() {
+  pendingCount.value = await countPending();
+  blockedResources.value = await countBlockedResources();
+}
+
+/**
+ * 列出队列项。
+ *
+ * `ownOnly` 给界面用：队列在 401 后会保留，换账号登录到 `/me` 认出身份变化之间有一
+ * 小段窗口，此时把上一个账号的项列进面板（面板还能"复制内容"）等于把别人的正文摊给
+ * 现在的人看。内部与测试仍用默认的"整库视图"——派发前的归属校验本来就要看到全部记录
+ * 才能判断"这条不是我的"。
+ */
+export async function listOutboxItems({ ownOnly = false } = {}) {
   const s = await store();
   if (!s) return [];
-  return s.getAll();
+  const items = await s.getAll();
+  if (!ownOnly) return items;
+  const uid = currentUid();
+  return items.filter((item) => belongsToCurrentAccount(item, uid));
 }
 
 /**
@@ -173,6 +262,11 @@ export async function listOutboxItems() {
  * 落在同一组里，否则创建还没成功就把更新发出去。创建类的服务端 id 此刻还不
  * 存在，用本地创作句柄（`localId`）归组；一旦解析出服务端 id（重放成功或幂等
  * 冲突返回既有资源），组键跟着换成 `article:<aid>`。
+ *
+ * **拿不到句柄的创建类返回 null**：调用方据此拒绝入队。曾经的做法是退化成共享
+ * 的 `article:local:unknown`，两篇都没有句柄的新建会落进同一组——第一篇创建成功
+ * 后，第二篇的后续写操作会按这一组被改写到第一篇身上（等于把 B 写的正文覆盖到 A
+ * 的文章）。宁可直接失败让用户重发，也不能猜是哪一篇。
  */
 export function resourceKeyOf(kind, config) {
   const path = String(config?.url || "").split("?")[0].split("#")[0];
@@ -181,7 +275,10 @@ export function resourceKeyOf(kind, config) {
   if (article) {
     const aid = article[1];
     if (aid && aid !== "new") return `article:${aid}`;
-    return localId ? `article:local:${localId}` : "article:local:unknown";
+    if (!localId) return null;
+    // drafts.js 分配的句柄自带 `local:` 前缀（`local:<uuid>`），不要叠成
+    // `article:local:local:…`；旧调用方传的裸 "new" 保持原键，历史队列项不搬家。
+    return localId.startsWith("local:") ? `article:${localId}` : `article:local:${localId}`;
   }
   const moment = path.match(/^\/v1\/timeline(?:\/([^/?]+))?/);
   if (moment) {
@@ -193,7 +290,7 @@ export function resourceKeyOf(kind, config) {
   return path;
 }
 
-async function nextDispatchable() {
+async function nextDispatchable(skipKeys = null) {
   const s = await store();
   if (!s) return null;
   const items = await s.getAll();
@@ -207,12 +304,15 @@ async function nextDispatchable() {
   //    直接跳过整条派发，B 自己的项永远排不上。
   const pending = owned.filter((item) => item.status === "pending");
   pending.sort((a, b) => a.id - b.id);
-  // 该资源是否已被一个未解决的冲突冻结（§6.2）：冲突项等用户裁决，裁决前
-  // 同资源后面的操作一律不发——否则"更新撞冲突"之后紧跟的删除会先执行，
-  // 用户还没看过冲突，文章就已经被删了。
+  // 该资源是否已被一个**未解决**的队首冻结（§6.2）：冻结前同资源后面的操作一律不发。
+  // - `conflict`：等用户裁决，裁决前若让后面的删除先跑，用户还没看过冲突文章就没了。
+  // - `dead`：死信代表"这一次写没生效"。越过它就是把后来的内容盖在一段从未落库的
+  //   改动之上，而用户以为两条都同步了——同资源严格串行要的正是这件事。死信在队列
+  //   面板里可见并可"重试/丢弃"（§6.5），任一操作都会解除冻结；`blockedResources`
+  //   让横幅能说清"为什么不动了"，不会变成看不见的卡死。
   const frozen = new Set(
     owned
-      .filter((item) => item.status === "conflict")
+      .filter((item) => item.status === "conflict" || item.status === "dead")
       .map((item) => item.resourceKey || item.url || item.kind),
   );
   // ② 两步走：每个资源先定队首（`id` 最小的 pending 项）；只在"队首自己
@@ -222,6 +322,10 @@ async function nextDispatchable() {
   for (const item of pending) {
     const key = item.resourceKey || item.url || item.kind;
     if (frozen.has(key)) continue;
+    // 本轮已经抢输过一次的资源：不再重选，否则会在同一个队首上原地打转。
+    if (skipKeys?.has(key)) continue;
+    // 别的标签页正持有这条的派发租约：整个资源本轮跳过（不能越过队首发第二条）。
+    if (claimedByOther(item)) continue;
     if (!heads.has(key)) heads.set(key, item);
   }
   const now = Date.now();
@@ -231,6 +335,33 @@ async function nextDispatchable() {
     if (!best || head.id < best.id) best = head;
   }
   return best;
+}
+
+/**
+ * 选出队首并**在同一事务里**把它认领给本标签页（§6.2 跨标签页互斥）。
+ *
+ * 只做"读出来再写认领"是不夠的：`offlineStore()` 每次调用开一个事务，两个标签页
+ * 完全可以都先读到"没人在用"，然后同一条队列项发出去两次——先发的那条推进版本，
+ * 后发的那条撞出一个用户从没制造过的 409。所以认领走 `updateRecord()` 的
+ * 读—改—写单事务：读到别人没过期就返回 `false` 不写，谁写进去谁发。
+ * 认领失败时返回 null 并把该资源让给下一个候选（不同资源之间不受影响）。
+ */
+async function claimNextDispatchable(skipKeys) {
+  for (let guard = 0; guard < 32; guard += 1) {
+    const head = await nextDispatchable(skipKeys);
+    if (!head) return null;
+    const key = head.resourceKey || head.url || head.kind;
+    const claimed = await updateRecord("outbox", head.id, (record) => {
+      if (!record || record.status !== "pending") return false;
+      if (claimedByOther(record)) return false;
+      return { ...record, claimedBy: TAB_ID, claimedAt: Date.now() };
+    });
+    if (claimed.ok && claimed.record) return claimed.record;
+    // 抢输了（别的标签页刚把这条认领走）。整个资源让给下一轮派发——**不能**退回去发
+    // 同资源的第二条，那正是 §6.2 第一步要防的"越过队首"。
+    skipKeys.add(key);
+  }
+  return null;
 }
 
 /**
@@ -309,6 +440,16 @@ export async function enqueueFailedRequest(kind, config) {
   const headers = config.headers || {};
   if (headers["X-Content-Password"] || headers["x-content-password"]) return null;
   if (payloadMarksProtectedContent(config.data)) return null;
+  // **载荷里没有密级字段 ≠ 内容不敏感**（§2.1）。编辑器的保存载荷只带 `visibility`，
+  // 服务端文章上的 `is_encrypted` 不在其中：一篇「加密 + visibility=private」的文章
+  // 会被上面的载荷判成可入队，正文（本就是解密后的明文）随后就躺在 IndexedDB 里了。
+  // 所以正文类写入必须由调用方**显式绑定**当前编辑态的密级（api.js 的 `protection`
+  // 选项 → `__outboxProtected`），与草稿的密级规则同一套判据：
+  // - `false`：已确认公开、未加密、不带访问密码 → 允许入队；
+  // - `true`：受保护 → 拒绝，联网后由用户重发；
+  // - 缺省（调用方没声明）：状态未知，同样拒绝——宁可丢一次离线保存，也不能把
+  //   不明密级的正文留在本机。删除类不带正文，不受此规则约束。
+  if (PROTECTION_MUST_BE_BOUND.has(kind.kind) && config.__outboxProtected !== false) return null;
 
   // 归属账号取**请求发出时**抄下的 uid（api.js 拦截器写入 __outboxUid）。
   // 没有确定归属的写入一律不入队：这类记录之后无法证明属于谁，若被当成匿名
@@ -316,6 +457,10 @@ export async function enqueueFailedRequest(kind, config) {
   // 现读当前 uid 是不安全的——失败落回这里时账号可能已经换过了（§4.2）。
   const ownerUid = config?.__outboxUid || null;
   if (!ownerUid) return null;
+
+  // 资源键推导不出 = 这次离线创建没有唯一句柄（§4.2）。不入队，也不回退到共享组。
+  const resourceKey = resourceKeyOf(kind, config);
+  if (!resourceKey) return null;
 
   const record = {
     kind: kind.kind,
@@ -330,7 +475,7 @@ export async function enqueueFailedRequest(kind, config) {
     // 会以 B 的身份提交。
     ownerUid,
     // 同资源串行重放的分组键（§4.2）；派发时先定每组的队首（§6.2）。
-    resourceKey: resourceKeyOf(kind, config),
+    resourceKey,
     // 入队时的 If-Match 是否来自可验证的服务端版本。false 的更新项在重放前
     // 必须先 GET 定版，绝不退化成无锁覆盖（§5.2）。
     baselineKnown:
@@ -347,8 +492,7 @@ export async function enqueueFailedRequest(kind, config) {
     status: "pending", // pending | conflict | dead
   };
   const id = await s.add(record);
-  pendingCount.value = await countPending();
-  enqueuedNotice.value += 1;
+  await refreshCounts();
   scheduleFlushSoon();
   return { ...record, id };
 }
@@ -361,6 +505,38 @@ function scheduleFlushSoon() {
     flushSoonTimer = null;
     flushOutbox();
   }, 1000);
+}
+
+/**
+ * 同资源是否还有未完成的操作（§6.2 的"在线直发也要排队"）。
+ *
+ * 在线写入原先绕过队列直接发：旧更新已经躺在队列里等重放、网络随后恢复时，用户
+ * 新点的删除会先到达服务端，队列里那条旧更新随后重放就撞上"文章已删除"。同资源
+ * 必须只有一个执行顺序，而队列是唯一能记住这个顺序的地方——所以队列里有未跑完的
+ * 同资源项时，这条新操作也进队列排在它后面。其它资源的请求不受影响。
+ *
+ * `dead`（死信）**也算未完成**（§6.2 冻结规则）：死信代表那一次写没有落到服务端，
+ * 让它后面的操作先走等于把同资源的顺序打乱——B 成功、A 的修改永久丢在本地，用户
+ * 还以为都同步完了。冻结只针对**该资源**，其它资源照常派发；用户处理死信（重试或
+ * 丢弃）即解除。横幅用 `blockedResources` 说明"有 N 个内容被冲突/死信挡住"，
+ * 不会变成静默卡死。
+ */
+export async function hasUnfinishedForResource(config, ownerUid = null) {
+  const kind = matchQueueable(config?.method, config?.url);
+  if (!kind) return false;
+  const key = resourceKeyOf(kind, config);
+  if (!key) return false;
+  const uid = ownerUid || currentUid();
+  if (!uid) return false;
+  const s = await store();
+  if (!s) return false;
+  const items = await s.getAll();
+  return items.some(
+    (item) =>
+      item.ownerUid === uid &&
+      (item.resourceKey || item.url || item.kind) === key &&
+      (item.status === "pending" || item.status === "conflict" || item.status === "dead"),
+  );
 }
 
 // ---- 重放 ----
@@ -378,47 +554,70 @@ export function flushOutbox() {
 async function drain() {
   if (authPaused.value || !isOnline.value) return;
   flushing.value = true;
+  // 本轮"队首被别的标签页抢走"的资源集合：只在一次 drain 内有效，下一轮重新看
+  // （对方多半已经发完并释放租约了）。
+  const skipKeys = new Set();
   try {
     for (;;) {
       if (authPaused.value || !isOnline.value) return;
-      const item = await nextDispatchable();
+      const item = await claimNextDispatchable(skipKeys);
       if (!item) {
-        lastQueueEmptyAt.value = Date.now();
+        // "这一轮挑不出能发的"不等于"队列空了"：队首可能被冲突/死信冻住，也可能正被另一个
+        // 标签页认领。只有当前账号确实没有 pending 项时才记"上次同步完成"，否则面板会显示
+        // 一个刚刷新的时间，而实际上还有内容等着用户处理。
+        if ((await countPending()) === 0) lastQueueEmptyAt.value = Date.now();
         return;
       }
-      // 发送前按**当前**账号复验一次归属。选单与发出之间隔着 IndexedDB 的
-      // await，换账号登录可能正好落在里面；复验把窗口收窄到"同一次同步代码
-      // 之内"（发送本身的账号跳转竞态在 sender 那一跳，消不掉）。用 return
-      // 而非 continue：换账号后旧账号的项本就选不到，15s 轮询会接手新账号。
-      if (!belongsToCurrentAccount(item, currentUid())) return;
-      const target = await retargetResolvedArticle(item);
-      if (!target) return;
-      // 没有可验证基准的更新不裸发（§5.2）：要么带得上 If-Match，要么转冲突
-      // 让用户裁决，绝不退化成无锁覆盖——那会把伴侣在这段离线时间里的修改抹掉。
-      const based = await requireBaseline(target);
-      if (based !== "ok") continue; // conflict（已转冲突）/ gone（记录已删）：换下一条
       try {
-        const response = await replayItem(target);
-        // 创建类重放成功：服务端返回的 aid 是这次本地创作第一次拿到的真实
-        // id，记下来供编辑器与后续写操作使用，否则下次保存还会再建一篇。
-        await bindResolvedArticle(target, response?.data);
-        await markDone(target);
-      } catch (error) {
-        const handled = await handleReplayFailure(target, error);
-        if (handled === "auth") {
-          authPaused.value = true;
-          return;
-        }
-        if (handled === "retry") {
-          scheduleRetry();
-          return;
-        }
-        // "dead"/"conflict"/"done"：继续处理下一条。
+        await dispatchClaimed(item);
+      } finally {
+        // 租约必须放：记录还在（退避/转冲突/转死信/401 暂停）时，别的应用了 TTL
+        // 的等待都是白等；记录已删时 releaseClaim 自己什么都不写。
+        await releaseClaim(item.id);
       }
     }
   } finally {
     flushing.value = false;
-    pendingCount.value = await countPending();
+    await refreshCounts();
+  }
+}
+
+/** 队首已被本标签页认领：跑完这一次派发的全部后续处理。 */
+async function dispatchClaimed(item) {
+  // 发送前按**当前**账号复验一次归属。选单与发出之间隔着 IndexedDB 的
+  // await，换账号登录可能正好落在里面；复验把窗口收窄到"同一次同步代码
+  // 之内"（发送本身的账号跳转竞态在 sender 那一跳，消不掉）。用 return
+  // 而非 continue：换账号后旧账号的项本就选不到，15s 轮询会接手新账号。
+  if (!belongsToCurrentAccount(item, currentUid())) return;
+  const target = await retargetResolvedArticle(item);
+  if (!target) return;
+  // 没有可验证基准的更新不裸发（§5.2）：要么带得上 If-Match，要么转冲突
+  // 让用户裁决，绝不退化成无锁覆盖——那会把伴侣在这段离线时间里的修改抹掉。
+  const based = await requireBaseline(target);
+  if (based !== "ok") return; // conflict（已转冲突）/ gone（记录已删）：换下一条
+  try {
+    const response = await replayItem(target);
+    // 创建类重放成功：服务端返回的 aid 是这次本地创作第一次拿到的真实
+    // id，记下来供编辑器与后续写操作使用，否则下次保存还会再建一篇。
+    // 顺序是硬要求（§6.2 创建收尾）：**先**把「本地句柄 → 服务端 aid + version」
+    // 连同草稿键搬家一起落盘，**再**删除创建项。反过来就会留下"创建项没了、
+    // 映射还没写"的中间态，同句柄那些后续更新再也找不到目标文章。
+    await bindResolvedArticle(target, response?.data);
+    // 更新类成功推进了版本：把新版本转给同资源后面那些"基准可验证"的项，
+    // 免得它们带着自己刚写掉的旧版本撞出一个假冲突（§6.2）。
+    await advanceSameResourceBaselines(target, response?.data);
+    await markDone(target);
+  } catch (error) {
+    const handled = await handleReplayFailure(target, error);
+    if (handled === "auth") {
+      authPaused.value = true;
+      return;
+    }
+    if (handled === "retry") {
+      scheduleRetry();
+      return;
+    }
+    // "dead"/"conflict"/"done"：继续处理下一条。
   }
 }
 
@@ -461,7 +660,7 @@ async function markDone(item) {
   if (!s) return;
   const fresh = await s.get(item.id);
   if (fresh) await s.delete(item.id);
-  pendingCount.value = await countPending();
+  await refreshCounts();
 }
 
 /**
@@ -536,7 +735,12 @@ async function retargetResolvedArticle(item) {
  * 返回 "ok"（可以直接发）/ "conflict"（已转冲突，取下一条）/ "gone"（记录已删）。
  */
 async function requireBaseline(item) {
-  if (item.kind !== "article.update" || item.ifMatch) return "ok";
+  if (item.kind !== "article.update") return "ok";
+  // 判据是"基准是否**可验证**"，不是"有没有带上 If-Match"（§5.2）。两者看起来等价，
+  // 但版本推进（advanceSameResourceBaselines）会给后续项填 `ifMatch`：若这里只看
+  // `ifMatch`，一个入队时就没有基准的项会在前一条成功后被"喂"上一个版本，合取条件
+  // 立刻放行，它随后覆盖掉的正是前一条刚写进去的内容。未知基准项只能转冲突。
+  if (item.baselineKnown === true && item.ifMatch) return "ok";
   if (item.selfCreated === true) {
     const settled = await fetchSelfCreatedVersion(item);
     if (settled) return "ok";
@@ -548,6 +752,37 @@ async function requireBaseline(item) {
   await s.put({ ...fresh, status: "conflict", lastError: "baseline_unknown" });
   return "conflict";
 }
+
+/**
+ * 一条 `article.update` 重放成功后，把服务端返回的新版本推进给同资源排在后面的
+ * pending 项（§6.2「版本推进」）。不推进，同一篇文章排队的第二次更新会带着已经被
+ * 自己推进掉的旧 `If-Match`，撞出一个并非真实并发的 409。
+ *
+ * 只推进**基准本来就可验证**的项（ATA5A）：`baselineKnown !== true` 的那条不知道自己
+ * 派生自哪一版，给它一个版本号等于替它伪造基准，随后它就会无锁覆盖前一条刚写好的
+ * 内容。这类项留在"未知基准 → 冲突"的路上，由用户在队列面板裁决。
+ * 删除类不需要 `If-Match`，推进反而可能把它顶成一个 409 死信，所以也不动。
+ */
+async function advanceSameResourceBaselines(item, data) {
+  if (!item || item.kind !== "article.update") return;
+  const key = item.resourceKey || item.url || item.kind;
+  if (!key) return;
+  const version = data?.__etag ?? data?.version ?? null;
+  if (version == null) return;
+  const s = await store();
+  if (!s) return;
+  const next = String(version);
+  const items = await s.getAll();
+  for (const other of items) {
+    if (other.id <= item.id) continue;
+    if (other.kind !== "article.update" || other.status !== "pending") continue;
+    if ((other.resourceKey || other.url || other.kind) !== key) continue;
+    if (other.baselineKnown !== true) continue;
+    if (String(other.ifMatch ?? "") === next) continue;
+    await s.put({ ...other, ifMatch: next, lastError: null });
+  }
+}
+
 
 /** 自己刚创建的文章：从服务端读回当前版本补进 `If-Match`（补不到就按冲突处理）。 */
 async function fetchSelfCreatedVersion(item) {
@@ -832,6 +1067,10 @@ export async function overwriteConflict(item) {
     await s.put({
       ...fresh,
       ifMatch: version == null ? null : String(version),
+      // 「覆盖服务端」是用户对冲突的显式裁决，这次 GET 到的版本就是它认可的基准：
+      // 必须同时置 `baselineKnown`，否则 requireBaseline 会把它退回冲突态，用户点
+      // 多少次覆盖都发不出去（未知基准项本来也不允许被版本推进"喂"一个基准）。
+      baselineKnown: version != null,
       status: "pending",
       nextAttemptAt: 0,
       attempts: 0,
@@ -840,7 +1079,7 @@ export async function overwriteConflict(item) {
   } catch {
     // 拉不到当前版本（离线）：保留冲突态，稍后重试。
   }
-  pendingCount.value = await countPending();
+  await refreshCounts();
   flushOutbox();
 }
 
@@ -854,7 +1093,7 @@ export async function retryDeadItem(item) {
   // pending，就等于把它交给当前账号重放。
   if (!belongsToCurrentAccount(fresh, currentUid())) return;
   await s.put({ ...fresh, status: "pending", attempts: 0, nextAttemptAt: 0, lastError: null });
-  pendingCount.value = await countPending();
+  await refreshCounts();
   flushOutbox();
 }
 
@@ -862,8 +1101,14 @@ export async function retryDeadItem(item) {
 export async function dropOutboxItem(item) {
   const s = await store();
   if (!s) return;
+  const fresh = await s.get(item.id);
+  if (!fresh) return;
+  // 与 retryDeadItem/overwriteConflict 同一道归属校验：丢弃是这条记录在本机的最后
+  // 一次处理机会，拿别人的会话（或归属不明的旧记录）顺手删掉它，等于替另一个人决定
+  // "这份没同步出去的正文不要了"。
+  if (!belongsToCurrentAccount(fresh, currentUid())) return;
   await s.delete(item.id);
-  pendingCount.value = await countPending();
+  await refreshCounts();
 }
 
 /** 登录成功后恢复队列（401 暂停的解除）。 */

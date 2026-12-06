@@ -247,7 +247,9 @@ async function submitEdit() {
       payload.password = editForm.password;
     }
     
-    await patchArticle(currentEditId, payload);
+    // 管理面板改的是**别人**的文章，列表响应不带 `is_encrypted`，加密状态无法确认
+    // （§2.1 默认拒绝）：一律按受保护处理，离线时不入本机队列，联网后由管理员重发。
+    await patchArticle(currentEditId, payload, { protection: true });
     showMessage?.(t("adminArticles.saveSuccess"));
     showModal.value = false;
     await loadArticles();

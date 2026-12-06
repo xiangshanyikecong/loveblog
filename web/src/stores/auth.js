@@ -58,6 +58,21 @@ function notifyServiceWorkerClearCache() {
     .catch(() => {});
 }
 
+/**
+ * 登录成功后确认"这次进来的是另一个人"（§6.2 / §7）：上一个账号留在本机的离线
+ * 数据（未同步写队列、草稿、只读快照）到此必须清掉。
+ *
+ * 会话过期**不**清库——`clearAuthState` 只在主动登出时 wipeOffline，未同步的内容要
+ * 留给同一个人重新登录。但"过期后换一个人直接登录"仍然是同一台电脑上的换人，隐私
+ * 边界得成立。是不是同一个人只有 `/v1/auth/me` 回来的 uid 能证明，所以判定放在那里。
+ */
+export function wipeAfterAccountSwitch(previousUid, newUid) {
+  if (!previousUid || !newUid || previousUid === newUid) return false;
+  wipeOfflineData().catch(() => {});
+  notifyServiceWorkerClearCache();
+  return true;
+}
+
 export function useAuth() {
   async function initAuth() {
     if (initPromise) {
@@ -65,7 +80,8 @@ export function useAuth() {
     }
 
     if (hasPendingLogout()) {
-      clearAuthState({ disposeResources: true });
+      // 上次登出没走完（关页/崩溃）：这次初始化接着把它做完，包括清库。
+      clearAuthState({ disposeResources: true, wipeOffline: true });
       initPromise = retryPendingLogout().then(() => false).finally(() => {
         initPromise = null;
       });
@@ -122,7 +138,7 @@ export function useAuth() {
     }
   }
 
-  function clearAuthState({ disposeResources = true } = {}) {
+  function clearAuthState({ disposeResources = true, wipeOffline = false } = {}) {
     authGeneration += 1;
     if (disposeResources) {
       disposeListenPlayer();
@@ -145,10 +161,17 @@ export function useAuth() {
     } catch (_) {
       // 存储不可用时静默跳过。
     }
-    // 隐私边界：登出即清空本机离线数据（草稿/写队列/只读快照）与 SW
-    // 运行时缓存，覆盖共享电脑场景。存储不可用时静默跳过。
-    wipeOfflineData().catch(() => {});
-    notifyServiceWorkerClearCache();
+    // 隐私边界与数据保全能给到的最大公约数（§6.2 / §7）：
+    // - **主动登出**（`logout()` 传 wipeOffline: true）→ 清空本机离线数据（草稿/
+    //   写队列/只读快照）与 SW 运行时缓存，共享电脑不留前任账号内容；
+    // - **会话过期**（响应拦截器收到 401 落回这里）→ 只摘掉身份标记，数据原地保留。
+    //   一次普通的 `GET /v1/articles` 撞上过期会话，绝不能顺手把用户离线写还没同步
+    //   出去的正文和待重放队列删掉——那些内容服务端根本没有第二份。同账号重新登录
+    //   后照常可用；真的换了人由 `wipeAfterAccountSwitch()` 在 `/me` 确认新 uid 后清。
+    if (wipeOffline) {
+      wipeOfflineData().catch(() => {});
+      notifyServiceWorkerClearCache();
+    }
   }
 
   async function logout() {
@@ -156,7 +179,8 @@ export function useAuth() {
     // slow or fail while offline, but old audio and authenticated sockets must
     // never survive a local logout/account switch.
     localStorage.setItem(LOGOUT_PENDING_KEY, "true");
-    clearAuthState({ disposeResources: true });
+    // 只有这条路是"用户主动离开这台设备"，才有彻底清库的授权。
+    clearAuthState({ disposeResources: true, wipeOffline: true });
     return retryPendingLogout();
   }
 

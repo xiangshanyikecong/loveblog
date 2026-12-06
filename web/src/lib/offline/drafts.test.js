@@ -23,17 +23,23 @@ import { offlineStore, resetOfflineDbForTests } from "./db";
 
 import {
   bindDraftToServerAid,
+  createLocalDraftHandle,
+  currentDraftUid,
   draftContentIsProtected,
   draftIsWorthRestoring,
   draftKeyForArticle,
   draftMatchesSaved,
   forgetDraftServerAid,
+  isLocalDraftHandle,
+  listLocalDrafts,
   loadArticleDraft,
+  releaseLocalDraftHandle,
   removeArticleDraft,
   resetDraftSweepForTests,
   resolveDraftServerAid,
   resolveDraftServerBinding,
   saveArticleDraft,
+  useLocalDraftHandle,
 } from "./drafts";
 
 // 每个用例独立一份 IndexedDB，避免用例间串数据。
@@ -55,12 +61,31 @@ function stubLocalStorage(uid) {
   if (uid) data.set("love_uid", uid);
 }
 
+// 每个标签页一份 sessionStorage："同页刷新续用同一句柄、两个标签页各得一句柄"
+// 这条隔离语义只能靠真按标签页隔离的存储来验证。
+function stubSessionStorage() {
+  const data = new Map();
+  globalThis.sessionStorage = {
+    getItem(k) {
+      return data.has(k) ? data.get(k) : null;
+    },
+    setItem(k, v) {
+      data.set(k, String(v));
+    },
+    removeItem(k) {
+      data.delete(k);
+    },
+  };
+  return globalThis.sessionStorage;
+}
+
 beforeEach(async () => {
   // fake-indexeddb 的全局结构允许直接重置。
   globalThis.indexedDB = new IDBFactory();
   await resetOfflineDbForTests();
   resetDraftSweepForTests();
   stubLocalStorage("u1");
+  stubSessionStorage();
 });
 
 describe("article draft persistence", () => {
@@ -346,5 +371,197 @@ describe("local draft -> server article id mapping", () => {
     await bindDraftToServerAid(null, "zz");
     expect(await resolveDraftServerAid("new")).toBe("zz");
     expect(await resolveDraftServerAid(undefined)).toBe("zz");
+  });
+});
+
+describe("per-creation local handle", () => {
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 2));
+
+  it("gives each new-article session its own draft key", async () => {
+    const a = useLocalDraftHandle();
+    expect(isLocalDraftHandle(a)).toBe(true);
+    await saveArticleDraft({ aid: a, title: "第一篇", content: "A" });
+    await tick();
+
+    // 同一账号在另一个标签页也开了一篇新建：sessionStorage 按标签页隔离，句柄不同。
+    stubSessionStorage();
+    const b = useLocalDraftHandle();
+    expect(b).not.toBe(a);
+    await saveArticleDraft({ aid: b, title: "第二篇", content: "B" });
+
+    // 共用 article:new 时这里只会剩一篇。
+    expect(await loadArticleDraft(a)).toMatchObject({ title: "第一篇" });
+    expect(await loadArticleDraft(b)).toMatchObject({ title: "第二篇" });
+  });
+
+  it("survives a reload in the same tab and resets once the article exists", () => {
+    const first = useLocalDraftHandle();
+    expect(useLocalDraftHandle()).toBe(first); // 刷新/恢复页面后仍找回自己那份
+    releaseLocalDraftHandle(first);
+    expect(useLocalDraftHandle()).not.toBe(first); // 拿到服务端 id 后，下一次新建是全新会话
+  });
+
+  it("never hands out the same handle twice", () => {
+    const set = new Set(Array.from({ length: 50 }, () => createLocalDraftHandle()));
+    expect(set.size).toBe(50);
+  });
+
+  it("lists unsubmitted new-article drafts so none strands", async () => {
+    const a = useLocalDraftHandle();
+    await saveArticleDraft({ aid: a, title: "第一篇", content: "A" });
+    await tick();
+    stubSessionStorage();
+    const b = useLocalDraftHandle();
+    await saveArticleDraft({ aid: b, title: "第二篇", content: "B" });
+
+    // 已落到服务端 id 的文章不算"待提交新建"；别的账号的草稿更不能列出来。
+    await saveArticleDraft({ aid: 77, title: "已在服务器", content: "C" });
+    stubLocalStorage("u2");
+    await saveArticleDraft({ aid: b, title: "别人的", content: "D" });
+    stubLocalStorage("u1");
+
+    expect((await listLocalDrafts()).map((d) => d.title)).toEqual(["第二篇", "第一篇"]);
+    stubLocalStorage(null);
+    expect(await listLocalDrafts()).toEqual([]);
+  });
+
+  it("drops a legacy unscoped draft when it is moved out of the way", async () => {
+    // 新句柄 + 旧的 article:new 并存时，旧键仍可被读出、删除，不会变成删不掉的孤儿。
+    await saveArticleDraft({ aid: null, title: "旧版新建", content: "旧" });
+    const handle = useLocalDraftHandle();
+    expect(await loadArticleDraft(handle)).toBeNull();
+    expect((await loadArticleDraft(null))?.title).toBe("旧版新建");
+    expect(await removeArticleDraft(null)).toBe(true);
+    expect(await loadArticleDraft(null)).toBeNull();
+  });
+});
+
+describe("draft ownership follows the editor session", () => {
+  it("refuses writes from an editor bound to a previous account", async () => {
+    await saveArticleDraft({ aid: 5, title: "A 的标题", content: "A 的正文", sessionUid: "u1" });
+
+    // 另一个标签页登录了 B；A 的编辑器还开着，它的防抖保存不能挂到 B 的键上。
+    stubLocalStorage("u2");
+    expect(
+      await saveArticleDraft({ aid: 5, title: "A 的标题", content: "A 的正文", sessionUid: "u1" }),
+    ).toBe(false);
+    expect(await loadArticleDraft(5)).toBeNull(); // B 视角：没有草稿
+    expect(await loadArticleDraft(5, "u2")).toBeNull();
+    stubLocalStorage("u1");
+    expect((await loadArticleDraft(5, "u1")).title).toBe("A 的标题"); // 仍留在 A 自己的键里
+  });
+
+  it("never lets A's content land on B's key even without an explicit session uid", async () => {
+    stubLocalStorage("u2");
+    await saveArticleDraft({ aid: "local:x", title: "B 的", content: "B 写的" });
+    stubLocalStorage("u1");
+    await saveArticleDraft({ aid: "local:x", title: "A 的", content: "A 写的" });
+
+    const keys = (await (await offlineStore("drafts", "readonly")).getAllKeys()).sort();
+    expect(keys).toEqual(["uid:u1:article:local:x", "uid:u2:article:local:x"]);
+    expect((await loadArticleDraft("local:x", "u1")).title).toBe("A 的");
+    expect((await loadArticleDraft("local:x", "u2")).title).toBe("B 的");
+  });
+
+  it("deletes the plaintext copy even when an older write is still in flight", async () => {
+    // §5.1 硬规则 4：防抖 put 与"改成密码保护"触发的拒写+删除可能交错，
+    // 落地顺序必须按提交顺序，删除不能被子弹反超。
+    const inflight = saveArticleDraft({ aid: 12, title: "t", content: "公开时的明文" });
+    const flip = saveArticleDraft({
+      aid: 12,
+      title: "t",
+      content: "公开时的明文",
+      visibility: "password_protected",
+    });
+    expect(await inflight).toBe(true);
+    expect(await flip).toBe(false);
+    expect(await loadArticleDraft(12)).toBeNull();
+  });
+
+  it("keeps a queued removal from being resurrected by a pending write", async () => {
+    const writes = [
+      saveArticleDraft({ aid: 13, title: "t", content: "第一段" }),
+      saveArticleDraft({ aid: 13, title: "t", content: "第二段" }),
+      removeArticleDraft(13),
+    ];
+    await Promise.all(writes);
+    expect(await loadArticleDraft(13)).toBeNull();
+  });
+});
+
+describe("drafts carry every editable article field", () => {
+  it("round-trips excerpt, tags, status, partnerCanEdit and isCoCreated", async () => {
+    await saveArticleDraft({
+      aid: 21,
+      title: "t",
+      content: "c",
+      excerpt: "摘要",
+      tags: ["旅行", "日常"],
+      status: "Draft",
+      partnerCanEdit: true,
+      isCoCreated: false,
+    });
+
+    const draft = await loadArticleDraft(21);
+    expect(draft).toMatchObject({
+      excerpt: "摘要",
+      tags: ["旅行", "日常"],
+      status: "Draft",
+      partnerCanEdit: true,
+      isCoCreated: false,
+    });
+  });
+
+  it("counts a metadata-only edit as worth restoring", () => {
+    const base = { serverVersion: 7, savedTitle: "t", savedContent: "c" };
+    const draft = { title: "t", content: "c", baseVersion: 7, tags: ["新标签"] };
+
+    expect(draftIsWorthRestoring(draft, { ...base, serverFields: { tags: ["旧标签"] } })).toBe(true);
+    expect(draftIsWorthRestoring(draft, { ...base, serverFields: { tags: ["新标签"] } })).toBe(false);
+    // 逗号串与数组是同一份标签。
+    expect(
+      draftIsWorthRestoring({ ...draft, tags: "a, b" }, { ...base, serverFields: { tags: ["a", "b"] } }),
+    ).toBe(false);
+    // 旧版本写的草稿根本没有这些键：没有可丢的改动，不该每次开都弹恢复提示。
+    expect(draftIsWorthRestoring({ title: "t", content: "c", baseVersion: 7 }, { ...base, serverFields: { tags: ["旧"] } })).toBe(false);
+
+    const statusDraft = { title: "t", content: "c", baseVersion: 7, status: "Published" };
+    expect(draftIsWorthRestoring(statusDraft, { ...base, serverFields: { status: "Draft" } })).toBe(true);
+    expect(draftIsWorthRestoring(statusDraft, { ...base, serverFields: { status: "published" } })).toBe(false);
+
+    const flagDraft = { title: "t", content: "c", baseVersion: 7, partnerCanEdit: false, isCoCreated: true };
+    expect(draftIsWorthRestoring(flagDraft, { ...base, serverFields: { partnerCanEdit: true } })).toBe(true);
+    expect(draftIsWorthRestoring(flagDraft, { ...base, serverFields: { isCoCreated: true, partnerCanEdit: false } })).toBe(false);
+
+    const excerptDraft = { title: "t", content: "c", baseVersion: 7, excerpt: "改过的摘要" };
+    expect(draftIsWorthRestoring(excerptDraft, { ...base, serverFields: { excerpt: null } })).toBe(true);
+    expect(draftIsWorthRestoring({ ...excerptDraft, excerpt: "" }, { ...base, serverFields: { excerpt: null } })).toBe(false);
+  });
+
+  it("refuses to delete a draft holding a newer metadata edit", () => {
+    const draft = { title: "t", content: "c", excerpt: null, tags: [], status: "Published", partnerCanEdit: false, isCoCreated: false };
+
+    expect(draftMatchesSaved(draft, { title: "t", content: "c" })).toBe(true); // 没提交这些字段时行为不变
+    expect(
+      draftMatchesSaved(draft, { title: "t", content: "c", fields: { ...draft, tags: ["刚加的"] } }),
+    ).toBe(false);
+    expect(
+      draftMatchesSaved(draft, { title: "t", content: "c", fields: { ...draft, status: "Draft" } }),
+    ).toBe(false);
+    expect(
+      draftMatchesSaved(draft, { title: "t", content: "c", fields: { ...draft, partnerCanEdit: true } }),
+    ).toBe(false);
+    expect(
+      draftMatchesSaved(draft, { title: "t", content: "c", fields: { ...draft, tags: ["", "  "] } }),
+    ).toBe(true);
+    expect(
+      draftMatchesSaved(draft, { title: "t", content: "c", fields: { ...draft, excerpt: "  " } }),
+    ).toBe(true);
+  });
+
+  it("exposes the session uid so callers can snapshot it at editor open", () => {
+    expect(currentDraftUid()).toBe("u1");
+    stubLocalStorage("u2");
+    expect(currentDraftUid()).toBe("u2");
   });
 });

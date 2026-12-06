@@ -1073,6 +1073,9 @@
     "draftNotStoredHint": "パスワード保護・暗号化された内容はこの端末に保存されません。保存せずに編集画面を閉じると、これらの変更は失われます。",
     "restore": "下書きを復元",
     "discard": "下書きを削除（元に戻せません）",
+    "localDraftsFound": "サーバーに送信されていない下書きが {count} 件あります。続きを書くものを選んでください。",
+    "keepWritingNewDraft": "新しく書き続ける",
+    "untitledDraft": "（無題の下書き）",
     "saved": "✓ 保存済み",
     "settings": "設定",
     "saving": "保存中...",
@@ -1117,6 +1120,7 @@
     "conflictCancelled": "保存がキャンセルされました：バージョン競合。",
     "saveFailed": "保存に失敗しました、後で再試行してください",
     "saveFailedWithReason": "保存に失敗しました：{reason}",
+    "saveQueuedNotice": "同期キューに追加しました。オンラインに戻ると順番に自動送信されます。それまでこの端末が唯一のコピーです。",
     "conflictMessage": "この記事は編集中に更新されました（v{expected} -> v{current}）。\n処理方法を選択してください：\n· 上書き：あなたのバージョンで相手の変更を置き換え（相手の変更は失われます）\n· 再読み込み：未保存の変更を破棄し、最新バージョンを再読み込み\n· キャンセル：現在の編集を保持し、後で保存",
     "overwrite": "上書き",
     "reload": "再読み込み",
@@ -2369,5 +2373,5 @@
     "en-US": "English",
     "ja-JP": "日本語"
   },
-  "offline": {"offlineBanner": "オフライン · 編集内容はこの端末に保存されています", "pending": "{count} 件が同期待ち", "syncNow": "今すぐ同期", "syncing": "同期中…", "authPaused": "セッションが期限切れです。再度サインインすると同期を再開します", "queueTitle": "オフライン同期キュー", "empty": "キューは空です。すべて同期済みです。", "lastSync": "前回の同期 {time}", "pendingLabel": "同期待ち", "conflict": "バージョン競合", "dead": "送信失敗", "overwrite": "サーバーを上書き", "retry": "再試行", "copy": "内容をコピー", "copied": "コピーしました", "drop": "破棄", "staleNotice": "オフラインデータ · {time} に保存", "kind": {"article": {"create": "記事を作成", "update": "記事を更新", "delete": "記事を削除"}, "moment": {"create": "タイムラインに投稿", "delete": "タイムラインを削除", "comment": "タイムラインへのコメント"}, "checkin": {"create": "気分チェックイン"}}}
+  "offline": {"offlineBanner": "オフライン · 編集内容はこの端末に保存されています", "pending": "{count} 件が同期待ち", "blocked": "{count} 件は対応が必要なため同期が停止中です", "blockedNote": "バージョン競合または送信失敗により {count} 件が一時的に停止しています。同じ内容は順序どおりに同期する必要があるため、下で対応（再試行または破棄）してください。他の内容は通常どおり同期されます。", "syncNow": "今すぐ同期", "syncing": "同期中…", "authPaused": "セッションが期限切れです。再度サインインすると同期を再開します", "queueTitle": "オフライン同期キュー", "empty": "キューは空です。すべて同期済みです。", "lastSync": "前回の同期 {time}", "pendingLabel": "同期待ち", "conflict": "バージョン競合", "dead": "送信失敗", "overwrite": "サーバーを上書き", "retry": "再試行", "copy": "内容をコピー", "copied": "コピーしました", "drop": "破棄", "staleNotice": "オフラインデータ · {time} に保存", "kind": {"article": {"create": "記事を作成", "update": "記事を更新", "delete": "記事を削除"}, "moment": {"create": "タイムラインに投稿", "delete": "タイムラインを削除", "comment": "タイムラインへのコメント"}, "checkin": {"create": "気分チェックイン"}}}
 }
