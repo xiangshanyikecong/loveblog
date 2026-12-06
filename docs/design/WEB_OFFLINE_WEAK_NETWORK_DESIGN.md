@@ -117,7 +117,7 @@ flush 引擎（online/visibilitychange/focus 触发）────────�
   aid: string | null,
   title: string,
   content: string,                        // markdown 原文（与提交 payload 一致）
-  cover: string | null,
+  coverUrl: string | null,               // 与 saveArticleDraft({ coverUrl }) 同名
   baseVersion: number | null,             // 打开时的服务端 version，恢复判定的唯一依据（§5.2）
   serverUpdatedAt: string | null,         // 打开时服务端 updated_at，仅作诊断记录
   visibility: string | null,              // 编辑态可见性，§5.1 的落盘准入判据
@@ -134,7 +134,8 @@ flush 引擎（online/visibilitychange/focus 触发）────────�
                                           // （§6.2 队首规则）。取值为最终 URL 的资源段
                                           // （`/v1/articles/:aid` → `article:<aid>`、
                                           // `/v1/timeline/:mid` → `moment:<mid>`），创建类取
-                                          // 本地创作句柄 `article:new:<localId>`；创建项重放
+                                          // 本地创作句柄 `article:local:<localId>`（拿不到句柄时 `article:local:unknown`，
+                                          // 同一次新建的后续写因此排同一队首）；创建项重放
                                           // 拿到服务端 id 后，同句柄的后续写操作会被改写成
                                           // 对既有资源的更新，仍排在同一队列。
   method: "POST" | "PUT" | "PATCH" | "DELETE",
@@ -327,6 +328,7 @@ kind.needsKey 为假（article.update / *.delete）
 
 - 比对范围 = 本次 payload **实际携带的每一个字段**（title、excerpt、content/blocks、tags、status、visibility、cover、`partner_can_edit`、`is_co_created` 等，逐字段按提交时的归一化形式比），任一字段不一致就保留队列项并进冲突处理。
 - 字段缺失（payload 没带）不等于相等：无法证明该字段已生效时，宁可留在冲突列表让用户裁决。
+- 比对的字段必须**在服务端响应里可见**，否则该字段按「无法证明」处理（不收敛为成功）。`cover_url` 原先不在 `ArticleSummaryResponse` 里：既让编辑器加载时拿不到封面（PUT 回来就是 null，改一次正文就抹掉封面），也让这条逐字段比对永远卡在该字段上。服务端已在 `server/app/schemas/article.py` 与 `api/v1/articles.py::_article_to_summary` 补上 `cover_url`（与其他文本字段同样走 `_mask_if_encrypted`），比对因此可以真正逐字段收敛。`password` 字段永不回读，带它的更新一律进冲突。
 - 服务端的操作识别（上表 `PUT/PATCH` 行的改造项）落地后，这条路应由服务端返回"该 key 的上次结果版本"来直接判定，内容比对退为辅助。
 - 与 §6.2 的 `external_conflict` / `replay_self_conflict` 标记对应：只有逐字段全等才允许收敛为成功。
 
@@ -353,8 +355,10 @@ kind.needsKey 为假（article.update / *.delete）
 
 | 匹配 | 策略 | 限额 |
 | --- | --- | --- |
-| `GET /uploads/*`（图片类 content-type） | cache-first，命中即回，后台不刷新；**默认不缓存**，仅应用按响应数据登记为公开、且 URL 带 `love_cache=public` 标记的才参与（判据见下） | 与只读 API 响应共用 `love-node-runtime-v2`，合计条目 ≤ `RUNTIME_CACHE_MAX_ENTRIES = 300`，超限按最早写入删除 |
+| `GET /uploads/*`（图片类 content-type） | cache-first，命中即回，后台不刷新；**默认不缓存**，仅应用按响应数据登记为公开、且 URL 带 `love_cache=public` 标记的才参与（判据见下） | 与只读 API 响应共用 `love-node-runtime-v3`，合计条目 ≤ `RUNTIME_CACHE_MAX_ENTRIES = 300`，超限按最早写入删除 |
 | `GET /v1/dashboard`、`/v1/timeline`、`/v1/timeline/memories`、`/v1/articles`、`/v1/articles/:aid`、`/v1/albums`、`/v1/albums/:id`、`/v1/checkins` | network-first，失败回退缓存副本（同时写一份 JSON 进 snapshots store 供视图层标注"离线数据 · HH:mm"）。**只拦截带当前账号标记 `love_uid=<uid>` 的请求**（`api.js` 给这批只读接口统一追加）：缓存键就是完整 URL，未登录/换账号/登出后的请求都对不上上一个账号的条目，既不会被缓存也不会被回退读出 | 单 key 覆盖更新 |
+
+<!-- 缓存名 v2 → v3：旧谓词逐字比较 `"password_protected"`，认不出时光轴/活动用的首字母大写枚举 `"Encrypted"`，那份响应可能已经落盘；靠改名让 SW `activate` 时整份作废（见 §2.1 的枚举归一化）。 -->
 
 **排除判据是"资源自身的密级"，不是请求头。** `x-content-password` 只能证明"这一次请求输了密码"，证明不了"这篇内容受保护"：作者本人和伴侣直接访问一篇密码保护文章时根本不会带这个头，正文照样会落盘。三处强制点共用同一个谓词，并且**按 §2.1 的两级密级来写**——把 `private`/`partners_only` 也算成"永不落盘"会和 P2 的目标（情侣私有内容离线可浏览）直接冲突，也和 §8 表里"最近日记/时光轴/相册 JSON 快照 ✅"自相矛盾：
 
@@ -433,7 +437,7 @@ norm(v) = 把服务端各枚举折成小写去下划线的规范形式
 | 聊天 E2EE 明文/密钥信封 | ❌ 不新增 | chatCrypto 既有策略不变（仅 publicMeta+proof 进 localStorage） |
 | 登录态 | 不变 | cookie 会话，无 token 落盘 |
 
-清理联动（登出即彻底清掉私有副本）：`stores/auth.js` 的 `logout()` 在 `clearAuthState` 的 `wipeOffline` 分支里调 `offline/db.js` 的 `wipeOfflineData()` 删 IndexedDB 三 store（drafts / outbox / snapshots，`love-offline` 库），再 `postMessage({ type: "LOVE_CLEAR_OFFLINE_CACHE" })`，由 SW 删除**整个运行时缓存 `love-node-runtime-v2`**——里面同时装着只读 API 响应副本和 `/uploads/` 图片，因此"缓存私有响应"在登出后不复存在，后续离线请求也命中不到。删缓存前后各自递增一个内存里的**失效代号**并在写入前复核：清库瞬间仍可能有清库之前发出的读请求在落地，代号对不上就丢弃那次写入，避免"清完又被旧请求填回来"。应用壳缓存 `love-node-v1` 只装公开静态资源，不清理。没有 `offline/wipe.js` 这个文件，清库入口只有 `offline/db.js#wipeOfflineData`。
+清理联动（登出即彻底清掉私有副本）：`stores/auth.js` 的 `logout()` 在 `clearAuthState` 的 `wipeOffline` 分支里调 `offline/db.js` 的 `wipeOfflineData()` 删 IndexedDB 四个 store（drafts / outbox / snapshots / meta，`love-offline` 库），再 `postMessage({ type: "LOVE_CLEAR_OFFLINE_CACHE" })`，由 SW 删除**整个运行时缓存 `love-node-runtime-v3`**——里面同时装着只读 API 响应副本和 `/uploads/` 图片，因此"缓存私有响应"在登出后不复存在，后续离线请求也命中不到。删缓存前后各自递增一个内存里的**失效代号**并在写入前复核：清库瞬间仍可能有清库之前发出的读请求在落地，代号对不上就丢弃那次写入，避免"清完又被旧请求填回来"。应用壳缓存 `love-node-v1` 只装公开静态资源，不清理。没有 `offline/wipe.js` 这个文件，清库入口只有 `offline/db.js#wipeOfflineData`。
 
 换账号（不登出直接在登录页切到 B）**不等于**登出，因此不能只靠上面的清库兜底，三条各自说清：
 
@@ -466,7 +470,7 @@ P1 的服务端改动不是"一揽子幂等键改造"，按端点已经拆成三
   - 断网打开一篇已有文章（拿不到 version）→ 改标题离线保存 → 恢复网络 → 重放前队列先 GET 定版、带 `If-Match` 发出；期间另一人改过该文则撞 409 进冲突面板，而不是静默覆盖（§5.2）；
   - 断网编辑**只改了标签**的文章，另一人同时改了正文 → 重放 409 → 内容比对逐字段判不等 → 保留为冲突，标签改动不丢（§6.3）；
   - 弱网（Slow 3G）→ 请求 15s 超时而非悬挂；
-  - 登出 → IndexedDB 三 store 与 SW 运行时缓存 `love-node-runtime-v2`（API 副本 + `/uploads/` 图片）全空；登出瞬间仍在途的响应不得把缓存重新填回来（失效代号）；
+  - 登出 → IndexedDB 四个 store 与 SW 运行时缓存 `love-node-runtime-v3`（API 副本 + `/uploads/` 图片）全空；登出瞬间仍在途的响应不得把缓存重新填回来（失效代号）；
   - owner 直接打开一篇密码保护文章 → 正文、草稿与配图都不进 drafts / snapshots / 运行时缓存（未带 `x-content-password` 也要成立）；
   - 时光轴里有一条 `PartnersOnly`、一条 `Encrypted` → 列表快照与运行时缓存整份拒写；把其中一条改成 `Public` 后它的图片才可能被登记进 `love_cache=public`（枚举大小写判据，§2.1/§7.1）；
   - 回归：一起听全流程无 IndexedDB 写入（可加一条自动化断言）。
