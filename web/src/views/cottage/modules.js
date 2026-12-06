@@ -23,7 +23,6 @@
  * @property {string} titleKey  - i18n key for the card title
  * @property {string} descKey   - i18n key for the short description
  * @property {string} to        - vue-router 路径,必须命中已注册 cottage 子路由
- * @property {string} icon      - 卡片前缀 emoji 图标
  * @property {string} group     - 所属分组 key,对应 cottageGroups
  */
 
@@ -31,7 +30,6 @@
  * @typedef {Object} CottageGroup
  * @property {string} key       - 分组唯一键
  * @property {string} titleKey  - i18n key for the group title
- * @property {string} emoji     - 分组标题前缀 emoji
  */
 
 /**
@@ -39,10 +37,10 @@
  * @type {CottageGroup[]}
  */
 export const cottageGroups = [
-  { key: "together-now", titleKey: "cottage.groups.together-now.title", emoji: "💞" },
-  { key: "do-together", titleKey: "cottage.groups.do-together.title", emoji: "✨" },
-  { key: "our-records", titleKey: "cottage.groups.our-records.title", emoji: "📒" },
-  { key: "keep-private", titleKey: "cottage.groups.keep-private.title", emoji: "🤫" }
+  { key: "together-now", titleKey: "cottage.groups.together-now.title" },
+  { key: "do-together", titleKey: "cottage.groups.do-together.title" },
+  { key: "our-records", titleKey: "cottage.groups.our-records.title" },
+  { key: "keep-private", titleKey: "cottage.groups.keep-private.title" }
 ];
 
 /** @type {CottageModule[]} */
@@ -52,7 +50,6 @@ export const cottageModules = [
     titleKey: "cottage.modules.chat.title",
     descKey: "cottage.modules.chat.desc",
     to: "/cottage/chat",
-    icon: "💬",
     group: "together-now"
   },
   {
@@ -60,7 +57,6 @@ export const cottageModules = [
     titleKey: "cottage.modules.mood.title",
     descKey: "cottage.modules.mood.desc",
     to: "/cottage/mood",
-    icon: "😊",
     group: "together-now"
   },
   {
@@ -68,7 +64,6 @@ export const cottageModules = [
     titleKey: "cottage.modules.questions.title",
     descKey: "cottage.modules.questions.desc",
     to: "/cottage/questions",
-    icon: "💭",
     group: "together-now"
   },
   {
@@ -76,7 +71,6 @@ export const cottageModules = [
     titleKey: "cottage.modules.check-in.title",
     descKey: "cottage.modules.check-in.desc",
     to: "/cottage/check-in",
-    icon: "📍",
     group: "together-now"
   },
   {
@@ -84,7 +78,6 @@ export const cottageModules = [
     titleKey: "cottage.modules.plans.title",
     descKey: "cottage.modules.plans.desc",
     to: "/cottage/plans",
-    icon: "📝",
     group: "do-together"
   },
   {
@@ -92,7 +85,6 @@ export const cottageModules = [
     titleKey: "cottage.modules.wishlist.title",
     descKey: "cottage.modules.wishlist.desc",
     to: "/cottage/wishlist",
-    icon: "⭐",
     group: "do-together"
   },
   {
@@ -100,7 +92,6 @@ export const cottageModules = [
     titleKey: "cottage.modules.listen.title",
     descKey: "cottage.modules.listen.desc",
     to: "/cottage/listen",
-    icon: "🎧",
     group: "do-together"
   },
   {
@@ -108,7 +99,6 @@ export const cottageModules = [
     titleKey: "cottage.modules.watch.title",
     descKey: "cottage.modules.watch.desc",
     to: "/cottage/watch",
-    icon: "🎬",
     group: "do-together"
   },
   {
@@ -116,7 +106,6 @@ export const cottageModules = [
     titleKey: "cottage.modules.games.title",
     descKey: "cottage.modules.games.desc",
     to: "/cottage/games",
-    icon: "🎮",
     group: "do-together"
   },
   {
@@ -124,7 +113,6 @@ export const cottageModules = [
     titleKey: "cottage.modules.reports.title",
     descKey: "cottage.modules.reports.desc",
     to: "/cottage/reports",
-    icon: "📊",
     group: "our-records"
   },
   {
@@ -132,7 +120,6 @@ export const cottageModules = [
     titleKey: "cottage.modules.calendar.title",
     descKey: "cottage.modules.calendar.desc",
     to: "/cottage/calendar",
-    icon: "📅",
     group: "our-records"
   },
   {
@@ -140,7 +127,6 @@ export const cottageModules = [
     titleKey: "cottage.modules.ledger.title",
     descKey: "cottage.modules.ledger.desc",
     to: "/cottage/ledger",
-    icon: "💰",
     group: "our-records"
   },
   {
@@ -148,7 +134,6 @@ export const cottageModules = [
     titleKey: "cottage.modules.footprints.title",
     descKey: "cottage.modules.footprints.desc",
     to: "/cottage/footprints",
-    icon: "🗺️",
     group: "our-records"
   },
   {
@@ -156,7 +141,6 @@ export const cottageModules = [
     titleKey: "cottage.modules.period.title",
     descKey: "cottage.modules.period.desc",
     to: "/cottage/period",
-    icon: "🌸",
     group: "our-records"
   },
   {
@@ -164,7 +148,6 @@ export const cottageModules = [
     titleKey: "cottage.modules.vault.title",
     descKey: "cottage.modules.vault.desc",
     to: "/cottage/vault",
-    icon: "🔒",
     group: "keep-private"
   },
   {
@@ -172,7 +155,6 @@ export const cottageModules = [
     titleKey: "cottage.modules.coupons.title",
     descKey: "cottage.modules.coupons.desc",
     to: "/cottage/coupons",
-    icon: "🎟️",
     group: "keep-private"
   },
   {
@@ -180,7 +162,6 @@ export const cottageModules = [
     titleKey: "cottage.modules.reminders.title",
     descKey: "cottage.modules.reminders.desc",
     to: "/cottage/reminders",
-    icon: "🔔",
     group: "keep-private"
   }
 ];

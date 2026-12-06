@@ -133,14 +133,10 @@
   },
   "layout": {
     "appName": "Love Journal",
-    "appSubtitle": "LOVE JOURNAL",
-    "heroKicker": "A private space just for the two of you",
-    "heroTitle": "Keep your everyday love stories here",
-    "heroDesc": "Save the days worth looking back on with diaries, albums, and memories."
+    "appSubtitle": "LOVE JOURNAL"
   },
   "dashboard": {
     "greetingSub": "Welcome back to your private little world",
-    "togetherDays": "We've been together for {n} days",
     "titlePartner": "Our Home",
     "titleGuest": "Overview",
     "introPartner": "Record your little moments and jump back to what's happening anytime.",
@@ -159,19 +155,6 @@
     "hours": "hrs",
     "minutes": "min",
     "seconds": "sec",
-    "focusTitle": "Quick Links",
-    "focusContentLabel": "Stories",
-    "focusContentTitle": "Diaries & Albums",
-    "focusContentDesc": "Write, browse, and organize shared memories.",
-    "focusMemoriesLabel": "Memories",
-    "focusMemoriesTitle": "Anniversaries & Timeline",
-    "focusMemoriesDesc": "View important dates and leave words for the future.",
-    "focusMessagesLabel": "Interact",
-    "focusMessagesTitle": "Messages & Notifications",
-    "focusMessagesDesc": "Quickly jump back to what's happening.",
-    "focusCottageLabel": "Cottage",
-    "focusCottageTitle": "Just for You Two",
-    "focusCottageDesc": "Check-ins, listen together, and your private space.",
     "recentEventsTitle": "Recent Anniversaries",
     "eventImportant": "Important",
     "eventYearly": "Yearly",
@@ -201,7 +184,6 @@
   },
   "cottage": {
     "hub": "Our Cottage",
-    "heroDesc": "This is a private space just for the two of you. Pick something to start with.",
     "noPartner": "No partner yet",
     "onlineStatus": "In the cottage · Online",
     "offlineStatus": "Offline · They'll be notified of your interactions",
@@ -240,10 +222,6 @@
     }
   },
   "events": {
-    "tabAriaLabel": "Memories module navigation",
-    "tabMemories": "Memories",
-    "tabTimeline": "Timeline",
-    "tabCapsules": "Time Capsule",
     "timelineTitle": "Anniversary Timeline",
     "refresh": "Refresh",
     "titlePlaceholder": "Event title",
@@ -258,10 +236,8 @@
     "createSuccess": "Event created successfully"
   },
   "articles": {
-    "tabAriaLabel": "Content module navigation",
     "tabArticles": "Articles",
     "tabAlbums": "Albums",
-    "tabSearch": "Search",
     "publishedTab": "Published",
     "draftsTab": "Drafts",
     "newDraftTitle": "New Draft",
@@ -313,10 +289,8 @@
     "articlePublished": "Article published successfully"
   },
   "albums": {
-    "tabAriaLabel": "Content module navigation",
     "tabArticles": "Articles",
     "tabAlbums": "Albums",
-    "tabSearch": "Search",
     "title": "Albums",
     "refresh": "Refresh",
     "titlePlaceholder": "Album title",
@@ -352,9 +326,6 @@
     "createSuccess": "Album created successfully"
   },
   "messages": {
-    "tabAriaLabel": "Interaction module navigation",
-    "tabMessages": "Messages",
-    "tabNotifications": "Notifications",
     "messageBoard": "Message Board"
   },
   "cottageVault": {
@@ -684,7 +655,6 @@
     "deletedToast": "Deleted"
   },
   "notifications": {
-    "navLabel": "Interaction module navigation",
     "title": "Notification Center",
     "desc": "Comments, mentions, anniversary reminders, and backup results are all gathered here.",
     "unreadOnly": "Unread only",
@@ -2217,9 +2187,6 @@
   },
   "capsules": {
     "tabAriaLabel": "Memories module navigation",
-    "tabMemories": "Memories",
-    "tabTimeline": "Timeline",
-    "tabCapsules": "Time Capsule",
     "buryTitle": "Bury a Time Capsule",
     "contentPlaceholder": "Write to the future... (voice/video only is fine)",
     "unlockDateLabel": "Unlock date:",
@@ -2235,10 +2202,6 @@
     "buriedSuccess": "Capsule buried"
   },
   "search": {
-    "tabAriaLabel": "Content module navigation",
-    "tabArticles": "Articles",
-    "tabAlbums": "Albums",
-    "tabSearch": "Search",
     "title": "Universal Search",
     "searching": "Searching...",
     "refresh": "Refresh",
@@ -2272,10 +2235,6 @@
     "typeMessage": "Messages"
   },
   "timelineView": {
-    "tabAriaLabel": "Memories module navigation",
-    "tabMemories": "Memories",
-    "tabTimeline": "Timeline",
-    "tabCapsules": "Time Capsule",
     "postTitle": "Post a Moment",
     "refresh": "Refresh",
     "contentPlaceholder": "Record this moment... (voice only is fine)",

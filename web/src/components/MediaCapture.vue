@@ -351,7 +351,7 @@ onBeforeUnmount(() => {
   font-size: 0.85rem;
 }
 .mc-mode-btn.active {
-  background: var(--accent, #f472b6);
+  background: var(--brand);
   color: #fff;
   border-color: transparent;
 }

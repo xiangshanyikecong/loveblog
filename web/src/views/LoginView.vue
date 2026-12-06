@@ -309,7 +309,7 @@ async function handleLogout() {
 
 .totp-hint {
   font-size: 0.82rem;
-  color: var(--text-muted, #6b7280);
+  color: var(--text-soft);
   line-height: 1.55;
   margin: 0 0 0.2rem;
 }
@@ -327,12 +327,12 @@ async function handleLogout() {
 .recovery-form {
   margin-top: 0.6rem;
   padding-top: 0.9rem;
-  border-top: 1px dashed var(--border-color, rgba(0, 0, 0, 0.08));
+  border-top: 1px dashed var(--border-subtle);
 }
 
 .recovery-hint {
   font-size: 0.82rem;
-  color: var(--text-muted, #6b7280);
+  color: var(--text-soft);
   line-height: 1.55;
   margin: 0 0 0.2rem;
 }

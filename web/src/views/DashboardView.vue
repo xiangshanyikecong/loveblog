@@ -590,19 +590,6 @@ onMounted(() => {
   border-radius: var(--radius-card);
 }
 
-.event-pill--quiet {
-  color: var(--text-main);
-  background: var(--surface-subtle);
-  box-shadow: none;
-  border: 1px solid var(--border-subtle);
-}
-
-.event-pill--quiet .event-pill-desc,
-.event-pill--quiet .event-pill-days {
-  color: var(--text-soft);
-  opacity: 1;
-}
-
 .summary-link {
   font-size: 0.78rem;
   color: var(--brand-strong);
