@@ -115,3 +115,19 @@ export function draftIsWorthRestoring(
   if (savedTitle == null && savedContent == null) return false;
   return draftTitle !== String(savedTitle ?? "") || draftContent !== String(savedContent ?? "");
 }
+
+/**
+ * 本地草稿是否**正好**等于刚落盘的那一份内容。
+ *
+ * 服务端保存成功后不能无条件删草稿：保存请求发出后用户可能继续输入，防抖
+ * 写入的那份草稿比刚保存的内容更新，是唯一副本，删掉等于丢稿。只有内容与
+ * 本次保存完全一致时才允许清理。只比较会写进草稿的字段（标题/正文），
+ * 标签、可见性等编辑态不落草稿。
+ */
+export function draftMatchesSaved(draft, { title = null, content = null } = {}) {
+  if (!draft) return false;
+  return (
+    String(draft.title || "") === String(title || "") &&
+    String(draft.content || "") === String(content || "")
+  );
+}
