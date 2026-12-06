@@ -88,24 +88,30 @@ export async function removeArticleDraft(aid) {
   }
 }
 
-/** 服务端 updated_at（ISO 字符串）转毫秒；解析失败返回 0（视为未知）。 */
-export function updatedAtToMs(iso) {
-  if (!iso) return 0;
-  const ms = Date.parse(iso);
-  return Number.isFinite(ms) ? ms : 0;
-}
-
 /**
- * 恢复判定：本地草稿比服务端已知版本新（或服务端时间未知）时才值得提示
- * 恢复。草稿里保存了打开编辑器时的服务端 updated_at，两边一致说明服务端
- * 在草稿产生后没有变化，此时无论时间戳如何都提示恢复。
+ * 恢复判定：只看**版本与内容标识**，不比较客户端与服务端时钟。
+ *
+ * 草稿的 `updatedAt` 来自本地 `Date.now()`，服务端的 `updated_at` 来自另一台
+ * 机器；手机时钟偏几分钟就足以把结论翻转（新草稿被判成过期而不再提示，或过期
+ * 草稿被判成最新而覆盖服务端的改动）。所以这里改用：
+ * - 服务端版本未知（新建文章、离线时没拿到 version）：草稿有内容就提示恢复；
+ * - 草稿的 `baseVersion` 与服务端当前版本不同：草稿不是从这份服务端内容派生
+ *   的，无从证明它已包含服务端的改动 → 提示恢复（保存时走既有 If-Match 冲突
+ *   流程，覆盖与否由用户裁决）；
+ * - 版本相同：只有内容也确实不同才提示，完全一致说明草稿已经落库过。
+ *
+ * `serverUpdatedAt` 字段仅作诊断记录，判定不再使用它。
  */
-export function draftIsWorthRestoring(draft, serverUpdatedAtIso) {
+export function draftIsWorthRestoring(
+  draft,
+  { serverVersion = null, savedTitle = null, savedContent = null } = {},
+) {
   if (!draft) return false;
-  const serverMs = updatedAtToMs(serverUpdatedAtIso);
-  if (serverMs === 0) return true;
-  if (draft.serverUpdatedAt && updatedAtToMs(draft.serverUpdatedAt) === serverMs) {
-    return true;
-  }
-  return draft.updatedAt > serverMs;
+  const draftTitle = String(draft.title || "");
+  const draftContent = String(draft.content || "");
+  if (!draftTitle.trim() && !draftContent.trim()) return false;
+  if (serverVersion == null) return true;
+  if (draft.baseVersion == null || draft.baseVersion !== serverVersion) return true;
+  if (savedTitle == null && savedContent == null) return false;
+  return draftTitle !== String(savedTitle ?? "") || draftContent !== String(savedContent ?? "");
 }

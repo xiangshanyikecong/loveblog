@@ -27,7 +27,6 @@ import {
   loadArticleDraft,
   removeArticleDraft,
   saveArticleDraft,
-  updatedAtToMs,
 } from "./drafts";
 
 // 每个用例独立一份 IndexedDB，避免用例间串数据。
@@ -78,40 +77,69 @@ describe("article draft persistence", () => {
 });
 
 describe("draft restore decision", () => {
-  const NOW = Date.parse("2026-09-27T12:00:00Z");
-
-  it("restores when the server timestamp is unknown", () => {
-    const draft = { updatedAt: NOW - 86400000 };
-    expect(draftIsWorthRestoring(draft, null)).toBe(true);
-    expect(draftIsWorthRestoring(draft, "not-a-date")).toBe(true);
+  it("restores when the server version is unknown (new article / offline load)", () => {
+    const draft = { title: "t", content: "c", baseVersion: 3 };
+    expect(draftIsWorthRestoring(draft, {})).toBe(true);
+    expect(draftIsWorthRestoring(draft, { serverVersion: null })).toBe(true);
   });
 
-  it("restores when the draft is newer than the server copy", () => {
-    const draft = { updatedAt: NOW, serverUpdatedAt: "2026-09-26T12:00:00Z" };
-    expect(draftIsWorthRestoring(draft, "2026-09-26T12:00:00Z")).toBe(true);
+  it("restores when the draft is based on a different server version", () => {
+    // 草稿的 baseVersion 与服务端当前版本不同：无法证明草稿已包含服务端的
+    // 改动，必须提示恢复（保存时由 If-Match 走冲突流程）。
+    const draft = { title: "t", content: "c", baseVersion: 4 };
+    expect(
+      draftIsWorthRestoring(draft, { serverVersion: 7, savedTitle: "t", savedContent: "c" }),
+    ).toBe(true);
   });
 
-  it("restores when the server is unchanged since the draft started", () => {
-    const serverIso = "2026-09-27T10:00:00Z";
-    const draft = { updatedAt: Date.parse("2026-09-27T09:00:00Z"), serverUpdatedAt: serverIso };
-    expect(draftIsWorthRestoring(draft, serverIso)).toBe(true);
+  it("restores when the version matches but the content differs", () => {
+    const draft = { title: "t", content: "改了没来得及保存", baseVersion: 7 };
+    expect(
+      draftIsWorthRestoring(draft, { serverVersion: 7, savedTitle: "t", savedContent: "旧内容" }),
+    ).toBe(true);
   });
 
-  it("skips the restore prompt when the server changed after the draft", () => {
-    const draft = { updatedAt: Date.parse("2026-09-27T09:00:00Z"), serverUpdatedAt: "2026-09-27T08:00:00Z" };
-    expect(draftIsWorthRestoring(draft, "2026-09-27T11:00:00Z")).toBe(false);
+  it("skips the prompt when the draft is exactly what the server already has", () => {
+    const draft = { title: "t", content: "same", baseVersion: 7 };
+    expect(
+      draftIsWorthRestoring(draft, { serverVersion: 7, savedTitle: "t", savedContent: "same" }),
+    ).toBe(false);
   });
 
-  it("treats a missing draft as nothing to restore", () => {
-    expect(draftIsWorthRestoring(null, "2026-09-27T11:00:00Z")).toBe(false);
-  });
-});
+  it("ignores client-vs-server clock skew", () => {
+    // 判定不再依赖时间戳：本地时钟被调到过去或未来都不改变结论。
+    const behindClock = {
+      title: "t",
+      content: "新内容",
+      baseVersion: 5,
+      updatedAt: Date.parse("2020-01-01T00:00:00Z"),
+      serverUpdatedAt: "2026-09-27T08:00:00Z",
+    };
+    expect(
+      draftIsWorthRestoring(behindClock, {
+        serverVersion: 9,
+        savedTitle: "t",
+        savedContent: "旧内容",
+      }),
+    ).toBe(true);
 
-describe("updatedAtToMs", () => {
-  it("parses ISO timestamps and rejects junk", () => {
-    expect(updatedAtToMs("2026-09-27T00:00:00Z")).toBe(Date.parse("2026-09-27T00:00:00Z"));
-    expect(updatedAtToMs(undefined)).toBe(0);
-    expect(updatedAtToMs("")).toBe(0);
-    expect(updatedAtToMs("junk")).toBe(0);
+    const aheadClock = {
+      title: "t",
+      content: "same",
+      baseVersion: 9,
+      updatedAt: Date.parse("2099-01-01T00:00:00Z"),
+      serverUpdatedAt: "2026-09-27T08:00:00Z",
+    };
+    expect(
+      draftIsWorthRestoring(aheadClock, { serverVersion: 9, savedTitle: "t", savedContent: "same" }),
+    ).toBe(false);
+  });
+
+  it("treats a missing or empty draft as nothing to restore", () => {
+    expect(draftIsWorthRestoring(null, { serverVersion: 3 })).toBe(false);
+    expect(draftIsWorthRestoring(undefined, {})).toBe(false);
+    expect(
+      draftIsWorthRestoring({ title: "  ", content: "", baseVersion: 1 }, { serverVersion: 9 }),
+    ).toBe(false);
   });
 });
