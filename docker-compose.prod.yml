@@ -208,14 +208,16 @@ services:
         limits:
           memory: 256m
     # 静态站点容器：只读根文件系统。官方 nginx 镜像启动仍要写 pid 文件
-    # （/var/run/nginx.pid）并可能触碰缓存/日志目录，写路径与 nginx 服务
+    # （/var/run/nginx.pid）并可能触碰缓存目录，写路径与 nginx 服务
     # 一律用 tmpfs 承载，否则容器启动即因只读文件系统崩溃。
+    # 注意不要给 /var/log/nginx 挂 tmpfs：镜像自带的 access/error 日志是
+    # 指向 /dev/stdout、/dev/stderr 的软链接，挂载后链接被遮住，请求日志
+    # 就变成内存里的真文件，在 256m 上限下会挤爆内存并丢日志。
     read_only: true
     tmpfs:
       - /var/cache/nginx
       - /var/run
       - /run
-      - /var/log/nginx
     # 不能 cap_drop: ALL。镜像自带的 main 配置以 root master 启动、再按
     # `user nginx;` 把 worker 降权：setgid()/setuid() 需要 SETUID/SETGID，
     # 缺失时 worker 初始化直接终止（ngx_worker_process_init），服务起不来。
@@ -250,15 +252,16 @@ services:
       - "${HTTP_PORT:-80}:80"
       - "${HTTPS_PORT:-443}:443"
     # nginx 只服务静态内容与反代：只读根文件系统（conf 全部 :ro 挂载），
-    # 写路径（缓存/日志/pid）用 tmpfs。不能 cap_drop: ALL —— nginx.conf 里
+    # 写路径（缓存/pid）用 tmpfs。不能 cap_drop: ALL —— nginx.conf 里
     # `user nginx;` 要求 root master 能 setuid/setgid 降到 worker 用户，
     # 否则 worker 初始化即失败。保留这两个能力，其余全部丢弃。
+    # 日志不挂 tmpfs：nginx.conf 与 conf.d 都已显式写 /dev/stdout、
+    # /dev/stderr，挂 /var/log/nginx 只会把请求日志堆进 256m 内存上限。
     read_only: true
     tmpfs:
       - /var/cache/nginx
       - /var/run
       - /run
-      - /var/log/nginx
     cap_drop:
       - ALL
     cap_add:
