@@ -72,8 +72,39 @@ export function shouldNotifyExpiredSession({ status, epochReason: reason, logout
   return status === 401 && reason === "expired" && !logoutPending;
 }
 
+/**
+ * 身份变化把视图清空之后，要不要为**当前**这个身份补看一次数据？
+ *
+ * 清空是隐私要求（见 `DashboardView.clearIdentityBoundView`），但清完就没人再拉了：被动
+ * 过期时 `reloadDashboard()` 早就跑完，它内部的代次检查和重试都不会再执行，页面会停在空
+ * 状态直到用户手动刷新。所以"清空"和"为新身份重看"要分开判：
+ * - 待登出窗口不补：服务端会话往往还活着，补看会带着旧 Cookie 把上一个账号的首页拉回来
+ *   （那一刻只记下"欠一次刷新"，等墓碑清掉再补，见 `logoutSettled`）；
+ * - 原因必须是身份真的换过：`""` 是模块刚加载、还没变过代次，初始化路径不该被它触发；
+ *   `login` 由登录后的重新挂载自己拉数据（登录必然从 `/login` 跳回来，组件是新的）。
+ * - `maxRefreshes` 是每次挂载的补看上限：被动过期每来一个 401 都会抬一次代次，不设上限
+ *   就会让"补看 → 又一个 401 → 再补看"和后端互相打转。
+ */
+export function shouldRefreshForNewIdentity({
+  epochReason: reason,
+  logoutPending = false,
+  refreshesDone = 0,
+  maxRefreshes = 2,
+} = {}) {
+  if (logoutPending) return false;
+  if (reason !== "expired" && reason !== "logout") return false;
+  if (!Number.isFinite(maxRefreshes) || maxRefreshes <= 0) return false;
+  return !(Number.isFinite(refreshesDone) && refreshesDone >= maxRefreshes);
+}
+
+// 墓碑被清掉的那一刻（服务端确认会话结束，或被一次新登录顶掉）。视图不能只 watch 代次：
+// 主动登出是"先立墓碑 → 异步通知服务端 → 这一刻才允许为新身份补看数据"，补看时机落在
+// 这里，而不是代次抬起的那一刻。
+const logoutSettledTick = ref(0);
+
 function completePendingLogout() {
   localStorage.removeItem(LOGOUT_PENDING_KEY);
+  logoutSettledTick.value += 1;
 }
 
 /**
@@ -341,6 +372,8 @@ export function useAuth() {
   const authEpoch = computed(() => authGeneration.value);
   /** 最近一次代次为何而变（`expired` / `logout` / `login`），决定要不要给用户提示。 */
   const epochReason = computed(() => authEpochReason.value);
+  /** 待登出墓碑被清掉的计数：登出之后"什么时候可以重新拉数据"的信号（见 shouldRefreshForNewIdentity）。 */
+  const logoutSettled = computed(() => logoutSettledTick.value);
 
   if (!onlineRetryBound && typeof window !== "undefined") {
     window.addEventListener("online", () => {
@@ -356,6 +389,7 @@ export function useAuth() {
     canManageContent,
     authEpoch,
     epochReason,
+    logoutSettled,
     initAuth,
     prepareForLogin,
     setAuthToken,
