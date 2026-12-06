@@ -599,7 +599,7 @@ docker-compose -f docker-compose.prod.yml exec postgres psql -U love love_node -
    >   脚本同样按字面留 `tab\there`。这两种都是"值本身变了"，不是"值被截短"，比对密码是否相等
    >   更难发现。
    > - 引号没有闭合、或闭合引号后面还有内容：`JWT_SECRET_KEY="abc` 这种漏掉收尾引号的行，Compose
-   >   直接报 `unterminated quoted value` 并拒绝整个 env 文件（parser.go:217-223），而脚本只是把
+   >   报 `unterminated quoted value`，整个 env 文件的解析随之失败（parser.go:217-223），而脚本只是把
    >   `"abc` 连引号一起 `export` 出去（`deploy.sh:221` 的条件要求首尾都是引号，这里不满足）。
    >   `KEY="a"b` 则是 Compose 取 `a`、把剩下的 `b` 当成新的一行去解析（parser.go:214 返回
    >   `src[i+1:]`），脚本交出整串 `"a"b`。
