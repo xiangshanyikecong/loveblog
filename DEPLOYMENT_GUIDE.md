@@ -511,7 +511,24 @@ docker-compose -f docker-compose.prod.yml exec postgres psql -U love love_node -
    > docker compose --env-file .env.production -f docker-compose.prod.yml up -d backend
    > ```
    >
-   > 跑 `./deploy.sh` 不存在这个问题，这也是推荐它的原因之一。
+   > **上面这条命令还有一个前置条件：`POSTGRES_PASSWORD` 的值里不能有未转义的 `$`。**
+   > `--env-file` 会对未加引号的值做 `$NAME` 变量展开（`$$` 才是转义后的字面 `$`），
+   > 于是 `longpassword$FOO` 在 `FOO` 未定义时被 Compose 截成 `longpassword`。而
+   > `up -d backend` 只重建 backend，数据库容器仍用创建时那个旧密码，
+   > 结果是"配置没改错，服务却连不上库"——而且报错出现在下一次部署之后，很难联想到
+   > 这条命令。先确认再手敲：
+   >
+   > ```bash
+   > # 有输出就说明值里含未转义的 `$`，这条命令不要用，改用 ./deploy.sh
+   > awk '/^POSTGRES_PASSWORD=/{v=substr($0,19); gsub(/\$\$/,"",v); if (index(v,"$")) print FILENAME": "$0}' .env.production
+   > ```
+   >
+   > （`$$` 是 Compose 的转义写法，代表字面 `$`，所以上面先把成对的 `$$` 去掉再判断。）
+   >
+   > `deploy.sh` 逐行取值并 `export`，不做变量展开，密码里带 `$` 也按字面传给容器，
+   > 因此**默认就用 `./deploy.sh`**；手敲 compose 只适合确认过值里没有 `$` 的站点。
+   >
+   > 跑 `./deploy.sh` 也不存在上面那个 shell 残留覆盖的问题，这是推荐它的另一个原因。
    >
    > **`./deploy.sh` 的语义是部署，不是重启。** 默认分支会先拉镜像
    > （`deploy.sh:529` `$COMPOSE -f docker-compose.prod.yml pull`），再
