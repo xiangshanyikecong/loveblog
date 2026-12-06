@@ -1903,7 +1903,10 @@
     "e2eSetupToast": "🔐 加密聊天已开启",
     "e2eUnlockToast": "🔐 已解锁加密聊天",
     "e2eRekeyToast": "🔐 已切换到新口令",
-    "e2eDisabledToast": "已临时关闭加密（重启浏览器后需要重新输入口令）"
+    "e2eDisabledToast": "已临时关闭加密（重启浏览器后需要重新输入口令）",
+    "legacyDraftPrompt": "检测到升级前留下的未发送草稿。要恢复到当前账号的输入框吗？取消将保留旧草稿，下次进入时再询问。",
+    "legacyDraftRestore": "恢复草稿",
+    "legacyDraftDiscard": "丢弃旧草稿"
   },
   "privacyCenter": {
     "title": "隐私中心",

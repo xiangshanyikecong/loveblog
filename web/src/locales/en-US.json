@@ -1418,7 +1418,10 @@
     "e2eSetupToast": "🔐 Encrypted chat enabled",
     "e2eUnlockToast": "🔐 Encrypted chat unlocked",
     "e2eRekeyToast": "🔐 Switched to new passphrase",
-    "e2eDisabledToast": "Encryption temporarily disabled (you'll need to re-enter the passphrase after restarting the browser)"
+    "e2eDisabledToast": "Encryption temporarily disabled (you'll need to re-enter the passphrase after restarting the browser)",
+    "legacyDraftPrompt": "An unsent draft left over from before the upgrade was found. Restore it into the composer for the current account? Cancelling keeps the old draft and asks again next time.",
+    "legacyDraftRestore": "Restore draft",
+    "legacyDraftDiscard": "Discard old draft"
   },
   "privacyCenter": {
     "title": "Privacy Center",

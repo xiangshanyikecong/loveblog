@@ -1302,7 +1302,10 @@
     "e2eSetupToast": "🔐 暗号化チャットが有効になりました",
     "e2eUnlockToast": "🔐 暗号化チャットを解除しました",
     "e2eRekeyToast": "🔐 新しいパスフレーズに切り替えました",
-    "e2eDisabledToast": "暗号化を一時的に無効化しました（ブラウザ再起動後にパスフレーズの再入力が必要です）"
+    "e2eDisabledToast": "暗号化を一時的に無効化しました（ブラウザ再起動後にパスフレーズの再入力が必要です）",
+    "legacyDraftPrompt": "アップグレード前に残った未送信の草稿が見つかりました。現在のアカウントの入力欄に復元しますか？キャンセルすると古い草稿は保持され、次回もう一度確認します。",
+    "legacyDraftRestore": "草稿を復元",
+    "legacyDraftDiscard": "古い草稿を破棄"
   },
   "privacyCenter": {
     "title": "プライバシーセンター",
