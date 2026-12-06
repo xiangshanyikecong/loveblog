@@ -449,25 +449,56 @@ docker-compose -f docker-compose.prod.yml exec postgres psql -U love love_node -
    # Windows PowerShell
    (Get-Content serviceAccountKey.json -Raw | ConvertFrom-Json | ConvertTo-Json -Compress -Depth 100)
    ```
-3. 追加到 `.env.production`（与 `docker-compose.prod.yml` 同目录，即生产栈读取的文件）：
+3. 追加到 `.env.production`（与 `docker-compose.prod.yml` 同目录，即生产栈实际读取的那个文件；仓库里另有本地开发用的 `.env`，改它不会生效，缺失时先 `cp .env.production.example .env.production`）：
    ```env
    FCM_PUSH_ENABLED=true
    FCM_SERVICE_ACCOUNT_JSON=<上一步得到的单行 JSON>
    ```
-4. 重启：直接执行部署脚本，不要手敲 compose 命令
+4. 重新部署（注意：这一步不只是重启）：直接执行部署脚本，不要手敲 compose 命令
 
    ```bash
    ./deploy.sh
    ```
 
-   > `deploy.sh` 逐行解析 `.env.production` 并 `export`，值按字面处理；
+   > `deploy.sh` 逐行解析 `.env.production` 并 `export`（`deploy.sh:200-215`），值按字面处理；
    > 而 `docker compose --env-file` 会对**未加引号**的值做 `$NAME` 展开——
    > 密码里含 `$` 时两者结果不同（例如 `longpassword$FOO` 在 `$FOO` 未定义时
    > 会被 Compose 截成 `longpassword`）。脚本还校验了必需变量与变量名合法性，
-   > 并锁定 `-f docker-compose.prod.yml`，避免误打到开发栈。
+   > 并锁定 `-f docker-compose.prod.yml`，避免误打到开发栈；`$COMPOSE` 也固定带上
+   > `--env-file .env.production`（`deploy.sh:192`、`:194`），少了这个参数
+   > `${FCM_PUSH_ENABLED:-false}` 取默认值 `false`，推送会静默关闭。
    >
-   > 如果你必须手敲命令，请确认密码等值在 `.env.production` 里用单引号包住，
-   > 否则 `$` 会被展开。
+   > **两者的环境优先级是反的。** 脚本是"文件覆盖 shell"，而
+   > `docker compose --env-file` 是"**进程环境里已存在的变量覆盖 env 文件**"。
+   > 只要当前 shell 残留过 `export FCM_PUSH_ENABLED=false`（或先前 source 过旧配置），
+   > 手敲那条带 `--env-file` 的命令时 `.env.production` 里的 `true` 会被无声盖掉，
+   > 推送继续关闭。所以手敲前先清干净：
+   >
+   > ```bash
+   > unset FCM_PUSH_ENABLED FCM_SERVICE_ACCOUNT_JSON
+   > docker compose --env-file .env.production -f docker-compose.prod.yml up -d backend
+   > ```
+   >
+   > 跑 `./deploy.sh` 不存在这个问题，这也是推荐它的原因之一。
+   >
+   > **`./deploy.sh` 的语义是部署，不是重启。** 默认分支会先拉镜像
+   > （`deploy.sh:499` `$COMPOSE -f docker-compose.prod.yml pull`），再
+   > `up -d --remove-orphans` 重建容器（`deploy.sh:570`），镜像标签取自
+   > `IMAGE_TAG`（`docker-compose.prod.yml` 里 backend/web/netease 均为
+   > `ghcr.io/xiangshanyikecong/loveblog-*:${IMAGE_TAG:-latest}`）；`.env.production`
+   > 默认是 `IMAGE_TAG=latest`，所以"只是打开 FCM"会顺带把应用升到 ghcr 上的最新构建，
+   > 脚本也正是因此才在 `up -d` 之前做一次部署前数据库备份。
+   >
+   > 只想把新的环境变量应用到**当前正在运行的版本**、不想升级，先把标签钉成在跑的那个：
+   >
+   > ```bash
+   > docker inspect --format '{{.Config.Image}}' love-backend-prod   # 查出在用的标签
+   > # 把它写回 .env.production：IMAGE_TAG=<该标签>
+   > ./deploy.sh
+   > ```
+   >
+   > 不要用 `docker compose ... restart backend` 代替：环境变量是在建容器时注入的，
+   > `restart` 只重启进程、不会重读 `.env.production`，FCM 依旧不会生效。
 5. 验证：登录后访问 `GET /v1/push/status`（**需登录**，匿名返回 401），
    `fcm.runtime_ready` 应为 `true`。
 

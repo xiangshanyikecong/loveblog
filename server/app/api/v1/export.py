@@ -2679,8 +2679,11 @@ def _import_data_json(db: Session, data_json: dict) -> dict:
     # Device push credentials are never imported, even from older archives
     # that still carry them: rows here are the standing ability to wake a
     # specific browser/phone, so importing an archive's rows would hand every
-    # device channel listed in it to whoever controls the restore. Devices
-    # re-register on their next launch instead.
+    # device channel listed in it to whoever controls the restore. Clients
+    # re-register their own channel afterwards: Android sends its current FCM
+    # token on startup, and the web app PUTs the browser subscription it still
+    # holds (web/src/lib/pwa.js#ensureBrowserSubscriptionRegistered, called
+    # right after a restore and whenever the notification settings load).
     legacy_push_rows = len(data_json.get("push_subscriptions") or [])
     legacy_fcm_rows = len(data_json.get("fcm_device_tokens") or [])
     if legacy_push_rows or legacy_fcm_rows:
@@ -3067,14 +3070,30 @@ async def restore_backup(
         src_uploads = extract_dir / "uploads"
         if src_uploads.exists():
             UPLOADS_ROOT.mkdir(parents=True, exist_ok=True)
+            # 归档目录相对路径：服务器上同位置已存在同名文件时，该子树整体跳过
+            # （附加式恢复绝不删除用户数据），其下文件计入 skipped。
+            blocked_dirs: set[str] = set()
             for src in src_uploads.rglob("*"):
-                dst = UPLOADS_ROOT / src.relative_to(src_uploads)
+                rel = src.relative_to(src_uploads)
+                dst = UPLOADS_ROOT / rel
                 if src.is_dir():
-                    dst.mkdir(parents=True, exist_ok=True)
+                    try:
+                        dst.mkdir(parents=True, exist_ok=True)
+                    except FileExistsError:
+                        blocked_dirs.add(str(rel))
+                        logger.info(
+                            "Uploads restore skips archive directory %s: blocked by an existing file",
+                            rel,
+                        )
                     continue
                 # Never overwrite existing media and never copy links — the
                 # ZIP extractor materialises regular files, but be explicit.
-                if dst.exists() or src.is_symlink():
+                blocked = any(
+                    str(parent) in blocked_dirs
+                    for parent in rel.parents
+                    if parent != Path(".")
+                )
+                if blocked or dst.exists() or src.is_symlink():
                     skipped_uploads += 1
                     continue
                 # Same extension whitelist as the upload endpoints: a tampered
@@ -3084,8 +3103,32 @@ async def restore_backup(
                 if src.suffix.lower() not in RESTORABLE_UPLOAD_EXTENSIONS:
                     rejected_uploads += 1
                     continue
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(src, dst)
+                try:
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                except FileExistsError:
+                    blocked_dirs.add(str(rel.parent))
+                    skipped_uploads += 1
+                    continue
+                # 发布必须发生在拷贝完整完成之后：直接 copy2 到 dst 时若中途写失败，
+                # 残缺文件会留在 dst，重试时按“已存在”跳过，恢复结果 ok=true 但媒体损坏。
+                # 先写到同目录临时文件，再以不覆盖既有目标的方式硬链接发布。
+                tmp = dst.parent / f".{secrets.token_hex(8)}.restore-tmp"
+                try:
+                    shutil.copy2(src, tmp)
+                    try:
+                        os.link(tmp, dst)
+                    except FileExistsError:
+                        # 并发场景下目标已出现：保留现有文件，不覆盖。
+                        skipped_uploads += 1
+                    except OSError:
+                        # 极少数不支持硬链接的文件系统回退为 replace，
+                        # 但仍以“目标已存在则跳过”为前提。
+                        if dst.exists():
+                            skipped_uploads += 1
+                        else:
+                            os.replace(tmp, dst)
+                finally:
+                    tmp.unlink(missing_ok=True)
             restored_uploads = True
             if skipped_uploads:
                 logger.info(
@@ -3167,9 +3210,12 @@ async def restore_backup(
                 "详细原因请查看服务端日志。"
             )
         elif database_import is not None:
-            message = "备份恢复完成：媒体文件已更新，数据库内容已按业务键补齐（已存在的条目自动跳过）。"
+            message = (
+                "备份恢复完成：媒体文件按附加方式恢复（服务器已存在的文件保持不变、不会覆盖），"
+                "数据库内容已按业务键补齐（已存在的条目自动跳过）。"
+            )
         else:
-            message = "备份恢复完成：媒体文件已更新（备份中无数据库内容）。"
+            message = "备份恢复完成：媒体文件按附加方式恢复（备份中无数据库内容，已存在的文件不会被覆盖）。"
 
         # 有文件被白名单拒绝时必须让运维看到，而不是笼统的"完成"。
         if rejected_uploads:

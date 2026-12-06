@@ -19,13 +19,16 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IDBFactory } from "fake-indexeddb";
 
-import { resetOfflineDbForTests } from "./db";
+import { offlineStore, resetOfflineDbForTests } from "./db";
+import { resolveDraftServerAid } from "./drafts";
 import {
   enqueueFailedRequest,
   flushOutbox,
   listOutboxItems,
   matchQueueable,
   outboxState,
+  overwriteConflict,
+  retryDeadItem,
   setOutboxSender,
 } from "./outbox";
 
@@ -39,6 +42,38 @@ function httpError(status, data = {}) {
   const error = new Error(`HTTP ${status}`);
   error.response = { status, data, config: {} };
   return error;
+}
+
+/** 一次「离线新建文章」的请求配置：__outboxLocalId 是编辑器的本地创作句柄。 */
+function articleCreateConfig(key, title) {
+  return {
+    method: "post",
+    url: "/v1/articles",
+    data: JSON.stringify({ title, blocks: [] }),
+    headers: { "Content-Type": "application/json", "Idempotency-Key": key },
+    __outboxKey: key,
+    __outboxLocalId: "new",
+  };
+}
+
+/** 直接写一条队列记录，用来构造正常入队路径产不出的形态（如无归属旧数据）。 */
+async function seedOutboxItem(overrides = {}) {
+  const s = await offlineStore("outbox");
+  return s.add({
+    kind: "moment.create",
+    method: "POST",
+    url: "/v1/timeline",
+    body: JSON.stringify({ content: "升级前遗留的无归属写入" }),
+    contentType: "application/json",
+    ifMatch: null,
+    idempotencyKey: "legacy-key",
+    createdAt: Date.now(),
+    attempts: 0,
+    nextAttemptAt: 0,
+    lastError: null,
+    status: "pending",
+    ...overrides,
+  });
 }
 
 beforeEach(async () => {
@@ -333,6 +368,331 @@ describe("outbox replay engine", () => {
     globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
     await flushOutbox();
     expect(send).toHaveBeenCalledTimes(1);
+    expect(await listOutboxItems()).toHaveLength(0);
+  });
+
+  it("never dispatches an ownerless legacy record even when no account is confirmed", async () => {
+    // 归属不明的记录（升级前写入）不能因为"当前也没有 uid"就被当成匿名放行：
+    // 换账号登录会先把 love_outbox_uid 清成 null，那一刻它正好匹配上，于是
+    // 上一个账号的内容会用新会话提交。
+    await seedOutboxItem(); // 无 ownerUid
+    globalThis.localStorage.removeItem("love_outbox_uid");
+    const send = vi.fn().mockResolvedValue({ data: {} });
+    setOutboxSender(send);
+
+    await flushOutbox();
+
+    expect(send).not.toHaveBeenCalled();
+    const items = await listOutboxItems();
+    expect(items).toHaveLength(1);
+    expect(items[0].status).toBe("pending");
+  });
+
+  it("never adopts an ownerless legacy record for a later signed-in account", async () => {
+    await seedOutboxItem();
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-b");
+    const send = vi.fn().mockResolvedValue({ data: {} });
+    setOutboxSender(send);
+
+    await flushOutbox();
+
+    expect(send).not.toHaveBeenCalled();
+    const items = await listOutboxItems();
+    expect(items).toHaveLength(1);
+    expect(items[0].ownerUid).toBeUndefined();
+    expect(items[0].status).toBe("pending");
+  });
+
+  it("keeps queued writes ineligible while the account is unverified", async () => {
+    // /v1/auth/me 失败后两个 uid key 都保持为空：此时队列里的写入必须一条
+    // 都不发，否则就等于用"未验证的身份"提交了别人的内容。
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
+    await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
+      method: "post",
+      url: "/v1/timeline",
+      data: JSON.stringify({ content: "A 在 /me 失败前排队的写入" }),
+      headers: {},
+    });
+    globalThis.localStorage.removeItem("love_outbox_uid");
+    const send = vi.fn().mockResolvedValue({ data: {} });
+    setOutboxSender(send);
+
+    await flushOutbox();
+
+    expect(send).not.toHaveBeenCalled();
+    const items = await listOutboxItems();
+    expect(items).toHaveLength(1);
+    expect(items[0].status).toBe("pending");
+  });
+
+  it("re-checks ownership at dispatch time when the account switches mid-drain", async () => {
+    // nextDispatchable 读 uid 与真正发出之间还有 await。让账号在"选单之后、
+    // 发送之前"翻掉：发送前的复验必须拦住这条属于 A 的写入。
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
+    await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
+      method: "post",
+      url: "/v1/timeline",
+      data: JSON.stringify({ content: "A 写的正文" }),
+      headers: {},
+    });
+
+    const send = vi.fn().mockResolvedValue({ data: {} });
+    setOutboxSender(send);
+
+    const storage = globalThis.localStorage;
+    let uidReads = 0;
+    vi.spyOn(storage, "getItem").mockImplementation((key) => {
+      if (key !== "love_outbox_uid") return storage._data.get(key) ?? null;
+      uidReads += 1;
+      // 第 1 次读发生在 nextDispatchable 的归属过滤里（选到 A 的项），
+      // 之后账号已经换成 B。
+      return uidReads === 1 ? "uid-a" : "uid-b";
+    });
+
+    await flushOutbox();
+
+    expect(send).not.toHaveBeenCalled();
+    const items = await listOutboxItems();
+    expect(items).toHaveLength(1);
+    expect(items[0].status).toBe("pending");
+  });
+
+  it("refuses queue-panel actions on records owned by another account", async () => {
+    // 面板里的「重试」「覆盖服务端」会把记录重新推上派发路径，同样要过归属
+    // 这道门，否则等于把手动操作当成绕过校验的后门。
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
+    await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
+      method: "post",
+      url: "/v1/timeline",
+      data: JSON.stringify({ content: "A 的写入" }),
+      headers: {},
+    });
+    const [mine] = await listOutboxItems();
+
+    const send = vi.fn().mockResolvedValue({ data: {} });
+    setOutboxSender(send);
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-b");
+
+    await retryDeadItem(mine);
+    await overwriteConflict(mine);
+    await flushOutbox();
+
+    expect(send).not.toHaveBeenCalled();
+    const items = await listOutboxItems();
+    expect(items).toHaveLength(1);
+    expect(items[0].status).toBe("pending");
+  });
+
+  it("refuses to re-queue an ownerless record through the panel", async () => {
+    const id = await seedOutboxItem({ status: "dead" });
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-b");
+    const send = vi.fn().mockResolvedValue({ data: {} });
+    setOutboxSender(send);
+    const [orphan] = await listOutboxItems();
+
+    await retryDeadItem(orphan);
+    await flushOutbox();
+
+    expect(send).not.toHaveBeenCalled();
+    const items = await listOutboxItems();
+    expect(items).toHaveLength(1);
+    expect(items[0].id).toBe(id);
+    expect(items[0].status).toBe("dead");
+  });
+
+  it("binds a replayed article creation to the server id it returned", async () => {
+    // 离线创建第一次拿到服务端 aid 的时刻就是重放成功这一刻。不记下来，
+    // 编辑器与队列后续的写操作还会按"新建"再 POST 一篇。
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
+    await enqueueFailedRequest(matchQueueable("post", "/v1/articles"), articleCreateConfig("k-1", "离线新建"));
+    const send = vi.fn().mockResolvedValue({ data: { aid: "aa" } });
+    setOutboxSender(send);
+
+    await flushOutbox();
+
+    expect(await listOutboxItems()).toHaveLength(0);
+    expect(await resolveDraftServerAid("new")).toBe("aa");
+  });
+
+  it("completes an idempotency conflict once the existing article resolves", async () => {
+    // 同 key 并发创建：服务端 409 带上胜出者的 resource_id。确认得到那篇文章
+    // 就按「已完成」收尾（内容已在服务端），并记下本地句柄的映射，而不是
+    // 留一条死信/冲突让用户重复处理。
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
+    await enqueueFailedRequest(matchQueueable("post", "/v1/articles"), articleCreateConfig("k-race", "离线新建"));
+    const send = vi.fn((config) => {
+      if (config.method === "GET") return Promise.resolve({ data: { aid: "aa", version: 3 } });
+      return Promise.reject(
+        httpError(409, {
+          detail: { code: "idempotency_conflict", resource_type: "article", resource_id: "aa" },
+        }),
+      );
+    });
+    setOutboxSender(send);
+
+    await flushOutbox();
+
+    expect(await listOutboxItems()).toHaveLength(0);
+    expect(await resolveDraftServerAid("new")).toBe("aa");
+    const probe = send.mock.calls.find(([config]) => config.method === "GET");
+    expect(probe[0].url).toBe("/v1/articles/aa");
+    expect(probe[0].skipAuthInvalidation).toBe(true);
+  });
+
+  it("pauses instead of completing when resolving the conflict hits 401", async () => {
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
+    await enqueueFailedRequest(matchQueueable("post", "/v1/articles"), articleCreateConfig("k-401", "离线新建"));
+    const send = vi.fn((config) => {
+      if (config.method === "GET") return Promise.reject(httpError(401));
+      return Promise.reject(
+        httpError(409, {
+          detail: { code: "idempotency_conflict", resource_type: "article", resource_id: "aa" },
+        }),
+      );
+    });
+    setOutboxSender(send);
+
+    await flushOutbox();
+
+    expect(outboxState.authPaused.value).toBe(true);
+    const items = await listOutboxItems();
+    expect(items).toHaveLength(1);
+    expect(items[0].status).toBe("pending");
+    expect(await resolveDraftServerAid("new")).toBeNull();
+  });
+
+  it("keeps the reviewable conflict when the existing article cannot be confirmed", async () => {
+    // 仍离线 / 资源已不存在：不能凭空认定同步完成，保留 conflict 让用户看到。
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
+    await enqueueFailedRequest(matchQueueable("post", "/v1/articles"), articleCreateConfig("k-404", "离线新建"));
+    const send = vi.fn((config) => {
+      if (config.method === "GET") return Promise.reject(httpError(404, { detail: "gone" }));
+      return Promise.reject(
+        httpError(409, {
+          detail: { code: "idempotency_conflict", resource_type: "article", resource_id: "aa" },
+        }),
+      );
+    });
+    setOutboxSender(send);
+
+    await flushOutbox();
+
+    const items = await listOutboxItems();
+    expect(items).toHaveLength(1);
+    expect(items[0].status).toBe("conflict");
+    expect(items[0].duplicateOf).toBe("aa");
+    expect(await resolveDraftServerAid("new")).toBeNull();
+  });
+
+  it("counts 409 reconciliation read failures against the retry limit", async () => {
+    // 消歧用的 GET 失败（仍离线 / 5xx）必须走普通退避记账：否则 attempts
+    // 永远不涨，队列每 2 秒空转一轮，8 次上限形同虚设，用户也看不到原因。
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
+    await seedOutboxItem({
+      kind: "article.update",
+      method: "PUT",
+      url: "/v1/articles/aa",
+      body: JSON.stringify({ title: "离线改名", blocks: [] }),
+      ownerUid: "uid-a",
+      idempotencyKey: null,
+    });
+    setOutboxSender(
+      vi.fn((config) =>
+        String(config.method).toLowerCase() === "get"
+          ? Promise.reject(networkError("still offline"))
+          : Promise.reject(httpError(409, { detail: "version_conflict" })),
+      ),
+    );
+
+    await flushOutbox();
+    const first = (await listOutboxItems())[0];
+    expect(first.status).toBe("pending");
+    expect(first.attempts).toBe(1);
+    expect(first.nextAttemptAt).toBeGreaterThan(Date.now());
+    expect(first.lastError).toBe("still offline");
+
+    for (let round = 0; round < 12; round += 1) {
+      const item = (await listOutboxItems())[0];
+      if (!item || item.status !== "pending") break;
+      // idb 的 store 对象绑定单次事务，每轮重新取一个句柄。
+      const roundStore = await offlineStore("outbox");
+      await roundStore.put({ ...item, nextAttemptAt: 0 }); // 模拟退避时间已到
+      await flushOutbox();
+    }
+
+    const last = (await listOutboxItems())[0];
+    expect(last.status).toBe("dead");
+    expect(last.attempts).toBeGreaterThanOrEqual(8);
+  });
+
+  it("retargets a later queued creation to the resolved article instead of duplicating", async () => {
+    // 第一条创建已经落到 aa；用户继续离线编辑又排了一条创建。第二条必须改打
+    // 那篇既有文章，否则重放会在服务端多出一篇同源的重复内容。
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
+    await enqueueFailedRequest(matchQueueable("post", "/v1/articles"), articleCreateConfig("k-a", "第一版"));
+    setOutboxSender(vi.fn().mockResolvedValue({ data: { aid: "aa" } }));
+    await flushOutbox();
+    expect(await resolveDraftServerAid("new")).toBe("aa");
+
+    await enqueueFailedRequest(matchQueueable("post", "/v1/articles"), articleCreateConfig("k-b", "第二版"));
+    const send = vi.fn().mockResolvedValue({ data: {} });
+    setOutboxSender(send);
+    await flushOutbox();
+
+    expect(send).toHaveBeenCalledTimes(1);
+    const config = send.mock.calls[0][0];
+    expect(config.method).toBe("PUT");
+    expect(config.url).toBe("/v1/articles/aa");
+    expect(config.headers["Idempotency-Key"]).toBeUndefined();
+    expect(JSON.parse(config.data).title).toBe("第二版");
+    expect(await listOutboxItems()).toHaveLength(0);
+  });
+});
+
+describe("protected content never enters the queue", () => {
+  it("refuses a write that declares password protection", async () => {
+    // 判定看载荷而不是 X-Content-Password 请求头：作者/伴侣保存自己的
+    // 受保护文章时前端根本不带那个头。
+    const item = await enqueueFailedRequest(matchQueueable("post", "/v1/articles"), {
+      method: "post",
+      url: "/v1/articles",
+      data: JSON.stringify({ title: "锁起来", visibility: "password_protected", blocks: [] }),
+      headers: {},
+    });
+    expect(item).toBeNull();
+    expect(await listOutboxItems()).toHaveLength(0);
+  });
+
+  it("refuses a write that carries the access password", async () => {
+    const item = await enqueueFailedRequest(matchQueueable("put", "/v1/articles/aa"), {
+      method: "put",
+      url: "/v1/articles/aa",
+      data: JSON.stringify({ title: "锁起来", password: "hunter2" }),
+      headers: {},
+    });
+    expect(item).toBeNull();
+    expect(await listOutboxItems()).toHaveLength(0);
+  });
+
+  it("still queues a write that clears protection", async () => {
+    const item = await enqueueFailedRequest(matchQueueable("put", "/v1/articles/aa"), {
+      method: "put",
+      url: "/v1/articles/aa",
+      data: JSON.stringify({ title: "公开了", visibility: "public", password: "" }),
+      headers: {},
+    });
+    expect(item).not.toBeNull();
+    expect(await listOutboxItems()).toHaveLength(1);
+  });
+
+  it("refuses a protected payload handed over as an object", async () => {
+    const item = await enqueueFailedRequest(matchQueueable("post", "/v1/articles"), {
+      method: "post",
+      url: "/v1/articles",
+      data: { title: "标记需要密码", requires_password: true },
+      headers: {},
+    });
+    expect(item).toBeNull();
     expect(await listOutboxItems()).toHaveLength(0);
   });
 });

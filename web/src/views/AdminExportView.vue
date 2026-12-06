@@ -210,6 +210,7 @@ import {
   updateBackupSchedule,
 } from "../lib/api";
 import { confirmDialog } from "../lib/dialog";
+import { ensureBrowserSubscriptionRegistered } from "../lib/pwa";
 import { t } from "../locales";
 import { formatFileSize, parseError } from "../utils/helpers";
 
@@ -424,6 +425,11 @@ async function doRestore() {
   try {
     restoreResult.value = await restoreBackup(restoreFile.value);
     showMessage?.(t("adminExport.restoreDone"));
+    // 归档里的 push 凭据出于安全从不导入，恢复完成后服务端就不认识浏览器里现存的
+    // 订阅了：界面显示已开启，推送却永久失效。这里立刻补登记一次。
+    if (!restoreResult.value?.database_error) {
+      await ensureBrowserSubscriptionRegistered().catch(() => false);
+    }
     await loadHistory();
   } catch (error) {
     showMessage?.(parseError(error));

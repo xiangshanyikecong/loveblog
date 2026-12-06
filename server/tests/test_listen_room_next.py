@@ -256,6 +256,88 @@ class ListenRoomNextTests(unittest.TestCase):
         self.assertEqual(event["type"], "PLAY")
         self.assertEqual(room.get_state(self.redis)["current"]["song_id"], "song-a")
 
+    @patch("app.services.listen_together.room.listen_history.record_play")
+    def test_play_pause_seek_broadcast_the_stored_position(self, _record_play) -> None:
+        # CodeRabbit PR#7: 房间存归一化后的位置，广播的也必须是同一个值
+        # （"1e4" 存 0 却广播原文，web 端会读出 10000 并跳去不同进度）。
+        cases = [("PLAY", "1e4", 0), ("PAUSE", -5, 0), ("SEEK", "123", 123), ("SEEK", "abc", 0)]
+        for type_, raw, expected in cases:
+            with self.subTest(type=type_, raw=raw):
+                event = room.apply_event(self.redis, type_, {"position_ms": raw}, "uid-a")
+                self.assertEqual(event["payload"]["position_ms"], expected)
+                stored = self.redis.hgetall(room.ROOM_CURRENT)["position_ms"]
+                self.assertEqual(stored, str(expected))
+
+    def test_queue_append_at_cap_reports_rejection_without_enqueuing(self) -> None:
+        # CodeRabbit PR#7: 满队时事件仍广播（带 queue_full 显式结果），但 track 不入队。
+        def append(song_id):
+            return room.apply_event(
+                self.redis,
+                "QUEUE_APPEND",
+                {"song_id": song_id, "song_meta": {"song_id": song_id, "name": song_id, "artists": []}},
+                "uid-a",
+            )
+
+        with patch.object(room, "MAX_QUEUE_LENGTH", 2):
+            first = append("a")
+            second = append("b")
+            third = append("c")
+
+        self.assertIsNone(first["payload"].get("queue_full"))
+        self.assertIsNone(second["payload"].get("queue_full"))
+        self.assertTrue(third["payload"]["queue_full"])
+        self.assertEqual(third["payload"]["queue_max"], 2)
+        self.assertEqual(len(self.redis.lrange(room.ROOM_QUEUE, 0, -1)), 2)
+
+
+class PlayPlaylistQueueFullTests(unittest.TestCase):
+    """play_playlist 只把被接受的追加计入 queued（CodeRabbit PR#7）。"""
+
+    def setUp(self) -> None:
+        self.redis = FakeRedis()
+
+    def test_rejected_tracks_are_not_counted_as_queued(self) -> None:
+        import asyncio
+        import json
+        from types import SimpleNamespace
+
+        from app.api.v1 import listen_library
+        from app.models.user import User, UserRole
+
+        user = User(
+            uid="playlist-user", username="playlist_u", nickname="U",
+            role=UserRole.partner_a, password_hash="x",
+        )
+        tracks = [
+            SimpleNamespace(
+                song_id=f"s{index}", name=f"S{index}", artists=[],
+                album=None, duration_ms=None, cover_url=None,
+            )
+            for index in range(3)
+        ]
+        # 预置 1 个既有队列项，上限设为 2：第 1 个 track 入队，后 2 个被拒绝。
+        self.redis.rpush(
+            room.ROOM_QUEUE, json.dumps({"song_id": "pre", "name": "pre", "artists": []})
+        )
+        broadcasts: list[dict] = []
+
+        class _FakeWsManager:
+            async def broadcast(self, event):
+                broadcasts.append(event)
+
+        with patch.object(listen_library, "_get_playlist_or_404", lambda db, pid: SimpleNamespace(id=1)), \
+                patch.object(listen_library, "_playlist_tracks", lambda db, pid: tracks), \
+                patch.object(listen_library, "ws_manager", _FakeWsManager()), \
+                patch.object(room, "MAX_QUEUE_LENGTH", 2):
+            result = asyncio.run(
+                listen_library.play_playlist("p1", db=None, current_user=user, redis_client=self.redis)
+            )
+
+        self.assertEqual(result, {"queued": 1, "queue_full_rejected": 2})
+        # 被拒绝的事件也要广播出去，让两端按 queue_full 对齐各自队列。
+        self.assertEqual(len(broadcasts), 3)
+        self.assertEqual(len(self.redis.lrange(room.ROOM_QUEUE, 0, -1)), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

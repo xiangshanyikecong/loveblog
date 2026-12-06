@@ -101,7 +101,8 @@
     "networkError": "Cannot connect to server, please check the URL or make sure the service is running",
     "requestTimeout": "Request timed out, please try again later",
     "genericError": "Operation failed, please try again later",
-    "genericRetryError": "Operation failed, please check and try again"
+    "genericRetryError": "Operation failed, please check and try again",
+    "outboxQueued": "Queued for offline sync — it will be sent automatically once you are back online"
   },
   "auth": {
     "logoutSuccess": "Logged out",
@@ -1210,6 +1211,11 @@
     "back": "Back",
     "titlePlaceholder": "Enter article title...",
     "unsaved": "● Unsaved",
+    "localDraftFound": "Found a local draft that never reached the server ({time}). Restore it?",
+    "localDraftHint": "Saved on this device only, not yet synced to the server",
+    "localSaved": "Saved locally {time}",
+    "restore": "Restore draft",
+    "discard": "Delete draft (cannot be undone)",
     "saved": "✓ Saved",
     "settings": "Settings",
     "saving": "Saving...",
@@ -1418,7 +1424,10 @@
     "e2eSetupToast": "🔐 Encrypted chat enabled",
     "e2eUnlockToast": "🔐 Encrypted chat unlocked",
     "e2eRekeyToast": "🔐 Switched to new passphrase",
-    "e2eDisabledToast": "Encryption temporarily disabled (you'll need to re-enter the passphrase after restarting the browser)"
+    "e2eDisabledToast": "Encryption temporarily disabled (you'll need to re-enter the passphrase after restarting the browser)",
+    "legacyDraftPrompt": "An unsent draft left over from before the upgrade was found. Restore it into the composer for the current account? Cancelling keeps the old draft and asks again next time.",
+    "legacyDraftRestore": "Restore draft",
+    "legacyDraftDiscard": "Discard old draft"
   },
   "privacyCenter": {
     "title": "Privacy Center",
@@ -1611,7 +1620,8 @@
     "swUnsupported": "Your browser doesn't support Service Worker",
     "pushUnsupported": "Your browser doesn't support Web Push",
     "pushServerOff": "The server hasn't enabled Web Push",
-    "permissionDenied": "Browser notification permission is not granted"
+    "permissionDenied": "Browser notification permission is not granted",
+    "swDisabledInDev": "The Service Worker is not registered in development builds; push is only available in production builds"
   },
   "privacyRecovery": {
     "codeInvalid": "Invalid recovery code format",
@@ -2505,5 +2515,5 @@
     "en-US": "English",
     "ja-JP": "日本語"
   },
-  "offline": {"offlineBanner": "Offline · edits are saved on this device", "pending": "{count} pending sync", "syncNow": "Sync now", "syncing": "Syncing…", "authPaused": "Session expired — sign in again to resume syncing", "queueTitle": "Offline sync queue", "empty": "Queue is empty. Everything is synced.", "lastSync": "Last sync {time}", "pendingLabel": "Pending", "conflict": "Version conflict", "dead": "Failed", "overwrite": "Overwrite server", "retry": "Retry", "copy": "Copy content", "copied": "Copied", "drop": "Discard", "staleNotice": "Offline data · saved {time}", "kind": {"article.create": "Create article", "article.update": "Update article", "article.delete": "Delete article", "moment.create": "Post moment", "moment.delete": "Delete moment", "moment.comment": "Moment comment", "checkin.create": "Check-in"}}
+  "offline": {"offlineBanner": "Offline · edits are saved on this device", "pending": "{count} pending sync", "syncNow": "Sync now", "syncing": "Syncing…", "authPaused": "Session expired — sign in again to resume syncing", "queueTitle": "Offline sync queue", "empty": "Queue is empty. Everything is synced.", "lastSync": "Last sync {time}", "pendingLabel": "Pending", "conflict": "Version conflict", "dead": "Failed", "overwrite": "Overwrite server", "retry": "Retry", "copy": "Copy content", "copied": "Copied", "drop": "Discard", "staleNotice": "Offline data · saved {time}", "kind": {"article": {"create": "Create article", "update": "Update article", "delete": "Delete article"}, "moment": {"create": "Post moment", "delete": "Delete moment", "comment": "Moment comment"}, "checkin": {"create": "Check-in"}}}
 }

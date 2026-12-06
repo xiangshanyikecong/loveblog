@@ -106,6 +106,7 @@ import { CircleCheck, LogIn } from "@lucide/vue";
 import { api } from "../lib/api";
 import { parseError } from "../utils/helpers";
 import { useAuth } from "../stores/auth";
+import { resumeOutboxAfterAuth } from "../lib/offline/outbox";
 
 const { t } = useI18n();
 const showMessage = inject("showMessage");
@@ -161,6 +162,13 @@ async function completeLogin(payload) {
     // 两个 key 都保持为空：队列项一律不派发（见 outbox.belongsToCurrentAccount），
     // 宁可暂不同步，也不能把上一个账号的内容用当前会话提交。
   }
+
+  // 重新登录成功就是"解除 401 暂停"的唯一时机：光把会话救回来不会自动
+  // 恢复重放——authPaused 之前只有队列面板的「立即同步」会清除，用户被动
+  // 过期后重新登录，队列会一直显示暂停、每轮 flush 直接返回。
+  // 换账号也走这里：归属校验（belongsToCurrentAccount）在派发时逐条把关，
+  // 别人的队列项不会用当前会话发出去，只是不再整体卡住。
+  resumeOutboxAfterAuth();
 
   showMessage(canManageContent.value ? t("auth.loginSuccess") : t("auth.loginSuccessLimited"));
 

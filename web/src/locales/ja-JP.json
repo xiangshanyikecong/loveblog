@@ -101,7 +101,8 @@
     "networkError": "サーバーに接続できません、URLを確認するかサービスが起動しているか確認してください",
     "requestTimeout": "リクエストがタイムアウトしました、後で再試行してください",
     "genericError": "操作が完了しませんでした、後で再試行してください",
-    "genericRetryError": "操作が完了しませんでした、確認して再試行してください"
+    "genericRetryError": "操作が完了しませんでした、確認して再試行してください",
+    "outboxQueued": "オフライン同期キューに追加しました。オンラインに戻ると自動で送信されます"
   },
   "auth": {
     "logoutSuccess": "ログアウトしました",
@@ -1066,6 +1067,11 @@
     "back": "戻る",
     "titlePlaceholder": "記事タイトルを入力...",
     "unsaved": "● 未保存",
+    "localDraftFound": "サーバーに送信されていない下書き（{time}）が見つかりました。復元しますか？",
+    "localDraftHint": "この端末にのみ保存されており、サーバーには未同期です",
+    "localSaved": "ローカルに保存 {time}",
+    "restore": "下書きを復元",
+    "discard": "下書きを削除（元に戻せません）",
     "saved": "✓ 保存済み",
     "settings": "設定",
     "saving": "保存中...",
@@ -1302,7 +1308,10 @@
     "e2eSetupToast": "🔐 暗号化チャットが有効になりました",
     "e2eUnlockToast": "🔐 暗号化チャットを解除しました",
     "e2eRekeyToast": "🔐 新しいパスフレーズに切り替えました",
-    "e2eDisabledToast": "暗号化を一時的に無効化しました（ブラウザ再起動後にパスフレーズの再入力が必要です）"
+    "e2eDisabledToast": "暗号化を一時的に無効化しました（ブラウザ再起動後にパスフレーズの再入力が必要です）",
+    "legacyDraftPrompt": "アップグレード前に残った未送信の草稿が見つかりました。現在のアカウントの入力欄に復元しますか？キャンセルすると古い草稿は保持され、次回もう一度確認します。",
+    "legacyDraftRestore": "草稿を復元",
+    "legacyDraftDiscard": "古い草稿を破棄"
   },
   "privacyCenter": {
     "title": "プライバシーセンター",
@@ -1495,7 +1504,8 @@
     "swUnsupported": "ブラウザがService Workerに対応していません",
     "pushUnsupported": "ブラウザがWeb Pushに対応していません",
     "pushServerOff": "サーバーでWeb Pushが有効になっていません",
-    "permissionDenied": "ブラウザの通知権限が許可されていません"
+    "permissionDenied": "ブラウザの通知権限が許可されていません",
+    "swDisabledInDev": "開発モードでは Service Worker を登録しないため、プッシュ機能は本番ビルドのみで利用できます"
   },
   "privacyRecovery": {
     "codeInvalid": "リカバリコードの形式が正しくありません",
@@ -2361,5 +2371,5 @@
     "en-US": "English",
     "ja-JP": "日本語"
   },
-  "offline": {"offlineBanner": "オフライン · 編集内容はこの端末に保存されています", "pending": "{count} 件が同期待ち", "syncNow": "今すぐ同期", "syncing": "同期中…", "authPaused": "セッションが期限切れです。再度サインインすると同期を再開します", "queueTitle": "オフライン同期キュー", "empty": "キューは空です。すべて同期済みです。", "lastSync": "前回の同期 {time}", "pendingLabel": "同期待ち", "conflict": "バージョン競合", "dead": "送信失敗", "overwrite": "サーバーを上書き", "retry": "再試行", "copy": "内容をコピー", "copied": "コピーしました", "drop": "破棄", "staleNotice": "オフラインデータ · {time} に保存", "kind": {"article.create": "記事を作成", "article.update": "記事を更新", "article.delete": "記事を削除", "moment.create": "タイムラインに投稿", "moment.delete": "タイムラインを削除", "moment.comment": "タイムラインへのコメント", "checkin.create": "気分チェックイン"}}
+  "offline": {"offlineBanner": "オフライン · 編集内容はこの端末に保存されています", "pending": "{count} 件が同期待ち", "syncNow": "今すぐ同期", "syncing": "同期中…", "authPaused": "セッションが期限切れです。再度サインインすると同期を再開します", "queueTitle": "オフライン同期キュー", "empty": "キューは空です。すべて同期済みです。", "lastSync": "前回の同期 {time}", "pendingLabel": "同期待ち", "conflict": "バージョン競合", "dead": "送信失敗", "overwrite": "サーバーを上書き", "retry": "再試行", "copy": "内容をコピー", "copied": "コピーしました", "drop": "破棄", "staleNotice": "オフラインデータ · {time} に保存", "kind": {"article": {"create": "記事を作成", "update": "記事を更新", "delete": "記事を削除"}, "moment": {"create": "タイムラインに投稿", "delete": "タイムラインを削除", "comment": "タイムラインへのコメント"}, "checkin": {"create": "気分チェックイン"}}}
 }

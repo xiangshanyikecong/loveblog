@@ -101,7 +101,8 @@
     "networkError": "连接不上服务器，请检查链接地址或确认服务已经启动",
     "requestTimeout": "请求超时了，请稍后再试",
     "genericError": "操作没有完成，请稍后再试",
-    "genericRetryError": "操作没有完成，请检查后再试"
+    "genericRetryError": "操作没有完成，请检查后再试",
+    "outboxQueued": "已加入离线同步队列，恢复网络后会自动发送"
   },
   "auth": {
     "logoutSuccess": "已退出登录",
@@ -1698,6 +1699,11 @@
     "back": "返回",
     "titlePlaceholder": "请输入文章标题...",
     "unsaved": "● 未保存",
+    "localDraftFound": "发现未上传到服务器的本地草稿（{time}），要恢复吗？",
+    "localDraftHint": "内容已保存在这台设备上，尚未同步到服务器",
+    "localSaved": "本地已保存 {time}",
+    "restore": "恢复草稿",
+    "discard": "删除草稿（不可恢复）",
     "saved": "✓ 已保存",
     "settings": "设置",
     "saving": "保存中...",
@@ -1906,7 +1912,10 @@
     "e2eSetupToast": "🔐 加密聊天已开启",
     "e2eUnlockToast": "🔐 已解锁加密聊天",
     "e2eRekeyToast": "🔐 已切换到新口令",
-    "e2eDisabledToast": "已临时关闭加密（重启浏览器后需要重新输入口令）"
+    "e2eDisabledToast": "已临时关闭加密（重启浏览器后需要重新输入口令）",
+    "legacyDraftPrompt": "检测到升级前留下的未发送草稿。要恢复到当前账号的输入框吗？取消将保留旧草稿，下次进入时再询问。",
+    "legacyDraftRestore": "恢复草稿",
+    "legacyDraftDiscard": "丢弃旧草稿"
   },
   "privacyCenter": {
     "title": "隐私中心",
@@ -2099,7 +2108,8 @@
     "swUnsupported": "当前浏览器不支持 Service Worker",
     "pushUnsupported": "当前浏览器不支持 Web Push",
     "pushServerOff": "服务器尚未开启 Web Push",
-    "permissionDenied": "浏览器通知权限未开启"
+    "permissionDenied": "浏览器通知权限未开启",
+    "swDisabledInDev": "开发模式不注册 Service Worker，推送功能仅在正式构建中可用"
   },
   "privacyRecovery": {
     "codeInvalid": "恢复码格式不正确",
@@ -2505,5 +2515,5 @@
     "en-US": "English",
     "ja-JP": "日本語"
   },
-  "offline": {"offlineBanner": "当前离线 · 编辑内容已保存在本机", "pending": "{count} 项待同步", "syncNow": "立即同步", "syncing": "同步中…", "authPaused": "登录已过期，重新登录后将继续同步", "queueTitle": "离线同步队列", "empty": "队列为空，所有更改已同步。", "lastSync": "上次同步 {time}", "pendingLabel": "待同步", "conflict": "版本冲突", "dead": "发送失败", "overwrite": "覆盖服务端", "retry": "重试", "copy": "复制内容", "copied": "已复制", "drop": "丢弃", "staleNotice": "离线数据 · 保存于 {time}", "kind": {"article.create": "新建文章", "article.update": "更新文章", "article.delete": "删除文章", "moment.create": "发布时光轴", "moment.delete": "删除时光轴", "moment.comment": "时光轴评论", "checkin.create": "心情打卡"}}
+  "offline": {"offlineBanner": "当前离线 · 编辑内容已保存在本机", "pending": "{count} 项待同步", "syncNow": "立即同步", "syncing": "同步中…", "authPaused": "登录已过期，重新登录后将继续同步", "queueTitle": "离线同步队列", "empty": "队列为空，所有更改已同步。", "lastSync": "上次同步 {time}", "pendingLabel": "待同步", "conflict": "版本冲突", "dead": "发送失败", "overwrite": "覆盖服务端", "retry": "重试", "copy": "复制内容", "copied": "已复制", "drop": "丢弃", "staleNotice": "离线数据 · 保存于 {time}", "kind": {"article": {"create": "新建文章", "update": "更新文章", "delete": "删除文章"}, "moment": {"create": "发布时光轴", "delete": "删除时光轴", "comment": "时光轴评论"}, "checkin": {"create": "心情打卡"}}}
 }

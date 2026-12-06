@@ -73,7 +73,7 @@ debug 构建默认 `http://10.0.2.2:8000/v1/`（模拟器访问宿主机 localho
 
 FCM 默认未启用。**推荐路径：应用内向导，无需重新构建**：
 
-1. 服务端：在 `.env` 设 `FCM_PUSH_ENABLED=true` 并把 Firebase 服务账号 JSON 压成单行填入 `FCM_SERVICE_ACCOUNT_JSON`，重启服务端。
+1. 服务端：把 `FCM_PUSH_ENABLED=true` 和压成单行的 Firebase 服务账号 JSON 追加到 `.env.production`（与 `docker-compose.prod.yml` 同目录，生产栈真正读取的文件；本地开发用的 `.env` 改了不生效），再执行 `./deploy.sh` 重启服务端。手敲命令时必须带 `--env-file`：`docker compose --env-file .env.production -f docker-compose.prod.yml up -d backend`。
 2. Firebase 控制台添加 Android 应用（包名 `com.lovejournal.app`），下载 `google-services.json`。
 3. 在应用「设置 → 通知与推送 → 配置推送」中导入该文件并向导会自动完成注册；向导也会检测服务端状态并给出缺失步骤。
 
