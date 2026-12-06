@@ -29,9 +29,9 @@ let pendingLogoutPromise = null;
 let unauthorizedHandlerBound = false;
 let onlineRetryBound = false;
 // 鉴权代次必须是响应式的：`authEpoch` 是个 computed，普通 `let` 对它不是依赖，
-//  computed 会永远缓存第一次读到的值。那样一来 401 之后递增代次形同不存在，
-//  旧账号的在途响应照样通过 `authEpoch` 检查被应用，而 `love_uid` 已被删掉，
-//  那份内容就会写进匿名作用域的快照里给下一个访客读。
+// computed 会永远缓存第一次读到的值。那样一来 401 之后递增代次形同不存在，
+// 旧账号的在途响应照样通过 `authEpoch` 检查被应用，而 `love_uid` 已被删掉，
+// 那份内容就会写进匿名作用域的快照里给下一个访客读。
 const authGeneration = ref(0);
 
 function hasPendingLogout() {
@@ -63,12 +63,45 @@ function notifyServiceWorkerClearCache() {
 }
 
 /**
+ * 换人判定用的"上一个账号是谁"。
+ *
+ * `love_uid` 在被动过期时会被 `clearAuthState` 删掉，而换人清理必须在那之后仍然知道
+ * 前一个人是谁——共享电脑上的典型顺序是"A 的会话过期 → B 直接登录"，此时 love_uid
+ * 已经是空的，只看它就等于承认不出换过人，A 的未同步写队列、快照、草稿全留在本机。
+ * 所以另存一份只用于换人判定的标记，且**不**被登出流程删除：
+ * - 不参与队列归属（那是 `love_outbox_uid`），不做草稿分 key（那是 `love_uid`），
+ *   这两处一旦被它冒充就会把 A 的内容用 B 的会话提交出去；
+ * - 同一个人重新登录时它与新 uid 相同 → 不清库，未同步内容照旧保住；
+ * - 主动登出本来就会清库，留着它只会让下一次登录多做一次幂等清理。
+ */
+const LAST_UID_KEY = "love_last_uid";
+
+export function rememberLastUid(uid) {
+  if (!uid) return;
+  try {
+    localStorage.setItem(LAST_UID_KEY, uid);
+  } catch (_) {
+    /* 存储不可用：换人判定退回 love_uid，不影响登录本身。 */
+  }
+}
+
+/** 登录成功时先抄下"上一个账号"，此时 love_uid 还没被摘掉或已被被动清场。 */
+export function previousAccountUid() {
+  try {
+    return localStorage.getItem("love_uid") || localStorage.getItem(LAST_UID_KEY) || null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
  * 登录成功后确认"这次进来的是另一个人"（§6.2 / §7）：上一个账号留在本机的离线
  * 数据（未同步写队列、草稿、只读快照）到此必须清掉。
  *
  * 会话过期**不**清库——`clearAuthState` 只在主动登出时 wipeOffline，未同步的内容要
  * 留给同一个人重新登录。但"过期后换一个人直接登录"仍然是同一台电脑上的换人，隐私
- * 边界得成立。是不是同一个人只有 `/v1/auth/me` 回来的 uid 能证明，所以判定放在那里。
+ * 边界得成立。是不是同一个人只有 `/v1/auth/me` 回来的 uid 能证明，所以判定放在那里，
+ * 前一个账号的标识取自 `previousAccountUid()`（含被动过期后仍然可读的备用标记）。
  */
 export function wipeAfterAccountSwitch(previousUid, newUid) {
   if (!previousUid || !newUid || previousUid === newUid) return false;
@@ -101,6 +134,7 @@ export function useAuth() {
         if (user?.uid) {
           localStorage.setItem("love_uid", user.uid);
           localStorage.setItem("love_outbox_uid", user.uid);
+          rememberLastUid(user.uid);
         }
         setAuthToken("legacy", user.role);
         return true;
@@ -168,6 +202,8 @@ export function useAuth() {
     localStorage.removeItem("love_uid");
     // 离线队列的归属 key 单独维护（见 LoginView.completeLogin 的说明）。
     localStorage.removeItem("love_outbox_uid");
+    // `love_last_uid` **故意不在这里删**：它是"上一个账号是谁"的唯一凭据，被动过期
+    // 一删，过期后换人登录就再也认不出换过人（见 previousAccountUid 的说明）。
     // 按账号隔离的本地草稿只在**主动登出**时清除（下面的 `wipeOffline` 分支）。
     // 会话过期走的也是这个函数，那时把聊天草稿删掉等于替用户决定"这段没发出去的
     // 话不要了"——草稿和写队列一样，服务端没有第二份。共享电脑上的换人清理由
@@ -243,8 +279,10 @@ export function useAuth() {
   const canManageContent = computed(() => isAuth.value && isPartnerUser.value);
 
   if (!unauthorizedHandlerBound) {
-    // 拦截器的全局 401 处理属于被动过期，必须保留离线数据；直接传
-    // clearAuthState 会按默认参数 wipeOffline=true 把队列和草稿清掉。
+    // 拦截器的全局 401 处理属于被动过期，必须保留离线数据。这里显式传
+    // `wipeOffline: false` 而不是省下来靠默认值：默认值是"给漏传参数的调用方兜底"，
+    // 一旦被改掉（例如哪天有人把删库当默认），被动过期就会跟着把待重放队列删光。
+    // 这条语义由 src/stores/auth.test.js 的队列条数断言守住。
     setUnauthorizedHandler(() => clearAuthState({ wipeOffline: false }));
     unauthorizedHandlerBound = true;
   }

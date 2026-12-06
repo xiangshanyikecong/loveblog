@@ -659,15 +659,15 @@ import {
 } from "../../../lib/api";
 import { parseError } from "../../../utils/helpers";
 import { choiceDialog } from "../../../lib/dialog";
+import { rememberLastUid } from "../../../stores/auth";
 
 const showMessage = inject("showMessage", () => {});
 const { t } = useI18n();
+const chatDraftKeyFor = (uid) => `love_cottage_chat_draft_v1:${uid || "anonymous"}`;
 // 草稿按账号隔离：key 带 uid 后缀，换账号登录不会把前一账号没发出去的
 // 私密消息回显进输入框。登出时（clearAuthState）该 key 会一并清除。
-const CHAT_DRAFT_STORAGE_KEY = () => {
-  const uid = window?.localStorage?.getItem("love_uid") || "";
-  return `love_cottage_chat_draft_v1:${uid || "anonymous"}`;
-};
+const CHAT_DRAFT_STORAGE_KEY = () =>
+  chatDraftKeyFor(window?.localStorage?.getItem("love_uid") || "");
 // 账号隔离改造之前的全局草稿 key（无 uid 后缀）。归属无法自动确认，
 // 只能通过显式对话框让用户决定恢复或丢弃，见 migrateLegacyDraft。
 const LEGACY_CHAT_DRAFT_STORAGE_KEY = "love_cottage_chat_draft_v1";
@@ -1345,6 +1345,44 @@ function removeLegacyDraftKey() {
   }
 }
 
+/**
+ * 把账号键里那份草稿接回来，再让后续编辑落到账号键上。
+ *
+ * 只在 `love_uid` 是这次刚补上的时候需要：在此之前 restoreDraftFromStorage 只能读
+ * 匿名键，输入框里显示的是匿名期间（或上一个未落盘会话）的内容，而这个账号真正没发
+ * 出去的草稿还躺在 `uid:<uid>` 键里。用户第一次改内容就会触发 saveDraftToStorage，
+ * 拿匿名内容把账号草稿整份覆盖掉——服务端没有第二份，覆盖即丢失。
+ * 合并规则与旧草稿迁移一致：两边都保留，当前输入在前。
+ */
+function adoptAccountDraft(uid) {
+  if (typeof window === "undefined" || !uid) return;
+  let raw = null;
+  try {
+    raw = window.localStorage.getItem(chatDraftKeyFor(uid));
+  } catch (_) {
+    return;
+  }
+  const account = raw ? parseDraftRecord(raw) : null;
+  const accountDraft = String(account?.draft || "");
+  const current = String(draft.value || "");
+  if (accountDraft.trim()) {
+    if (accountDraft.trim() !== current.trim()) {
+      draft.value = current.trim() ? `${current}\n${accountDraft}` : accountDraft;
+    }
+    if (!futureAtInput.value && account?.futureAtInput) {
+      futureAtInput.value = String(account.futureAtInput);
+    }
+  }
+  // 落盘到账号键（此时 love_uid 已经写上了），并把匿名键里那份已合并的副本摘掉：
+  // 留着它，下次 `/me` 失败时又会拿它冒充草稿。
+  saveDraftToStorage();
+  try {
+    window.localStorage.removeItem(chatDraftKeyFor(""));
+  } catch (_) {
+    /* ignore */
+  }
+}
+
 // 这次 `/me` 成功本身就证明了"当前是谁"，但 `fetchMe()` 只回数据、不落盘（写
 // `love_uid` 的是 `initAuth` 与 LoginView）。启动那次 `/me` 恰好失败（离线/5xx）、
 // 而这个组件自己拉的 `fetchMe()` 随后成功的场景下，`love_uid` 仍是空的：草稿会退回
@@ -1352,15 +1390,24 @@ function removeLegacyDraftKey() {
 // 且**只在标记缺失时写**：已有账号标记属于登录流程的判断，不该被组件覆盖。
 function rememberVerifiedUid(uid) {
   if (!uid || typeof window === "undefined") return;
+  let uidWasMissing = false;
   try {
     if (!window.localStorage.getItem("love_uid")) {
       window.localStorage.setItem("love_uid", uid);
+      uidWasMissing = true;
     }
     if (!window.localStorage.getItem("love_outbox_uid")) {
       window.localStorage.setItem("love_outbox_uid", uid);
     }
+    // 换人判定用的备份标识（见 stores/auth 的 previousAccountUid）：这条 `/me`
+    // 同样证明了当前是谁，错过它，下一次换人登录就看不出换了人。
+    rememberLastUid(uid);
   } catch (_) {
     /* 存储不可用：迁移照旧跳过，不影响聊天本身可用。 */
+    return;
+  }
+  if (uidWasMissing) {
+    adoptAccountDraft(uid);
   }
 }
 

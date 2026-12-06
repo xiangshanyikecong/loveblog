@@ -63,7 +63,7 @@
           {{ isLoggedInPartner ? t('dashboard.introPartner') : t('dashboard.introGuest') }}
         </p>
       </div>
-      <button class="ghost-btn" @click="reloadDashboard">{{ t('dashboard.refresh') }}</button>
+      <button class="ghost-btn" @click="reloadDashboard()">{{ t('dashboard.refresh') }}</button>
     </div>
 
     <section v-if="!hasCouple" class="guest-summary glass-card">
@@ -298,24 +298,41 @@ async function applyDashboardData(data) {
   dashboard.latest_albums = data.latest_albums || [];
 }
 
-async function reloadDashboard() {
+async function reloadDashboard({ retryAfterEpochChange = true } = {}) {
   busy.value = true;
   // 记录发起时的鉴权代次：若请求在登出（或换账号）之后才返回，结果属于上一个
   // 会话，既不能渲染也不能写快照——否则会把前任账号/伴侣的首页数据以共享的
   // "dashboard" key 存下来，被下一个用户看到。
   const epoch = authEpoch.value;
+  // 代次变了说明这份结果属于上一个身份：不能渲染、也不能写快照。但当前身份（多数
+  // 是刚被 401 打回匿名）本来就看得到公开首页，所以为它重看一次，而不是停在空状态
+  // 等用户手动点刷新——那是加这段代次检查时引入的回归。只重试一次，防止
+  // "重载 → 代次又变 → 再重载" 打转。
+  const rerunForCurrentIdentity = () =>
+    retryAfterEpochChange ? reloadDashboard({ retryAfterEpochChange: false }) : null;
   try {
     // 封口判据要用它（§7.1）：这份响应的密级只代表「请求发出那一刻」的状态，
     // 之后用户把内容改成密码保护时，还在途的旧响应必须写不进快照。
     const requestedAt = Date.now();
     const data = await fetchDashboard();
-    if (authEpoch.value !== epoch) return;
+    if (authEpoch.value !== epoch) {
+      await rerunForCurrentIdentity();
+      return;
+    }
     await applyDashboardData(data);
     if (authEpoch.value !== epoch) return;
     await saveSnapshot("dashboard", data, { issuedAt: requestedAt });
     staleFrom.value = null;
   } catch (error) {
-    if (authEpoch.value !== epoch) return;
+    if (authEpoch.value !== epoch) {
+      // 提示规则：只有**这次请求自己**撞上 401（会话正在本次请求里过期）才告诉用户
+      // "会话已过期"——拦截器只清状态不弹提示，parseError 对 401 给出的正是
+      // errors.authExpired 那句，不弹就是他只能看到一片空白。别处（memories）的 401
+      // 抬升代次、或用户主动登出/换账号，都不在首页弹这句：那时"退出"是他自己按的。
+      if (error?.response?.status === 401) showMessage(parseError(error), "error");
+      await rerunForCurrentIdentity();
+      return;
+    }
     // 离线/请求失败时退回最近一份快照，明确标注数据时间。
     const snapshot = await loadSnapshot("dashboard");
     if (authEpoch.value !== epoch) return;

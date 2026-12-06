@@ -23,9 +23,11 @@
 * 唯一约束竞态在真库里的回滚范围：输家已 flush 的资源必须整笔丢弃；
 * 生产路由里 `with_for_update(of=...)` 这种带 `OF` 的写法在 PG 上是否可用。
 
-跑法由 `LOVE_REQUIRE_POSTGRES=1` 显式开启（ci.yml 的 PG job 设置）。开了这个开关却
-拿不到 PostgreSQL 连接串、或者 engine 的 dialect 不是 postgresql，一律**报错**而不是
-跳过：宁可让 job 红，也不能留下"PostgreSQL 已经验过了"的假结论。
+跑法由 `LOVE_REQUIRE_POSTGRES=1` 显式开启（ci.yml 的 PG job 设置），连接串只认
+`LOVE_TEST_DATABASE_URL`：本模块每个用例都要 `TRUNCATE ... CASCADE`，拿应用库来跑
+等于删数据，所以既不退回 `DATABASE_URL`，也拒绝两者指向同一个库。缺这个变量、连不上、
+或者 engine 的 dialect 不是 postgresql，一律**报错**而不是跳过：宁可让 job 红，也不能
+留下"PostgreSQL 已经验过了"的假结论。
 """
 
 from __future__ import annotations
@@ -45,15 +47,16 @@ from app.models.user import User, UserRole
 from app.schemas.article import ArticleBlockCreateRequest, ArticleCreateRequest
 from app.services.idempotency import IdempotencyConflict, remember_created_resource
 
-URL_ENVS = ("LOVE_TEST_DATABASE_URL", "DATABASE_URL")
+# 只认这一个变量名。**故意不回退到 DATABASE_URL**：这些用例每个都要
+# `TRUNCATE TABLE users RESTART IDENTITY CASCADE`，而 DATABASE_URL 在生产/本地开发里
+# 指向的就是有真实数据的应用库。dialect 检查挡不住这种情况——"是 PostgreSQL"和
+# "是专用测试库"是两回事，只有显式的测试库变量才能同时满足。
+TEST_URL_ENV = "LOVE_TEST_DATABASE_URL"
 
 
 def postgres_url() -> str | None:
-    for name in URL_ENVS:
-        value = os.environ.get(name) or ""
-        if value.startswith("postgresql"):
-            return value
-    return None
+    value = os.environ.get(TEST_URL_ENV) or ""
+    return value if value.startswith("postgresql") else None
 
 
 class PostgreSQLTestCase(unittest.TestCase):
@@ -68,8 +71,14 @@ class PostgreSQLTestCase(unittest.TestCase):
         url = postgres_url()
         if url is None:
             raise RuntimeError(
-                "LOVE_REQUIRE_POSTGRES=1 但环境里没有 postgresql 连接串，"
-                "这个 job 并没有真的连上 PostgreSQL"
+                f"LOVE_REQUIRE_POSTGRES=1 但环境里没有 postgresql 的 {TEST_URL_ENV}。"
+                "本模块会 TRUNCATE ... CASCADE，只允许连专用测试库，"
+                "不会退回去用 DATABASE_URL（那通常是有数据的应用库）"
+            )
+        if url == (os.environ.get("DATABASE_URL") or "").strip():
+            raise RuntimeError(
+                f"{TEST_URL_ENV} 与 DATABASE_URL 指向同一个库：清表会连应用数据一起删掉，"
+                "请为这套语义回归单独建一个数据库"
             )
         cls.engine = create_engine(url, pool_pre_ping=True)
         if cls.engine.dialect.name != "postgresql":
@@ -159,6 +168,10 @@ class RowLockTests(PostgreSQLTestCase):
             self.assertIsNotNone(acquired)
             second.rollback()
         finally:
+            # 两个会话都要在 finally 里关掉：断言一旦失败，first 的 FOR UPDATE 事务
+            # 还挂着，tearDown 的 TRUNCATE 会一直等它（lock_timeout 只设在 second 上，
+            # 拦不住这条），整个 job 直接卡死而不是报错。Session.close() 自带回滚。
+            first.close()
             second.close()
 
     def test_update_article_runs_the_for_update_path_on_postgres(self) -> None:

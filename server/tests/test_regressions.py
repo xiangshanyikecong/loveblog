@@ -32,7 +32,13 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.api.deps import get_current_user
 from app.api.v1.albums import create_album, patch_album, update_album
 from app.api.v1.audit_logs import list_audit_logs
-from app.api.v1.articles import create_article, delete_article, patch_article, update_article
+from app.api.v1.articles import (
+    create_article,
+    delete_article,
+    patch_article,
+    rollback_article_version,
+    update_article,
+)
 from app.api.v1.auth import bootstrap_register, login, register, update_partner, update_visitor
 from app.api.v1.cottage_plans import complete_plan, create_plan, list_plans
 from app.api.v1.cottage_questions import answer_question, create_question, get_today_question
@@ -43,7 +49,7 @@ from app.api.v1.messages import create_message, delete_message, list_messages
 from app.api.v1.recycle_bin import permanently_delete_item
 from app.api.v1.search import search_content
 from app.api.v1.settings import update_settings
-from app.api.v1.timeline import create_comment, list_moments
+from app.api.v1.timeline import create_comment, get_moment, list_memories, list_moments
 from app.api.v1.uploads import _collect_referenced_upload_paths
 from app.core.config import settings
 from app.core.security import create_access_token, get_password_hash
@@ -1312,6 +1318,138 @@ class ContentProtectionRegressionTests(DatabaseTestCase):
         foreign_owner = self.db.query(Article).filter(Article.id == foreign_block.article_id).first()
         self.assertEqual(foreign_owner.aid, other.aid)
 
+    def test_article_update_reserves_explicit_bid_before_content_fallback(self) -> None:
+        # 同一次 PUT 里先提交一个不带 bid、内容逐字等于旧段落 X 的块，再提交一个
+        # bid=X 的修改块：内容回退匹配必须把 X 留给显式回传的那一块，否则 X 的锚点
+        # 被前一块抢走，客户端指向 X 的评论/高亮/离线草稿全部错位。
+        author = self.create_user(username="bid_priority_author", role=UserRole.partner_a, nickname="A")
+        editor = self.create_user(username="bid_priority_editor", role=UserRole.partner_b, nickname="B")
+        created = create_article(
+            payload=ArticleCreateRequest(
+                title="Anchor priority",
+                partner_can_edit=True,
+                blocks=[
+                    ArticleBlockCreateRequest(content="甲段", sort_order=0),
+                    ArticleBlockCreateRequest(content="乙段", sort_order=1),
+                ],
+            ),
+            db=self.db,
+            current_user=author,
+        )
+        first_bid = created.blocks[0].bid
+        second_bid = created.blocks[1].bid
+
+        updated = update_article(
+            aid=created.aid,
+            payload=ArticleCreateRequest(
+                title="Anchor priority v2",
+                blocks=[
+                    ArticleBlockCreateRequest(content="甲段", sort_order=0),
+                    ArticleBlockCreateRequest(bid=first_bid, content="甲段改", sort_order=1),
+                    ArticleBlockCreateRequest(content="乙段", sort_order=2),
+                ],
+            ),
+            db=self.db,
+            current_user=editor,
+            response=Response(),
+            if_match=str(created.version),
+        )
+        clone = [b for b in updated.blocks if b.content == "甲段"]
+        moved = [b for b in updated.blocks if b.content == "甲段改"]
+        kept = [b for b in updated.blocks if b.content == "乙段"]
+        self.assertEqual((len(clone), len(moved), len(kept)), (1, 1, 1))
+        self.assertEqual(moved[0].bid, first_bid, "显式回传的 bid 必须被认回")
+        self.assertNotEqual(clone[0].bid, first_bid, "逐字相同的无 bid 块不能顶掉显式锚点")
+        # 无 bid 又不撞显式标识的未改动段落，仍然靠内容匹配保住原 bid 与原作者。
+        self.assertEqual(kept[0].bid, second_bid)
+        self.assertEqual(kept[0].author_uid, author.uid)
+
+    def test_article_duplicate_bid_does_not_copy_the_original_author(self) -> None:
+        # 同一个旧 bid 被回传两次、内容都没改：只有第一块真正继承了旧段落，第二块
+        # 领的是新标识，也就不能挂着旧段落的作者署名——否则凭空多出的一段会被记成
+        # 伴侣写的，collaborator_uids 与逐段署名一起被污染。
+        author = self.create_user(username="dup_bid_author", role=UserRole.partner_a, nickname="A")
+        editor = self.create_user(username="dup_bid_editor", role=UserRole.partner_b, nickname="B")
+        created = create_article(
+            payload=ArticleCreateRequest(
+                title="Duplicate bid",
+                partner_can_edit=True,
+                blocks=[ArticleBlockCreateRequest(content="同一段", sort_order=0)],
+            ),
+            db=self.db,
+            current_user=author,
+        )
+        old_bid = created.blocks[0].bid
+
+        updated = update_article(
+            aid=created.aid,
+            payload=ArticleCreateRequest(
+                title="Duplicate bid v2",
+                blocks=[
+                    ArticleBlockCreateRequest(bid=old_bid, content="同一段", sort_order=0),
+                    ArticleBlockCreateRequest(bid=old_bid, content="同一段", sort_order=1),
+                ],
+            ),
+            db=self.db,
+            current_user=editor,
+            response=Response(),
+            if_match=str(created.version),
+        )
+        blocks = sorted(updated.blocks, key=lambda b: b.sort_order)
+        self.assertEqual(len({b.bid for b in blocks}), 2, "重复 bid 的第二块必须领新标识")
+        self.assertEqual(blocks[0].bid, old_bid)
+        self.assertEqual([b.author_uid for b in blocks], [author.uid, editor.uid])
+
+    def test_article_rollback_demotes_a_previously_public_cover_reference(self) -> None:
+        # /uploads 的"可进共享缓存"判定只看上传引用自带的 visibility，不回查文章。
+        # 所以回滚这条路径也必须同步引用：从公开版本回滚到私密版本后，封面若还留着
+        # public，服务端会给一张已经不再公开的图签公开缓存证明，Service Worker 就把
+        # 它长期留在本机。
+        author = self.create_user(username="rollback_ref_author", role=UserRole.partner_a, nickname="A")
+        created = create_article(
+            payload=ArticleCreateRequest(
+                title="Rollback refs",
+                visibility=ContentVisibility.private,
+                cover_url="/uploads/rollback-cover.jpg",
+                blocks=[ArticleBlockCreateRequest(content="第一段", sort_order=0)],
+            ),
+            db=self.db,
+            current_user=author,
+        )
+        update_article(
+            aid=created.aid,
+            payload=ArticleCreateRequest(
+                title="Rollback refs",
+                visibility=ContentVisibility.public,
+                cover_url="/uploads/rollback-cover.jpg",
+                blocks=[ArticleBlockCreateRequest(content="第一段", sort_order=0)],
+            ),
+            db=self.db,
+            current_user=author,
+            response=Response(),
+            if_match=str(created.version),
+        )
+        self.db.expire_all()
+        cover_ref = (
+            self.db.query(UploadReference)
+            .filter_by(file_path="/uploads/rollback-cover.jpg", content_kind="article")
+            .one()
+        )
+        self.assertEqual(cover_ref.visibility, ContentVisibility.public.value)
+
+        rollback_article_version(aid=created.aid, version=1, db=self.db, current_user=author)
+        self.db.expire_all()
+        cover_ref = (
+            self.db.query(UploadReference)
+            .filter_by(file_path="/uploads/rollback-cover.jpg", content_kind="article")
+            .one()
+        )
+        self.assertEqual(
+            cover_ref.visibility,
+            ContentVisibility.private.value,
+            "回滚到私密版本后封面引用不能再是 public，否则会被当作公开缓存",
+        )
+
     def test_article_versions_keep_password_protection_data_but_hide_hash_in_response(self) -> None:
         partner = self.create_user(username="article_history", role=UserRole.partner_a, nickname="Article History")
         created = create_article(
@@ -1672,6 +1810,41 @@ class TimelineRegressionTests(DatabaseTestCase):
         comment = self.db.query(Comment).order_by(Comment.id.desc()).first()
         self.assertEqual(comment.target_type, CommentTargetType.moment)
         self.assertEqual(comment.target_id, moment.mid)
+
+    def test_single_moment_get_returns_comment_tree_and_enforces_visibility(self) -> None:
+        # 离线写队列在幂等冲突后要复查"赢家那条评论到底在不在"，走的是
+        # GET /v1/timeline/<mid>（见 web/src/lib/offline/outbox.js 的
+        # completeResolvedComment）。这条路由必须真的存在、必须带评论树，而且可见性
+        # 要与时间轴列表同源——不能为了"复查一下"开出一个能越权读评论的口子。
+        author = self.create_user(username="moment_get_author", role=UserRole.partner_a, nickname="Get Author")
+        visitor = self.create_user(username="moment_get_visitor", role=UserRole.visitor, nickname="Get Visitor")
+        moment = Moment(
+            author_id=author.id,
+            content="partners only moment",
+            media_urls=[],
+            visibility=MomentVisibility.partners_only,
+        )
+        self.db.add(moment)
+        self.db.commit()
+        self.db.refresh(moment)
+        create_comment(
+            mid=moment.mid,
+            payload=CommentCreateRequest(content="评论正文"),
+            db=self.db,
+            current_user=author,
+        )
+
+        seen = get_moment(mid=moment.mid, db=self.db, current_user=author)
+        self.assertEqual(seen.mid, moment.mid)
+        self.assertEqual([c.content for c in seen.comments], ["评论正文"])
+
+        # 读不到就是 404，不是"200 但评论为空"：后者会把"这条动态存在"泄露出去。
+        with self.assertRaises(HTTPException) as ctx:
+            get_moment(mid=moment.mid, db=self.db, current_user=visitor)
+        self.assertEqual(ctx.exception.status_code, 404)
+
+        # 路径参数路由不能把 /memories 吞成一条 mid（声明顺序回归）。
+        self.assertIsInstance(list_memories(db=self.db, current_user=author), list)
 
     def test_list_moments_pushes_visibility_and_pagination_to_sql(self) -> None:
         author = self.create_user(username="timeline_admin", role=UserRole.partner_a, nickname="Timeline Admin")

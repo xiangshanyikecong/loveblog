@@ -54,8 +54,10 @@ jobs:
   # `DATABASE_URL`），换连接串并不会把它们搬到 PostgreSQL 上，它们在这里跑的仍是
   # SQLite。真正吃这条 job 的是 `tests/test_postgres_semantics.py`——它只在
   # `LOVE_REQUIRE_POSTGRES=1` 时运行，并且先断言 engine 的 dialect 确为 postgresql，
-  # 连不上真库就让 job 直接报错，而不是安静跳过留下"已验证过"的假象。其余用例在这
-  # 里额外提供一层"依赖与迁移能在 psycopg2 环境下导入并跑通"的覆盖。
+  # 连不上真库就让 job 直接报错，而不是安静跳过留下"已验证过"的假象。那套用例每个都要
+  # 清表，所以只认 `LOVE_TEST_DATABASE_URL`（与 `DATABASE_URL` 相同也拒绝），本地跑法：
+  # `createdb lovejournal_semantics && LOVE_TEST_DATABASE_URL=... LOVE_REQUIRE_POSTGRES=1 pytest tests/test_postgres_semantics.py`。
+  # 其余用例在这里额外提供一层"依赖与迁移能在 psycopg2 环境下导入并跑通"的覆盖。
   # 内存 SQLite 的那份 job（server-test）保持不变，本地 `pytest` 的行为也不受影响。
   server-test-postgres:
     name: Server (PostgreSQL)
@@ -104,12 +106,38 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.lock -r requirements-dev.txt
 
+      - name: Create a dedicated database for the semantics suite
+        # test_postgres_semantics.py 会对整库 TRUNCATE ... CASCADE，所以它只允许连
+        # 专用库，并且拒绝对 DATABASE_URL 同名。这里用 psycopg2 建库（它已在
+        # requirements.lock 里），不依赖 runner 是否预装 psql。
+        env:
+          PGPASSWORD: ci-postgres-password
+        run: |
+          python - <<'PY'
+          import psycopg2
+
+          conn = psycopg2.connect(
+              host="localhost",
+              port=5432,
+              user="lovejournal",
+              password="ci-postgres-password",
+              dbname="lovejournal_ci",
+          )
+          conn.autocommit = True
+          with conn.cursor() as cur:
+              cur.execute("DROP DATABASE IF EXISTS lovejournal_semantics")
+              cur.execute("CREATE DATABASE lovejournal_semantics")
+          conn.close()
+          PY
+
       - name: Run tests against PostgreSQL
         env:
           APP_ENV: test
           DATABASE_URL: "postgresql+psycopg2://lovejournal:ci-postgres-password@localhost:5432/lovejournal_ci"
           # 只有显式要求时才跑 PostgreSQL 专属用例；缺连接串时它们必须报错而不是跳过，
-          # 详见 tests/test_postgres_semantics.py 的模块说明。
+          # 详见 tests/test_postgres_semantics.py 的模块说明。那套用例会清表，所以给
+          # 它单独的库，不与 DATABASE_URL 共用。
+          LOVE_TEST_DATABASE_URL: "postgresql+psycopg2://lovejournal:ci-postgres-password@localhost:5432/lovejournal_semantics"
           LOVE_REQUIRE_POSTGRES: "1"
           REDIS_URL: "redis://localhost:6379/0"
           JWT_SECRET_KEY: "ci-test-secret-not-for-production-at-least-32-chars"
