@@ -354,16 +354,22 @@ function currentEditorContent() {
 
 /** 立即把当前编辑态写入本地草稿（fire-and-forget；不可用时静默）。 */
 function captureLocalDraft() {
-  if (!article.value.title.trim() && !currentEditorContent().trim()) return;
+  const title = article.value.title;
+  const content = currentEditorContent();
+  const blank = !String(title || "").trim() && !String(content || "").trim();
+  // 干净缓冲区没有新内容可存，写下去只会给刚落盘的正文盖上一个新的"待恢复"时间戳。
+  // 清空正文属于"有未保存修改"，必须继续往下走：saveArticleDraft 遇到标题和正文
+  // 都空会删掉旧草稿，早退等于把用户删掉的文字留在库里、下次打开还能"恢复"出来。
+  if (!hasUnsavedChanges.value) return;
   saveArticleDraft({
     aid: article.value.aid || route.params.aid || null,
-    title: article.value.title,
-    content: currentEditorContent(),
+    title,
+    content,
     coverUrl: article.value.cover_url,
     baseVersion: baseVersion.value,
     serverUpdatedAt: serverUpdatedAt.value,
   }).then((saved) => {
-    if (saved) lastLocalSaved.value = new Date().toLocaleTimeString();
+    if (saved && !blank) lastLocalSaved.value = new Date().toLocaleTimeString();
   });
 }
 
@@ -393,7 +399,10 @@ async function maybeRestoreLocalDraft(aid, updatedIso, generation) {
   }
   article.value.title = draft.title || '';
   article.value.content = draft.content || '';
-  if (draft.coverUrl) article.value.cover_url = draft.coverUrl;
+  // 封面要按"草稿里存了什么"回填，包括 null：用户在本地把服务端封面删掉后，
+  // 草稿存的是 coverUrl=null。只判真值会跳过这次删除，恢复出来的还是服务端
+  // 那张封面，下一次保存又把用户已经删掉的封面写回服务器。
+  if ('coverUrl' in draft) article.value.cover_url = draft.coverUrl ?? null;
   // 草稿基于旧版本时保留其 baseVersion：保存遇到 409 会走既有冲突弹窗。
   if (draft.baseVersion != null) baseVersion.value = draft.baseVersion;
   markAsModified();
@@ -597,6 +606,13 @@ async function saveArticle({ status = article.value.status, notify = false } = {
     }
     if (editRevision === savedRevision) {
       hasUnsavedChanges.value = false;
+      // 保存追上防抖窗口时，必须取消那次还没跑的 captureLocalDraft：否则它会在
+      // 下面的清理之后把刚落盘的内容重新写成草稿，用户再次打开就看到一条并不
+      // 存在的"未保存修改"提示。有更新修订时不能取消——那份草稿是唯一副本。
+      if (draftSaveTimer) {
+        clearTimeout(draftSaveTimer);
+        draftSaveTimer = null;
+      }
     }
     lastSaved.value = new Date().toLocaleTimeString();
 

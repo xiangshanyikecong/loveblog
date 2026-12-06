@@ -19,6 +19,7 @@ import axios from "axios";
 import { t } from "../locales";
 import { compressImage } from "../utils/imageCompress";
 import { OutboxQueuedError, enqueueFailedRequest, matchQueueable } from "./offline/outbox";
+import { isPublicAssetPath, markPublicContent } from "./offline/snapshots";
 
 function isAbsoluteUrl(value) {
   return /^(?:[a-z]+:)?\/\//i.test(value);
@@ -96,6 +97,33 @@ function buildAssetUrl(pathname, search = "", hash = "") {
   return new URL(suffix, assetBaseOrigin).toString();
 }
 
+// 缓存标记：只有被应用**主动登记为公开**的上传资源才带上（登记条件见
+// offline/snapshots.js 的 markPublicContent——响应里 visibility === "public"
+// 且不需要密码，与请求头无关）。sw.js 据此判定能否落盘，未标记的 /uploads/
+// 一律不进任何缓存，密码保护内容因此不可能被留在本机。
+export const PUBLIC_ASSET_CACHE_PARAM = "love_cache";
+
+function withPublicCacheMark(pathname, search = "") {
+  if (!isPublicAssetPath(normalizeAssetPath(pathname))) return search;
+  if (new URLSearchParams(search.replace(/^\?/, "")).get(PUBLIC_ASSET_CACHE_PARAM) === "public") {
+    return search;
+  }
+  return `${search}${search ? "&" : "?"}${PUBLIC_ASSET_CACHE_PARAM}=public`;
+}
+
+function splitAssetReference(rawPath) {
+  const raw = String(rawPath || "");
+  const hashIndex = raw.indexOf("#");
+  const hash = hashIndex >= 0 ? raw.slice(hashIndex) : "";
+  const withoutHash = hashIndex >= 0 ? raw.slice(0, hashIndex) : raw;
+  const queryIndex = withoutHash.indexOf("?");
+  return {
+    pathname: queryIndex >= 0 ? withoutHash.slice(0, queryIndex) : withoutHash,
+    search: queryIndex >= 0 ? withoutHash.slice(queryIndex) : "",
+    hash,
+  };
+}
+
 export function resolveApiUrl(path = "") {
   if (!path) {
     return apiBaseURL;
@@ -147,7 +175,7 @@ export function resolveAssetUrl(path = "") {
       if (!isInternalAssetPath(parsed.pathname)) {
           return rawPath;
       }
-      return buildAssetUrl(parsed.pathname, parsed.search, parsed.hash);
+      return buildAssetUrl(parsed.pathname, withPublicCacheMark(parsed.pathname, parsed.search), parsed.hash);
     } catch {
       return rawPath;
     }
@@ -157,7 +185,12 @@ export function resolveAssetUrl(path = "") {
     return "";
   }
 
-  return buildAssetUrl(rawPath);
+  const reference = splitAssetReference(rawPath);
+  return buildAssetUrl(
+    reference.pathname,
+    withPublicCacheMark(reference.pathname, reference.search),
+    reference.hash,
+  );
 }
 
 export function rewriteAssetUrlsInHtml(html = "") {
@@ -210,6 +243,38 @@ export const api = axios.create({
 
 // 离线写入队列（P1）：白名单内的创建类写请求在发出前就带上幂等键，
 // 断网失败入队后重放复用同一个键，服务端保证不重复创建。
+// 与 web/public/sw.js 的 API_READONLY_CACHE 一一对应：Service Worker 只缓存这批
+// 只读接口的响应，也只有它们需要带上账号标记 love_uid，让缓存键天然按账号隔离
+// （登出后 love_uid 被移除，请求不再带标记 → 既不会被缓存，也命中不了上一个
+// 会话留下的条目）。服务端忽略未知查询参数，标记不改变任何接口行为。
+const SESSION_SCOPED_READ_PATHS = [
+  /^\/v1\/dashboard$/,
+  /^\/v1\/timeline$/,
+  /^\/v1\/timeline\/memories$/,
+  /^\/v1\/articles$/,
+  /^\/v1\/articles\/[^/]+$/,
+  /^\/v1\/albums$/,
+  /^\/v1\/albums\/[^/]+$/,
+  /^\/v1\/checkins$/,
+];
+
+function sessionScopedReadPath(url) {
+  const raw = String(url || "").split("?")[0].split("#")[0];
+  const base = apiBaseURL === "/" ? "" : String(apiBaseURL).replace(/\/+$/, "");
+  const path = base && raw.startsWith(base) ? raw.slice(base.length) : raw;
+  return SESSION_SCOPED_READ_PATHS.some((pattern) => pattern.test(path)) ? path : null;
+}
+
+/** 给会被离线缓存的只读 GET 追加当前账号标记（未登录时原样返回）。 */
+export function withSessionCacheMark(config) {
+  if (String(config?.method || "get").toLowerCase() !== "get") return config;
+  if (!sessionScopedReadPath(config?.url)) return config;
+  const uid = globalThis.localStorage?.getItem("love_uid") || "";
+  if (!uid || /[?&]love_uid=/.test(String(config.url))) return config;
+  const joiner = String(config.url).includes("?") ? "&" : "?";
+  return { ...config, url: `${config.url}${joiner}love_uid=${encodeURIComponent(uid)}` };
+}
+
 api.interceptors.request.use((config) => {
   const kind = matchQueueable(config?.method, config?.url);
   if (kind?.needsKey && !config.headers["Idempotency-Key"]) {
@@ -219,7 +284,7 @@ api.interceptors.request.use((config) => {
         : `outbox-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
     config.headers["Idempotency-Key"] = config.__outboxKey;
   }
-  return config;
+  return withSessionCacheMark(config);
 });
 
 let unauthorizedHandler = () => {};
@@ -310,6 +375,8 @@ export async function createEvent(payload) {
 
 export async function fetchArticles(params = {}) {
   const { data } = await api.get("/v1/articles", { params });
+  // 公开文章的封面等资源登记为「可缓存」，见 offline/snapshots.js。
+  markPublicContent(data);
   return data;
 }
 
@@ -322,6 +389,9 @@ export async function fetchArticle(aid, { password = "" } = {}) {
   // Persist the server-issued ETag (the article's current version) so the
   // editor can pass `If-Match` on the next save and detect co-edit conflicts.
   data.__etag = parseEtagHeader(responseHeaders?.etag) ?? data.version ?? null;
+  // 登记依据是响应里的 visibility，与是否带过密码无关：带密码取回的内容
+  // visibility 为 password_protected，不会进登记表，因此永不参与缓存。
+  markPublicContent(data);
   return data;
 }
 
@@ -331,6 +401,7 @@ export async function fetchAlbum(albId, { password = "" } = {}) {
     headers,
     skipAuthInvalidation: true
   });
+  markPublicContent(data);
   return data;
 }
 
@@ -347,6 +418,7 @@ export async function createArticle(payload) {
 
 export async function fetchAlbums() {
   const { data } = await api.get("/v1/albums");
+  markPublicContent(data);
   return data;
 }
 

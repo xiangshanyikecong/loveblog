@@ -1,6 +1,6 @@
 # Web 端离线与弱网设计（草稿落盘 + 离线写入队列 + 只读缓存）
 
-> 状态：设计稿（未实施）。目标平台 `web/`（Vue 3 + Vite，无 Pinia、无 workbox）。
+> 状态：已实施 P0（草稿）/ P1（写队列）/ P2（只读缓存），代码在 `web/src/lib/offline/`、`web/public/sw.js`、`web/src/views/ArticleEditorView.vue`；P3 增量同步未立项。目标平台 `web/`（Vue 3 + Vite，无 Pinia、无 workbox）。
 
 ## 1. 背景与问题
 
@@ -20,6 +20,8 @@ Android 端已有完整的离线优先架构（Room 本地库 + SyncQueue 离线
 | 视图每次挂载全量重拉数据，无缓存层 | `TimelineView.vue:121`、`AlbumsView.vue:121` 等 |
 | 认证是 cookie 会话（非 token），401 才清会话，已有 `online` 事件重试范式 | `web/src/lib/api.js:187-190`、`web/src/stores/auth.js:63-70,156-161` |
 | 媒体一律即时上传，无本地暂存 | `web/src/components/MediaCapture.vue:278-284` |
+
+> 📌 上表是**立项时的现状证据**，P0-P2 落地后已部分失真，不再逐行维护：`sw.js` 现已缓存 `API_READONLY_CACHE` 白名单与 `/uploads/*`（见 §7.1），`web/src/lib/offline/` 全面使用 IndexedDB（依赖 `idb`）。表格保留原样以便追溯动机。
 
 ### 1.2 服务器端已有的同步基建（利好）
 
@@ -46,7 +48,7 @@ Android 端已有完整的离线优先架构（Room 本地库 + SyncQueue 离线
 **非目标：**
 
 - 不做"一起听"任何数据缓存（模块自身已声明 R8.4 永不持久化，`web/src/lib/cottageListenAudio.js:24`）。
-- 不缓存密码保护内容（带 `X-Content-Password` 的请求/响应）。
+- 不缓存受保护内容（判据见 §7.1/§8：按资源 `visibility` 与 `is_encrypted` 判定，而非按请求头）。
 - 不做 Admin 管理端离线。
 - 不做 Web 端聊天离线队列（Android 已覆盖；Web 聊天 WS 发送在未连接时丢弃是既有行为，`web/src/lib/cottageChatWs.js:159-165`，另行评估）。
 - 不引入 workbox / vite-plugin-pwa，保留手写 `sw.js`，避免构建链重构。
@@ -85,30 +87,44 @@ flush 引擎（online/visibilitychange/focus 触发）────────�
 
 ### 4.2 数据库 Schema
 
-数据库名 `love-offline-v1`（版本号随 schema 变更递增，用 `idb` 的 `upgrade` 回调迁移）：
+数据库名 `love-offline`（`OFFLINE_DB_NAME`，`offline/db.js`；版本号 `OFFLINE_DB_VERSION` 随 schema 变更递增，用 `idb` 的 `upgrade` 回调迁移）：
 
 ```js
 // store: drafts —— 写作草稿（P0）
 { key: "article:new" | "article:<aid>",   // 主键，与路由对应
+  aid: string | null,
   title: string,
   content: string,                        // markdown 原文（与提交 payload 一致）
   cover: string | null,
-  baseVersion: number | null,             // 打开时的服务端版本，供恢复冲突判断
-  serverUpdatedAt: string | null,         // 打开时服务端 updated_at
-  updatedAt: number }                     // 本地最后写入时间戳
+  baseVersion: number | null,             // 打开时的服务端 version，恢复判定的唯一依据（§5.2）
+  serverUpdatedAt: string | null,         // 打开时服务端 updated_at，与 baseVersion 同级判据
+  updatedAt: number }                     // 本地 Date.now()，仅供 UI 文案"保存于 HH:mm"，
+                                          // 禁止与服务端时间比较（跨时钟，§5.2）
 
 // store: outbox —— 离线写队列（P1）
 { id: autoIncrement,
   kind: "moment.create" | "checkin.create" | "article.create"
-      | "article.update" | "moment.comment",   // v1 白名单，见 §6.3
+      | "article.update" | "article.delete" | "moment.delete"
+      | "moment.comment",                       // v1 白名单 = QUEUEABLE，见 §6.3
   resourceKey: "moment:<cid>" | "article:<aid>" | "article:new",
-                                          // 同一资源的操作串行重放
+                                          // 必填：同一资源的操作串行重放的分组键（§6.2）。
+                                          // 创建类在拿到服务端 id 后由 article:new 改写为
+                                          // article:<aid>，使其后续 update 仍排在同一队列。
   method: "POST" | "PUT" | "PATCH" | "DELETE",
   url: "/v1/...",                        // api.js 相对路径
   body: object | null,
-  ifMatch: string | null,                // article.update 的乐观锁版本
-  idempotencyKey: "<uuid>",              // 每次入队生成一次，重放复用
-  createdAt: number, attempts: number, lastError: string | null }
+  contentType: string,                   // 重放时复原 Content-Type，默认 application/json
+  ifMatch: string | null,                // article.update 的乐观锁版本；重放成功后被
+                                         // 本引擎向前推进（§6.2），非"入队即定死"
+  idempotencyKey: "<uuid>" | null,       // 首次请求发出前由 api.js 请求拦截器生成，
+                                         // 入队原样携带、重放原样复用（§6.1）
+  ownerUid: string | null,               // 入队当时已验证的登录 uid（§6.2 账号绑定）；
+                                         // 无法确定归属的请求一律不入队
+  status: "pending" | "conflict" | "dead", // 索引字段，仅 pending 参与派发
+  createdAt: number, attempts: number,
+  nextAttemptAt: number,                 // 退避到点才派发（§6.2）
+  lastError: string | null,              // 冲突来源标记见 §6.2
+  duplicateOf: string | null }           // 409 idempotency_conflict 命中时记录胜出的资源 id
 
 // store: snapshots —— 只读快照（P2）
 { key: "timeline:page:1:desc" | "articles:published" | "article:<aid>"
@@ -117,6 +133,8 @@ flush 引擎（online/visibilitychange/focus 触发）────────�
 
 // store: meta —— 游标/计数等杂项（P3 增量同步用）
 ```
+
+入队前必须完成账号归属判定：`enqueueFailedRequest()` 读 `localStorage.love_outbox_uid`（由 `stores/auth.js` 在 `fetchMe()` 成功即 `GET /v1/auth/me` 之后写入），取不到 uid 直接拒绝入队，不入队列也不"事后认领"。
 
 ### 4.3 存储配额与存续
 
@@ -133,21 +151,40 @@ flush 引擎（online/visibilitychange/focus 触发）────────�
 
 ### 5.2 恢复策略
 
-编辑器挂载时（`ArticleEditorView.vue` 加载文章成功的回调内）：
+恢复入口是**三个**挂载分支，缺一不可（`ArticleEditorView.vue` 的 `onMounted`）：
+
+| 分支 | 服务端信息 | 判据 |
+| --- | --- | --- |
+| 新建路由（`article-editor`，即 `editor/:aid?` 无 `aid` 或 `aid === "new"`） | 无 | 存在 `article:new` 草稿即提示 |
+| 加载文章**成功** | `version` + `updated_at` | 见下方判定式 |
+| 加载文章**失败**（网络类错误或 5xx） | 无 | 存在 `article:<aid>` 草稿即提示，**不得**直接 `goBack()`；正文按草稿回填，`baseVersion` 未知时后续保存走既有 If-Match 409 流程 |
+
+加载失败的分支必须先把草稿读出来（`loadArticleDraft(aid)`）再决定去留：离线进编辑器恰好是最需要保住稿子的时刻。5xx 与网络错误同论；只有 401/403/404 这类"服务端明确拒绝"才允许不恢复直接返回。
+
+判定式（`drafts.js` 的 `draftIsWorthRestoring(draft, serverArticle)`）——**只比版本身份，绝不做时钟比较**：
 
 ```
-存在本地草稿 且 草稿.updatedAt > serverUpdatedAt
-  → 显示恢复条："检测到本地未同步草稿（保存于 12:03），恢复 / 丢弃"
-  → 恢复：回填 title/content/cover，baseVersion 沿用草稿值
-  → 丢弃：删除 draft key
-草稿.baseVersion 与当前服务端 version 不一致时同样提示（正文按草稿恢复，
-后续保存走既有 If-Match 409 冲突 UI）
+服务端信息缺失（新建路由 / 加载失败）
+  → 草稿存在即提示
+否则：
+  draft.baseVersion != null 且 draft.baseVersion !== 服务端当前 version
+    → 提示恢复（正文按草稿恢复，后续保存走既有 If-Match 409 冲突 UI）
+  draft.serverUpdatedAt 与服务端当前 updated_at 字符串不相等
+    → 提示恢复
+  两者都一致
+    → 草稿与服务端同内容，静默删除 draft key
 ```
+
+`draft.updatedAt` 来自本地 `Date.now()`，服务端 `updated_at` 来自服务器时钟，二者不同源，客户端时钟偏慢时会把"有未同步草稿"误判成"无草稿"、偏快时会反向误判。因此该字段**降级为仅用于恢复条文案"保存于 HH:mm"**，任何分支都不得拿它和服务端时间比大小。
+
+恢复条交互："检测到本地未同步草稿（保存于 12:03），恢复 / 丢弃"；恢复回填 `title`/`content`/`cover` 并沿用草稿的 `baseVersion`；丢弃删除 draft key。
 
 ### 5.3 清理时机
 
-- 任何一次保存成功（含 30s 自动保存、Ctrl+S）后删除对应 draft key。
-- 文章删除成功后顺带删除 `article:<aid>` 草稿。
+- 保存成功（含 30s 自动保存、Ctrl+S）**不等于**可以删草稿：只有当"当前编辑态仍与刚提交的那一份完全一致"时才删除对应 draft key。判据用 §5.1 已有的编辑序号——保存请求发出前记 `savedRevision = editRevision`，成功回调里要求 `editRevision === savedRevision` **且** `editorRef.getValue()` 返回的 `title`/`content`/`cover` 与提交的 payload 三者逐字相等，才调 `removeArticleDraft(aid)`。
+- 若保存请求在途期间用户继续输入（`editRevision` 已前进或内容有差异），**保留草稿**，只把草稿的 `baseVersion`/`serverUpdatedAt` 更新为本次响应返回的 `version`/`updated_at`，让这份新编辑仍受 §5.2 的保护而不是被静默丢弃。
+- 删除动作因此是"条件删除"，不是"保存即删"；自动保存与 Ctrl+S 走同一个 `saveArticle()` 收口，两条路径都适用。
+- 文章删除成功后顺带无条件删除 `article:<aid>` 草稿（此时不存在更新的编辑）。
 
 ### 5.4 范围
 
@@ -155,41 +192,67 @@ v1 只接 **ArticleEditorView**（核心写作场景）。时光轴发布框、�
 
 ## 6. L3 离线写入队列（P1）
 
-### 6.1 入队判定（在 api.js 响应/错误拦截器附近统一收口）
+### 6.1 入队判定（幂等键在 `api.js` 请求拦截器生成，入队收口在错误拦截器）
+
+幂等键的生成时机是硬要求：**在创建类请求首次发出之前就生成并附上**，绝不能等到失败入队时才补。否则首次请求在服务端已经建好了资源、却没带 key，重放时挂一个新 key 只会造出第二条。
 
 ```
+（请求拦截器，发出前）
+kind = matchQueueable(method, url)；kind.needsKey 为真
+（创建类 article.create / moment.create / checkin.create / moment.comment 恒为真；
+ article.update 用同一个键做"操作识别"，见 §6.3）
+且 config.headers["Idempotency-Key"] 不存在
+→ key = crypto.randomUUID()（无 crypto 时退化为 outbox-<ts>-<rand>）
+→ 同时写 config.headers["Idempotency-Key"] = key 与 config.__outboxKey = key
+```
+
+```
+（错误拦截器）
 请求失败 且 属网络类错误（axios code ERR_NETWORK / ECONNABORTED，
 或 !navigator.onLine）
 且 method ∈ {POST, PUT, PATCH, DELETE}
 且 kind ∈ 白名单（§6.3）
 且 请求未携带二进制 FormData（v1 限制，见 §6.4）
-→ 生成 idempotencyKey，写入 outbox，返回特殊 rejection
+且 已确定归属账号 uid（§4.2，取不到即不入队）
+→ 把 config.__outboxKey 原样写进 outbox 记录的 idempotencyKey 字段，
+  写入 outbox，返回特殊 rejection
   （调用方据此 toast"已存入待同步队列，联网后自动发送"，不弹原始报错）
 ```
+
+重放时（§6.2）从记录里取**同一个** `idempotencyKey` 原样回填请求头，不重新生成。服务端一侧的落库与命中逻辑见 §6.3。
 
 4xx 校验错误不入队（重放也会失败）；401 不入队（应先登录）。
 
 ### 6.2 重放引擎（`offline/outbox.js`）
 
-- **触发时机**：`window online` 事件、`visibilitychange → visible`、`focus`、在线状态下每 15s 轻量轮询（对齐 `stores/auth.js:156-161` 已有的 online 重试范式）。
-- **顺序**：同一 `resourceKey` 严格串行（保证 `article.create` 先于其 `article.update`）；跨资源并发 ≤ 2。
-- **退避**：网络失败按 1s/5s/15s/30s/60s/120s 重试，超过 8 次转入死信；恢复在线后立即重试一轮。
-- **幂等**：重放携带原 `idempotencyKey`。服务端改造见 §6.3。
+- **触发时机**：`window` 的 `online`/`offline` 事件、`visibilitychange → visible`、`focus`、在线状态下每 15s 轻量轮询（对齐 `stores/auth.js` 已有的 online 重试范式）；入队后另有一次约 1s 的补试（瞬断多数能立即重放成功）。监听器全部挂在 `outbox.js` 内，`api.js` 拦截器只负责"首次请求前挂幂等键 + 失败入队"。
+- **账号绑定（前置条件，先于任何派发）**：每条记录在入队当时就写入 `ownerUid`（§4.2）。派发前逐条走 `belongsToCurrentAccount(item, uid)`：`item.ownerUid === 当前 love_outbox_uid` 才入选；**`ownerUid` 为空的记录（升级前的旧数据）任何情况下都不派发**——既不能当作"匿名"放行（等于跳过校验），也不能认领给当前登录账号（无法证明归属），只能留在队列里由用户手动处理，或随登出清库消失。因此 A 断网期间的写入绝不会用 B 的会话提交出去。换账号时 `love_outbox_uid` 立刻失效（`LoginView.vue`）。
+- **身份来源**：`uid` 由 `stores/auth.js` 调 `GET /v1/auth/me` 成功后写入，不是本地自造 id。任何带凭证的重放之前都必须已完成这一次 `/v1/auth/me` 校验；校验未通过（未登录/会话已失效）时不发出任何认证请求。
+- **顺序**：同一 `resourceKey` 严格串行（保证 `article.create` 先于其 `article.update`）。v1 实现为**全局逐条串行**（并发 1），按 `id` 升序取第一条 `status === "pending"` 且 `nextAttemptAt <= now` 且归属校验通过的记录；"跨资源并发 ≤ 2" 是后续优化，未实施。
+- **版本推进（关键，勿漏）**：一条 `article.update` 重放成功后，用响应带回的新版本（`data.__etag ?? data.version`，见 `api.js` 对 ETag 的统一抽取）**回写队列中所有后续同 `resourceKey` 的 pending 项的 `ifMatch`**。不做这一步，同一文章排队的第二次更新必然带着已被自己推进掉的旧版本，撞出一个并非真实并发冲突的 409。
+- **区分"自己推进"与"真实外部编辑"**：`ifMatch` 只可能由本引擎在上一条成功后向前推进过。因此重放仍返回 409 时，判据是：本引擎推进过（记 `lastError = "replayed_advance"`）→ 说明服务端存在本队列之外的写入者，按真实并发冲突处理；从未推进过而服务端版本更高 → 也是真实冲突。两种情况都归 `external_conflict`，与"响应丢失导致的一次自我撞车"（`replay_self_conflict`，见 §6.3 的操作识别）分开标记，前者进冲突 UI、后者由内容比对直接收敛为成功。
+- **退避**：网络失败按 1s/5s/15s/30s/60s/120s 重试（写 `nextAttemptAt`），超过 `OUTBOX_MAX_ATTEMPTS = 8` 次转入死信；恢复在线后立即清掉退避重试一轮。
+- **幂等**：重放携带原 `idempotencyKey`，`ifMatch` 按上一条推进。服务端改造见 §6.3。
+- **重放请求不得触发全局 401 处理**：重放走 `skipAuthInvalidation: true`，否则一次 401 会连带 `wipeOfflineData()` 把还没发出去的队列和草稿一起清空。
 - **结果处理**：
   - 2xx：删队列项，通知视图刷新对应数据（走既有各视图 onMounted 重拉或事件总线）。
-  - **409 冲突**（article.update 的 If-Match 过期）：保留队列项并置 `lastError`，复用既有 `ArticleVersionConflictError` 弹窗流程（`api.js:873-887`、`ArticleEditorView.vue:536-558`），用户选择"强制覆盖/放弃"后更新 If-Match 重放或删除队列项。
-  - 401：暂停整个队列，提示重新登录（cookie 会话过期）；登录成功后自动恢复。**不清空队列**。
+  - 404 且 `kind` 是删除类（`article.delete`/`moment.delete`）：目标已不存在即视为删除早已生效，按成功删项。
+  - **409 `idempotency_conflict`**（同一幂等键的并发创建，服务端已创建胜出的那条）：保留队列项、置 `status = "conflict"`、`lastError = "idempotency_conflict"`、`duplicateOf = detail.resource_id`（服务端返回的胜出资源 id），供编辑器把本地草稿重新映射到已存在的文章，而不是重复建文或静默丢弃。
+  - **409（article.update 的 If-Match 过期）**：先做 §6.3 的重放识别；确认为真实外部编辑后保留队列项并置 `lastError`，复用既有 `ArticleVersionConflictError` 弹窗流程（`api.js`、`ArticleEditorView.vue`），用户选择"强制覆盖/放弃"后更新 If-Match 重放或删除队列项。
+  - 401：**只暂停当前账号的队列**（`authPaused`），提示重新登录（cookie 会话过期）；`resumeOutboxAfterAuth()` 在 `/v1/auth/me` 重新确认身份后自动恢复。**不清空队列**，也不清草稿。
   - 其余 4xx：转死信（见 §6.5）。
 
 ### 6.3 幂等服务端改造点
 
 | 端点 | 现状 | 改造 |
 | --- | --- | --- |
-| `POST /v1/timeline`（Moment） | 已有 `client_idempotency_key` 列 + 唯一约束（`moment.py:70`） | 确认路由读取请求体该字段并返回已存在资源（未读取则补齐） |
-| `POST /v1/checkins`（CheckIn） | 同上（`checkin.py:88`） | 同上 |
-| `POST /v1/articles` | 无幂等键 | 接受 `Idempotency-Key` 请求头，重放返回首次创建的资源（参考 chat 的实现 `cottage_chat.py:287-304` 抽成通用依赖） |
-| `PUT/PATCH /v1/articles/:aid` | 已有 If-Match 乐观锁 | 版本锁即幂等保障，无需改 |
-| `POST /v1/timeline/:mid/comments` | 无 | 同文章，接受 `Idempotency-Key` |
+| `POST /v1/timeline`（Moment） | **已实现**：模型有 `client_idempotency_key` 列 + 唯一约束（`moment.py:70`），路由读取的是 **`Idempotency-Key` 请求头**（不是请求体字段），按 `(author_id, client_idempotency_key)` 命中即返回已存在资源（`timeline.py`） | 无需再改 |
+| `POST /v1/checkins`（CheckIn） | 同上（`checkin.py:88`、`checkins.py` 的 `Idempotency-Key` 头） | 无需再改 |
+| `POST /v1/articles` | **已实现**：接受 `Idempotency-Key` 请求头，落 `idempotency_records` 表（`server/app/models/idempotency_record.py`，字段 `user_id` + `idempotency_key` + `resource_type` + `resource_id`），重放返回首次创建的资源 | 无需再改；命中路径为 `find_created_resource_id()` → 直接返回，写入路径为 `remember_created_resource()`，均按 `user_id` 隔离（§6.2 的账号绑定因此不是可选项） |
+| `PUT/PATCH /v1/articles/:aid` | 已有 If-Match 乐观锁（`articles.py` 的 `_ensure_if_match` → 409 `article_version_conflict`） | **版本锁不等于重放幂等**：If-Match 只防并发覆盖，识别不出"同一个操作被重发"。为更新类操作引入**操作识别**：请求同样带 `Idempotency-Key`（或 `X-Operation-Id`），服务端按 `(user_id, kind, key)` 记录上次成功的 `aid` + 结果 `version`，命中即回放上次结果、不再推进 `content_version`。客户端侧兜底：409 时先 `GET /v1/articles/:aid` 比对服务端 `title`/blocks 与待写内容，相等即判定"首次请求其实已生效"，按成功删项；不等才判为真实外部编辑（与 §6.2 的 `external_conflict` / `replay_self_conflict` 标记对应） |
+| `POST /v1/articles/:aid/comments`、`POST /v1/timeline/:mid/comments` | **已实现**：两端点均读取 `Idempotency-Key` 并按 `(user_id, "comment", key)` 查 `idempotency_records` 回放首次创建的评论（`articles.py` 经 `services/comments.py#create_comment`，`timeline.py#create_comment`） | 无需再改 |
+
+同一幂等键上的并发创建，服务端返回 **409 + `detail.code = "idempotency_conflict"` + `detail.resource_id`（胜出的资源 id）**，而不是让失败方静默改指向映射（否则两份内容都会提交）。客户端按 §6.2 标 `conflict` 并把 `duplicateOf = detail.resource_id`，编辑器据此把本地草稿从 `article:new` 重映射到 `article:<resource_id>`，用户看到的是"已存在的一篇"而非一次失败。
 
 ### 6.4 媒体与队列边界（v1 决策）
 
@@ -214,10 +277,31 @@ v1 只接 **ArticleEditorView**（核心写作场景）。时光轴发布框、�
 
 | 匹配 | 策略 | 限额 |
 | --- | --- | --- |
-| `GET /uploads/*`（图片类 content-type） | cache-first，命中即回，后台不刷新 | 独立 Cache，条目 ≤ 300，超限按最早写入删除 |
-| `GET /v1/dashboard | /v1/timeline | /v1/articles | /v1/albums | /v1/checkins` | network-first，失败回退缓存副本（同时写一份 JSON 进 snapshots store 供视图层标注"离线数据 · HH:mm"） | 单 key 覆盖更新 |
+| `GET /uploads/*`（图片类 content-type） | cache-first，命中即回，后台不刷新；**默认不缓存**，仅应用显式登记为公开的 URL 参与（判据见下） | 与只读 API 响应共用 `love-node-runtime-v1`，合计条目 ≤ `RUNTIME_CACHE_MAX_ENTRIES = 300`，超限按最早写入删除 |
+| `GET /v1/dashboard`、`/v1/timeline`、`/v1/articles`、`/v1/albums`、`/v1/checkins` | network-first，失败回退缓存副本（同时写一份 JSON 进 snapshots store 供视图层标注"离线数据 · HH:mm"） | 单 key 覆盖更新 |
 
-**显式排除（命中即透传，绝不缓存）：** `/v1/listen/**`（R8.4）、`/v1/admin/**`、`/v1/auth/**`、`/v1/push/**`、携带 `x-content-password` 请求头的请求（SW 可读请求头，直接判断）、非 GET。
+**受保护内容的排除判据是"可见性"，不是请求头。** `x-content-password` 只能证明"这一次请求输了密码"，证明不了"这篇内容受保护"：作者本人和伴侣直接访问一篇密码保护文章时根本不会带这个头，正文照样会落盘。因此以资源自身字段为准，三处强制点共用同一个谓词：
+
+```
+isProtected(articleLike) =
+     articleLike.visibility ∈ { "private", "partners_only", "password_protected" }
+  || articleLike.is_encrypted === true
+```
+
+字段来源为服务端响应：`ArticleSummaryResponse` / `ArticleDetailResponse` 的 `visibility`、`requires_password`、`is_encrypted`（`server/app/schemas/article.py`，`ContentVisibility` 枚举见 `server/app/models/content_visibility.py`），列表项与详情同源。`Moment`/`Event` 的 `visibility` 同理（`PartnersOnly` 等）。
+
+强制点：
+
+1. `snapshots.js` 的 `saveSnapshot(key, payload)`：入口即校验，`payload` 命中 `isProtected` 直接返回 `false` 不写库；视图层（`ArticleDetailView.vue` 等）不得再用 `if (!password)` 这类"本次有没有输密码"的旁路条件代替它。
+2. `sw.js` 写运行时缓存前：只读 API 响应缓存要求路径在 `API_READONLY_CACHE` 白名单内，且响应体首层字段不命中 `isProtected`（详情类）；列表响应需服务端回传可见性字段——`ArticleSummaryResponse` 已回传，无需新增。
+3. 携带 `x-content-password` 的请求仍然排除，但只作为**额外一层**，不再作为唯一依据。
+
+`/uploads/*` 的缓存条件（SW 无需读请求头即可评估，与服务端既有事实对齐）：后端 `serve_upload` 逐文件鉴权，`nginx/conf.d/love-journal.conf:203` 对该 location 一律 `add_header Cache-Control "private, no-store" always`。所以图片能否进运行时缓存，采取**默认拒绝 + 应用正向标记**：
+
+- SW 侧条件：`res.status === 200` 且 `isImagePathResponse(res)` 且 `res.headers.get("cache-control")` 不含 `no-store`/`private`，且该 URL 命中应用登记的公开白名单，三者缺一即透传不缓存。
+- 应用侧登记：渲染文章/时光轴时按上面的 `isProtected` 求值，**仅当结果为 false（即 `public`/`guest_viewable` 且未加密）** 时，把该批图片 URL 通过 `postMessage({ type: "LOVE_ALLOW_PUBLIC_MEDIA", urls })` 交给 SW；SW 只保存在内存里，SW 重启即清空、回到"一张都不缓存"，不会因过期白名单误留。
+
+**显式排除（命中即透传，绝不缓存）：** `/v1/listen/**`（R8.4）、`/v1/admin/**`、`/v1/auth/**`、`/v1/push/**`、命中 `isProtected` 的内容（含密码保护文章）、携带 `x-content-password` 请求头的请求、非 GET。
 
 视图接入顺序：Dashboard → Timeline → Articles 列表/详情 → Albums（每处改动都是"onMounted 拉取失败或无网时读 snapshots + 顶部提示离线数据"，模式统一后逐页铺开）。
 
@@ -247,31 +331,34 @@ v1 只接 **ArticleEditorView**（核心写作场景）。时光轴发布框、�
 | --- | --- | --- |
 | 文章草稿正文（明文 markdown） | ✅ drafts | 与 Android 端 Room 明文落盘对等；登出清除 |
 | 最近日记/时光轴/相册 JSON 快照 | ✅ snapshots | 情侣双账号的私有内容，存于本机浏览器 profile |
-| 相册/文章图片 | ✅ SW Cache | 与 JSON 快照同密级 |
+| 相册/文章图片 | ⚠️ 仅公开内容 | 判据与下两行同一条：`visibility ∈ {public, guest_viewable}` 且 `is_encrypted === false`，且应用已正向登记进 SW 白名单（§7.1）；与 JSON 快照同密级 |
 | **一起听**音频/歌词/签名直链 | ❌ 永不 | R8.4 既有红线，SW 排除 + 视图层不写快照 |
-| **密码保护内容**（X-Content-Password 请求） | ❌ 永不 | SW 请求头判断排除；视图层不写快照 |
+| **受保护内容**：`visibility ∈ {private, partners_only, password_protected}` 或 `is_encrypted === true`（含密码保护文章及其配图） | ❌ 永不 | 判据是**资源自身的可见性字段**，与 §7.1 的 `isProtected` 同一条式子、同一个实现；`x-content-password` 请求头只是附加一层，永不作为唯一依据。SW 不写运行时缓存，视图层不写快照，`saveSnapshot()` 入口守卫直接返回 `false` |
 | 聊天 E2EE 明文/密钥信封 | ❌ 不新增 | chatCrypto 既有策略不变（仅 publicMeta+proof 进 localStorage） |
 | 登录态 | 不变 | cookie 会话，无 token 落盘 |
 
-清理联动：`stores/auth.js` 的 `logout()` 中调用 `offline/wipe.js`（删 IndexedDB 三 store）+ `postMessage` 通知 SW 清空 uploads 缓存——覆盖"共用电脑"场景。
+清理联动（登出即彻底清掉私有副本）：`stores/auth.js` 的 `logout()` 在 `clearAuthState` 的 `wipeOffline` 分支里调 `offline/db.js` 的 `wipeOfflineData()` 删 IndexedDB 三 store（drafts / outbox / snapshots，`love-offline` 库），再 `postMessage({ type: "LOVE_CLEAR_OFFLINE_CACHE" })`，由 SW 删除**整个运行时缓存 `love-node-runtime-v1`**——里面同时装着只读 API 响应副本和 `/uploads/` 图片，因此"缓存私有响应"在登出后不复存在，后续离线请求也命中不到。应用壳缓存 `love-node-v1` 只装公开静态资源，不清理。没有 `offline/wipe.js` 这个文件，清库入口只有 `offline/db.js#wipeOfflineData`。
 
 ## 9. 实施计划
 
 | 阶段 | 内容 | 依赖 | 服务端改动 | 预估 |
 | --- | --- | --- | --- | --- |
-| P0 | `offline/idb.js` + `drafts.js` + ArticleEditorView 接入（写入/恢复/清理） | 新依赖 `idb` | 无 | 1-2 天 |
+| P0 | `offline/db.js`（IndexedDB 封装 + `wipeOfflineData`）+ `drafts.js` + ArticleEditorView 接入（写入/恢复/清理） | 新依赖 `idb` | 无 | 1-2 天 |
 | P1 | `outbox.js` 重放引擎 + api.js 入队收口 + 全局横幅 + 设置页入口 + 死信 | P0 | 幂等键改造（§6.3，约 1 天） | 3-4 天 |
 | P2 | sw.js 运行时缓存 + snapshots 写入 + 四个视图接入 + 弱网微优化 | 无 | 无 | 2 天 |
 | P3 | `/v1/sync` 增量端点 + 客户端游标 | 可选 | Album version 迁移 + 新端点 | 另行立项 |
 
 ## 10. 测试计划
 
-- **单元（vitest + fake-indexeddb）**：草稿写入/恢复/清理时序；outbox 状态机（网络失败退避、409 保留、401 暂停、4xx 死信、幂等键复用）；SW 排除规则（用请求构造断言）。
+- **单元（vitest + fake-indexeddb）**：草稿写入/恢复/清理时序（含"保存途中继续输入则草稿保留"、"加载失败仍提示恢复"）；outbox 状态机（网络失败退避、409 保留、401 暂停、4xx 死信、幂等键复用、无 `ownerUid` 记录不派发、同资源 `ifMatch` 向前推进）；SW 排除规则（用请求构造断言，覆盖 `isProtected` 三种取值与未登记进白名单的 `/uploads/` URL）。
 - **手工矩阵**（Chrome DevTools）：
   - Offline + 关标签 → 重开恢复草稿；
   - 断网写时光轴 → 恢复网络自动重放 → 服务端恰好一条（幂等验证：抓包确认同一 Idempotency-Key）；
+  - 断网连续两次编辑同一文章 → 重放两条都成功、第二条不再撞自己的 409（版本推进验证）；
   - 断网编辑他人已改的文章 → 重放 409 → 冲突弹窗两个选项各自收敛；
   - 会话过期（清 cookie）→ 队列暂停提示登录 → 重新登录自动重放；
+  - 换账号登录（A 排队未清）→ 切到 B 后 A 的条目保持待同步且不被提交（`ownerUid` 校验）；
   - 弱网（Slow 3G）→ 请求 15s 超时而非悬挂；
-  - 登出 → IndexedDB 与 SW uploads 缓存为空；
+  - 登出 → IndexedDB 三 store 与 SW 运行时缓存 `love-node-runtime-v1`（API 副本 + `/uploads/` 图片）全空；
+  - owner 直接打开一篇密码保护文章 → 正文与配图都不进 snapshots / 运行时缓存（未带 `x-content-password` 也要成立）；
   - 回归：一起听全流程无 IndexedDB 写入（可加一条自动化断言）。

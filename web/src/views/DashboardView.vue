@@ -17,8 +17,8 @@
 
 <template>
   <div class="content-section">
-    <p v-if="staleFrom" class="offline-stale-notice" role="status">
-      {{ $t('offline.staleNotice', { time: new Date(staleFrom).toLocaleString() }) }}
+    <p v-if="staleNoticeFrom" class="offline-stale-notice" role="status">
+      {{ $t('offline.staleNotice', { time: new Date(staleNoticeFrom).toLocaleString() }) }}
     </p>
     <section
       v-if="hasCouple"
@@ -309,6 +309,13 @@ const busy = ref(false);
 const memories = ref([]);
 // 离线快照回退时记录数据时间（null 表示展示的是实时数据）。
 const staleFrom = ref(null);
+// 记忆摘要的快照时间戳独立跟踪：它的回退/提示不依赖 dashboard 请求的成败与先后。
+const memoriesStaleFrom = ref(null);
+const staleNoticeFrom = computed(() => {
+  const times = [staleFrom.value, memoriesStaleFrom.value].filter(Boolean);
+  // 取最早的一份快照时间：只要页面任一区块是离线数据，提示就按最旧的时间标注。
+  return times.length ? Math.min(...times) : null;
+});
 
 const validCountdownEvent = computed(() => {
   const now = new Date();
@@ -375,15 +382,22 @@ async function reloadDashboard() {
 async function loadMemories() {
   if (!token.value) {
     memories.value = [];
+    memoriesStaleFrom.value = null;
     return;
   }
   try {
-    memories.value = await fetchMemories();
-    await saveSnapshot("memories", memories.value);
+    // 快照必须存原始响应：memories.value 是 Vue 响应式代理，IndexedDB 无法克隆。
+    const data = await fetchMemories();
+    memories.value = data;
+    memoriesStaleFrom.value = null;
+    await saveSnapshot("memories", data);
   } catch {
-    // 可选的记忆摘要失败不阻塞首页；离线时读快照。
+    // 可选的记忆摘要失败不阻塞首页：只要自己有快照就回退，按自身时间戳标注离线。
     const snapshot = await loadSnapshot("memories");
-    if (snapshot && staleFrom.value) memories.value = snapshot.payload;
+    if (snapshot) {
+      memories.value = snapshot.payload;
+      memoriesStaleFrom.value = snapshot.fetchedAt;
+    }
   }
 }
 

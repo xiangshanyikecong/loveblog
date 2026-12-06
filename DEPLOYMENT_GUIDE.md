@@ -449,7 +449,7 @@ docker-compose -f docker-compose.prod.yml exec postgres psql -U love love_node -
    # Windows PowerShell
    (Get-Content serviceAccountKey.json -Raw | ConvertFrom-Json | ConvertTo-Json -Compress -Depth 100)
    ```
-3. 追加到 `.env.production`（与 `docker-compose.prod.yml` 同目录，即生产栈读取的文件）：
+3. 追加到 `.env.production`（与 `docker-compose.prod.yml` 同目录，即生产栈实际读取的那个文件；仓库里另有本地开发用的 `.env`，改它不会生效，缺失时先 `cp .env.production.example .env.production`）：
    ```env
    FCM_PUSH_ENABLED=true
    FCM_SERVICE_ACCOUNT_JSON=<上一步得到的单行 JSON>
@@ -460,14 +460,16 @@ docker-compose -f docker-compose.prod.yml exec postgres psql -U love love_node -
    ./deploy.sh
    ```
 
-   > `deploy.sh` 逐行解析 `.env.production` 并 `export`，值按字面处理；
-   > 而 `docker compose --env-file` 会对**未加引号**的值做 `$NAME` 展开——
-   > 密码里含 `$` 时两者结果不同（例如 `longpassword$FOO` 在 `$FOO` 未定义时
-   > 会被 Compose 截成 `longpassword`）。脚本还校验了必需变量与变量名合法性，
-   > 并锁定 `-f docker-compose.prod.yml`，避免误打到开发栈。
+   > `deploy.sh` 逐行解析 `.env.production` 并 `export`（`deploy.sh:214`），值按
+   > 字面处理；而 `docker compose --env-file` 会对**未加引号**的值做 `$NAME`
+   > 展开——密码里含 `$` 时两者结果不同（例如 `longpassword$FOO` 在 `$FOO` 未定义时
+   > 会被 Compose 截成 `longpassword`）。脚本还校验了必需变量与变量名合法性，锁定
+   > `-f docker-compose.prod.yml`，并让 `$COMPOSE` 固定带上
+   > `--env-file .env.production`（`deploy.sh:192`、`:194`）。少了这个参数时
+   > `${FCM_PUSH_ENABLED:-false}` 取默认值 `false`，推送会静默关闭。
    >
-   > 如果你必须手敲命令，请确认密码等值在 `.env.production` 里用单引号包住，
-   > 否则 `$` 会被展开。
+   > 如果你必须手敲命令（v1 的 `docker-compose` 同理），请同时补上
+   > `--env-file .env.production`，并把密码等含 `$` 的值用单引号包住。
 5. 验证：登录后访问 `GET /v1/push/status`（**需登录**，匿名返回 401），
    `fcm.runtime_ready` 应为 `true`。
 

@@ -185,6 +185,34 @@ class ChatEnhancementsTests(unittest.TestCase):
         future_list = list_future_messages(db=self.db, current_user=self.b)
         self.assertEqual(len(future_list.items), 0)
 
+    def test_due_unreleased_messages_visible_in_history(self) -> None:
+        """到期未释放的未来消息必须出现在历史里（CodeRabbit PR#7）。
+
+        Android 先拉历史再 POST /chat/read；若此时 WebSocket 尚未注册，
+        释放广播无人接收且客户端不会重新拉取，历史可见性不能依赖广播。
+        """
+        future_time = datetime.now(timezone.utc) + timedelta(hours=24)
+        msg = self._send_test_message("Due but never broadcast", self.a, visible_at=future_time)
+
+        # 未到期：收件人历史里不可见。
+        history = list_messages(db=self.db, current_user=self.b)
+        self.assertNotIn(msg.mid, [item.mid for item in history.items])
+
+        # 已到期但尚未被任何写侧调用释放：GET 仍是纯读，但必须能取到该消息。
+        msg.visible_at = datetime.now(timezone.utc) - timedelta(minutes=5)
+        self.db.commit()
+        self.assertIsNone(msg.released_at)
+
+        history = list_messages(db=self.db, current_user=self.b)
+        items = {item.mid: item for item in history.items}
+        self.assertIn(msg.mid, items)
+        self.assertFalse(items[msg.mid].is_future)
+
+        # 未到期的其它消息依旧隐身。
+        hidden = self._send_test_message("Still future", self.a, visible_at=future_time)
+        history = list_messages(db=self.db, current_user=self.b)
+        self.assertNotIn(hidden.mid, [item.mid for item in history.items])
+
     # ── reply / recall / media / state ─────────────────────────────────────
     def test_reply_message_round_trip(self) -> None:
         source = self._send_test_message("原消息", self.a)

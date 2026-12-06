@@ -19,13 +19,38 @@ const APP_ORIGIN = self.location.origin;
 const CACHE_NAME = "love-node-v1";
 // 运行时缓存（P2，见 docs/design/WEB_OFFLINE_WEAK_NETWORK_DESIGN.md §7）：
 // 与应用壳缓存分开命名，登出时单独清理。
-const RUNTIME_CACHE_NAME = "love-node-runtime-v1";
+// v1 → v2：v1 里可能已经存过密码保护内容的图片/响应（旧规则只看请求头），
+// 改名让 activate 时整份作废，不必等用户手动清缓存。
+const RUNTIME_CACHE_NAME = "love-node-runtime-v2";
 const RUNTIME_CACHE_MAX_ENTRIES = 300;
 const APP_SHELL = ["/", "/index.html", "/manifest.webmanifest", "/icons/icon.svg", "/icons/icon-maskable.svg"];
 
+// 应用给「已确认公开」资源追加的缓存标记（见 src/lib/api.js 的
+// PUBLIC_ASSET_CACHE_PARAM 与 src/lib/offline/snapshots.js 的登记条件）。
+const PUBLIC_ASSET_CACHE_PARAM = "love_cache";
+const PROTECTED_VISIBILITY = "password_protected";
+
+// 私有快照按账号隔离：src/lib/api.js 会给下面这批只读接口追加 love_uid=<当前账号>
+// （取自 localStorage 的 love_uid，登出即删除）。缓存键就是完整 URL，标记天然把
+// 不同账号的响应分开；未登录、换账号、或登出之后重放的请求都对不上上一个会话的
+// 条目，拿不到别人的 JSON。没有标记的请求一律不拦截、不缓存、也不回退读缓存。
+const SESSION_PARAM = "love_uid";
+
+// 失效栅栏：登出清库时可能仍有清库之前发出的读请求没落地，完成时会把私有响应重新
+// 写进共享电脑上的缓存。每次清库把代号 +1，写入前后都核对代号，旧会话的写入就被丢弃；
+// 新会话的请求带的是新代号，照常缓存。Service Worker 被回收时挂起的 fetch 回调一并作废，
+// 所以内存里的代号足够覆盖这个竞争窗口。
+let cacheEpoch = 0;
+
 // 允许离线回退的只读 API（network-first）。只收录情侣双方的私有内容，
 // 绝不缓存 /v1/listen/**（R8.4 永不持久化）、/v1/admin/**、/v1/auth/**、
-// /v1/push/**，以及带 X-Content-Password 头的密码保护内容请求。
+// /v1/push/**。
+//
+// 密码保护内容的排除条件（与 src/lib/offline/snapshots.js 同一判定）：
+// **以响应体里的可见性字段为准** —— 任一条目 visibility === "password_protected"
+// 或 requires_password === true 就整份不缓存。X-Content-Password 请求头只作为
+// 额外的否定信号保留：作者/伴侣访问自己的受保护内容时前端并不带这个头，
+// 只看头等于没判。
 const API_READONLY_CACHE = [
   /^\/v1\/dashboard$/,
   /^\/v1\/timeline$/,
@@ -49,19 +74,50 @@ function isCacheableApiRequest(req, url) {
   return API_READONLY_CACHE.some((pattern) => pattern.test(path));
 }
 
+/** 响应体里是否含密码保护内容（列表里命中一条即整份视为受保护）。 */
+function isProtectedContentPayload(value, depth = 0) {
+  if (!value || typeof value !== "object" || depth > 6) return false;
+  if (Array.isArray(value)) {
+    return value.some((entry) => isProtectedContentPayload(entry, depth + 1));
+  }
+  if (value.visibility === PROTECTED_VISIBILITY || value.requires_password === true) return true;
+  return Object.values(value).some((entry) => isProtectedContentPayload(entry, depth + 1));
+}
+
+/** 媒体是否由应用显式标记为公开可缓存（标记来自数据，不来自请求头）。 */
+function isAppMarkedPublicMedia(url) {
+  return url.searchParams.get(PUBLIC_ASSET_CACHE_PARAM) === "public";
+}
+
 function isImagePathResponse(res) {
   const type = res?.headers?.get("content-type") || "";
   return type.startsWith("image/");
 }
 
-async function putRuntimeCache(req, res) {
+async function putRuntimeCache(req, res, epoch = cacheEpoch) {
+  if (epoch !== cacheEpoch) return;
   const cache = await caches.open(RUNTIME_CACHE_NAME);
+  // caches.open 期间可能刚好登出：再核对一次，避免把缓存重新建回来。
+  if (epoch !== cacheEpoch) return;
   await cache.put(req, res.clone());
   const keys = await cache.keys();
   while (keys.length > RUNTIME_CACHE_MAX_ENTRIES) {
     const oldest = keys.shift();
     await cache.delete(oldest);
   }
+}
+
+// 判定要读响应体，所以缓存写入不阻塞页面拿到响应；任何失败最多
+// 就是"这一次没缓存上"，绝不能把真实响应换成缓存兜底。调用方用
+// event.waitUntil 延长事件寿命，否则 worker 可能在响应交付后、落盘前被回收。
+function cacheApiResponseUnlessProtected(req, res, epoch = cacheEpoch) {
+  return Promise.resolve()
+    .then(async () => {
+      const payload = await res.clone().json();
+      if (isProtectedContentPayload(payload)) return;
+      await putRuntimeCache(req, res, epoch);
+    })
+    .catch(() => {});
 }
 
 function withNotificationId(link, nid) {
@@ -106,7 +162,15 @@ self.addEventListener("activate", (event) => {
 // 只读 API 快照）。应用壳是公开静态资源，无需清理。覆盖共享电脑场景。
 self.addEventListener("message", (event) => {
   if (event.data?.type === "LOVE_CLEAR_OFFLINE_CACHE") {
-    event.waitUntil(caches.delete(RUNTIME_CACHE_NAME));
+    cacheEpoch += 1;
+    const epoch = cacheEpoch;
+    event.waitUntil(
+      caches.delete(RUNTIME_CACHE_NAME).then(() => {
+        // 清库之后又有新的清库请求（快速登出/登录）：再删一次，保证收敛到空缓存。
+        if (epoch !== cacheEpoch) return caches.delete(RUNTIME_CACHE_NAME);
+        return undefined;
+      }),
+    );
   }
 });
 
@@ -115,7 +179,11 @@ self.addEventListener("message", (event) => {
 // - Same-origin static assets: stale-while-revalidate.
 // - Whitelisted read-only API calls (dashboard/timeline/articles/albums/
 //   checkins): network-first, fall back to the last successful JSON copy.
-// - /uploads/ images: cache-first (bounded).
+//   Only requests the app marked with love_uid are intercepted, so entries are
+//   partitioned per account; responses whose body marks password-protected
+//   content are never written.
+// - /uploads/ media: cache-first (bounded) **only** when the app itself
+//   marked the URL public (love_cache=public); everything else is never cached.
 // - Everything else (writes, auth, listen, admin, push, cross-origin):
 //   network only (never cache).
 self.addEventListener("fetch", (event) => {
@@ -128,11 +196,15 @@ self.addEventListener("fetch", (event) => {
   // Whitelisted read-only API: network-first with offline fallback.
   if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/v1/")) {
     if (!isCacheableApiRequest(req, url)) return;
+    // 没有账号标记 = 拿不到属于当前会话的缓存条目，也可能把响应留给下一个用户：
+    // 这种请求完全不拦截，走浏览器默认的网络路径。
+    if (!url.searchParams.get(SESSION_PARAM)) return;
+    const epoch = cacheEpoch;
     event.respondWith(
       fetch(req)
         .then((res) => {
           if (res && res.status === 200) {
-            putRuntimeCache(req, res).catch(() => {});
+            event.waitUntil(cacheApiResponseUnlessProtected(req, res, epoch));
           }
           return res;
         })
@@ -141,15 +213,18 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Uploads (images): cache-first, bounded, to speed up repeat views and
-  // allow offline browsing of recently seen pictures.
+  // Uploads (images): 默认**不缓存**。只有应用按数据（visibility === "public"）
+  // 显式标记过公开的图片才走 cache-first；私有/密码保护文章的图片既不进缓存，
+  // 也不会被离线回退读出来（缓存键就带不上标记，天然对不上）。
   if (url.pathname.startsWith("/uploads/")) {
+    if (!isAppMarkedPublicMedia(url)) return;
+    const epoch = cacheEpoch;
     event.respondWith(
       caches.match(req).then((cached) => {
         if (cached) return cached;
         return fetch(req).then((res) => {
           if (res && res.status === 200 && isImagePathResponse(res)) {
-            putRuntimeCache(req, res).catch(() => {});
+            event.waitUntil(putRuntimeCache(req, res, epoch).catch(() => {}));
           }
           return res;
         });
@@ -167,7 +242,11 @@ self.addEventListener("fetch", (event) => {
       fetch(req)
         .then((res) => {
           const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+          // 应用壳是公开资源，但落盘同样要挂在事件上：worker 若在 put 完成前退出，
+          // 离线打开就会拿到一份没写全的壳。写失败不影响真实响应。
+          event.waitUntil(
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {}),
+          );
           return res;
         })
         .catch(() => caches.match(req).then((cached) => cached || caches.match("/index.html"))),
@@ -182,12 +261,16 @@ self.addEventListener("fetch", (event) => {
         .then((res) => {
           if (res && res.status === 200) {
             const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+            return caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).then(() => res);
           }
           return res;
         })
         .catch(() => cached);
-      return cached || fetchPromise;
+      if (!cached) return fetchPromise;
+      // 命中缓存时后台刷新不能"发射后不管"：把刷新（含落盘）挂在事件上，
+      // 否则响应交付后 worker 随时可能被回收，缓存永远停在旧版本。
+      event.waitUntil(fetchPromise.catch(() => {}));
+      return cached;
     }),
   );
 });

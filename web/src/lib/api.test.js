@@ -17,7 +17,8 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import { api, logoutApi, resolveAssetUrl, setUnauthorizedHandler } from "./api";
+import { api, fetchArticle, logoutApi, resolveAssetUrl, setUnauthorizedHandler, withSessionCacheMark } from "./api";
+import { clearPublicAssetMarks, markPublicContent } from "./offline/snapshots";
 
 function rejectingAdapter(status) {
   return async (config) => Promise.reject({ config, response: { status } });
@@ -89,5 +90,121 @@ describe("asset URL allowlist", () => {
       .toBe("data:image/jpeg;base64,AA==");
     expect(resolveAssetUrl("data:video/mp4;base64,AA=="))
       .toBe("data:video/mp4;base64,AA==");
+  });
+});
+
+describe("public media cache marking", () => {
+  it("does not mark uploads until the app has positively seen them public", () => {
+    clearPublicAssetMarks();
+    expect(resolveAssetUrl("/uploads/articles/plain.jpg")).toBe("/uploads/articles/plain.jpg");
+  });
+
+  it("marks the media of a public article returned by fetchArticle", async () => {
+    clearPublicAssetMarks();
+    const get = vi.spyOn(api, "get").mockResolvedValueOnce({
+      data: {
+        aid: "a1",
+        visibility: "public",
+        cover_url: "/uploads/articles/cover.jpg",
+        blocks: [{ type: "image", content: "/uploads/articles/body.png" }],
+      },
+      headers: {},
+    });
+
+    await fetchArticle("a1");
+
+    expect(resolveAssetUrl("/uploads/articles/cover.jpg")).toBe("/uploads/articles/cover.jpg?love_cache=public");
+    expect(resolveAssetUrl("/uploads/articles/body.png")).toBe("/uploads/articles/body.png?love_cache=public");
+    get.mockRestore();
+  });
+
+  it("never marks media fetched with a content password", async () => {
+    clearPublicAssetMarks();
+    const get = vi.spyOn(api, "get").mockResolvedValueOnce({
+      data: {
+        aid: "a2",
+        visibility: "password_protected",
+        cover_url: "/uploads/articles/secret.jpg",
+        blocks: [],
+      },
+      headers: {},
+    });
+
+    await fetchArticle("a2", { password: "hunter2" });
+
+    expect(resolveAssetUrl("/uploads/articles/secret.jpg")).toBe("/uploads/articles/secret.jpg");
+    get.mockRestore();
+  });
+
+  it("keeps an existing query and fragment when adding the mark", () => {
+    clearPublicAssetMarks();
+    markPublicContent({ visibility: "public", cover_url: "/uploads/articles/marked.jpg" });
+    expect(resolveAssetUrl("/uploads/articles/marked.jpg?v=2#top")).toBe(
+      "/uploads/articles/marked.jpg?v=2&love_cache=public#top",
+    );
+  });
+
+  it("does not mark the same asset twice", () => {
+    clearPublicAssetMarks();
+    markPublicContent({ visibility: "public", cover_url: "/uploads/articles/oncel.jpg" });
+    expect(resolveAssetUrl("/uploads/articles/oncel.jpg?love_cache=public")).toBe(
+      "/uploads/articles/oncel.jpg?love_cache=public",
+    );
+  });
+});
+
+describe("session-scoped offline reads", () => {
+  // Service Worker 只在请求带上 love_uid 时才缓存/回退读缓存，避免把上一个
+  // 账号的私有 JSON 交给后来的会话。标记只加在会被缓存的那批只读接口上。
+  const previousStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+
+  function withUid(uid) {
+    const data = new Map(uid === null ? [] : [["love_uid", String(uid)]]);
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (key) => (data.has(key) ? data.get(key) : null),
+        setItem: (key, value) => data.set(key, String(value)),
+        removeItem: (key) => data.delete(key),
+      },
+    });
+  }
+
+  function restoreStorage() {
+    if (previousStorage) Object.defineProperty(globalThis, "localStorage", previousStorage);
+    else delete globalThis.localStorage;
+  }
+
+  it("adds the account mark to whitelisted read-only GETs", () => {
+    withUid("u1");
+    try {
+      expect(withSessionCacheMark({ method: "get", url: "/v1/articles" }).url).toBe("/v1/articles?love_uid=u1");
+      expect(withSessionCacheMark({ method: "get", url: "/v1/articles?limit=10" }).url).toBe(
+        "/v1/articles?limit=10&love_uid=u1",
+      );
+      expect(withSessionCacheMark({ method: "get", url: "/api/v1/dashboard" }).url).toBe(
+        "/api/v1/dashboard?love_uid=u1",
+      );
+      // 重复调用（重放同一条配置）不会叠加第二个标记。
+      expect(withSessionCacheMark({ method: "get", url: "/v1/articles?love_uid=u1" }).url).toBe(
+        "/v1/articles?love_uid=u1",
+      );
+    } finally {
+      restoreStorage();
+    }
+  });
+
+  it("leaves uncached and unauthenticated requests untouched", () => {
+    withUid("u1");
+    try {
+      // 不缓存的接口不必隔离，加了反而多一个查询参数。
+      expect(withSessionCacheMark({ method: "get", url: "/v1/notifications" }).url).toBe("/v1/notifications");
+      expect(withSessionCacheMark({ method: "post", url: "/v1/articles" }).url).toBe("/v1/articles");
+      // 未登录（登出已清 love_uid）：SW 侧同样不会缓存这份响应。
+      withUid(null);
+      expect(withSessionCacheMark({ method: "get", url: "/v1/articles" }).url).toBe("/v1/articles");
+    } finally {
+      restoreStorage();
+    }
   });
 });

@@ -1788,7 +1788,14 @@ class FrontendRegressionTests(unittest.TestCase):
 
     def test_auth_store_clears_state_on_logout_and_unauthorized(self) -> None:
         auth_store = (self.PROJECT_ROOT / "web" / "src" / "stores" / "auth.js").read_text(encoding="utf-8")
-        self.assertIn("setUnauthorizedHandler(clearAuthState)", auth_store)
+        self.assertIn(
+            "setUnauthorizedHandler(() => clearAuthState({ wipeOffline: false }))",
+            auth_store,
+        )
+        # 全局 401 属于被动过期：直接传 clearAuthState 会按默认参数把离线写队列和
+        # 草稿一起清掉，而这些正是用户重新登录后最想保住的内容。
+        self.assertNotIn("setUnauthorizedHandler(clearAuthState)", auth_store)
+        self.assertIn("if (!wipeOffline) return;", auth_store)
         self.assertIn("clearAuthState({ disposeResources: true })", auth_store)
         self.assertIn('localStorage.setItem(LOGOUT_PENDING_KEY, "true")', auth_store)
         self.assertIn("pendingLogoutPromise = logoutApi()", auth_store)

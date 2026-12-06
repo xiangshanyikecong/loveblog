@@ -20,8 +20,8 @@ FCM 推送默认关闭，自托管用户需要跨 Firebase 控制台、Android �
 
 1. Firebase 控制台创建应用（包名 `com.lovejournal.app`），下载 `google-services.json` 放入 `Android/app/`；
 2. **修改 `build.gradle.kts` 启用 `com.google.gms.google-services` 插件并重新构建安装 APK**；
-3. 服务端 `.env` 设 `FCM_PUSH_ENABLED=true` + `FCM_SERVICE_ACCOUNT_JSON`（服务账号 JSON 压成单行）；
-4. 重启容器；
+3. 服务端 `.env.production` 追加 `FCM_PUSH_ENABLED=true` + `FCM_SERVICE_ACCOUNT_JSON`（服务账号 JSON 压成单行）；
+4. 带生产环境文件重启：`./deploy.sh`，或手敲 `docker compose --env-file .env.production -f docker-compose.prod.yml up -d backend`；
 5. （无任何反馈机制确认配置成功与否）。
 
 其中第 2 步要求用户具备 Android 构建能力，是最大的门槛；第 5 步的"静默失败"让问题排查无从下手。
@@ -140,8 +140,8 @@ data class PushDiagnostics(
 
 1. 图文指引：Firebase 控制台 → 项目设置 → 服务账号 → 生成新私钥；
 2. 一键复制命令（把私钥 JSON 压成单行，bash 与 PowerShell 各一条，复制按钮）；
-3. 提示填入 `.env`：`FCM_PUSH_ENABLED=true`、`FCM_SERVICE_ACCOUNT_JSON=<单行>`；
-4. 提示 `docker compose up -d` 重启（复制按钮）；
+3. 提示填入 `.env.production`（与 `docker-compose.prod.yml` 同目录，即生产栈读取的文件）：`FCM_PUSH_ENABLED=true`、`FCM_SERVICE_ACCOUNT_JSON=<单行>`；
+4. 提示重启（复制按钮）：`./deploy.sh`；向导若给出裸 compose 命令，必须写成 `docker compose --env-file .env.production -f docker-compose.prod.yml up -d backend`——不带 `--env-file` 时 Compose 读不到 `.env.production`，`FCM_PUSH_ENABLED` 会退回默认值 `false`，推送静默关闭。
 5. 【我已完成，重新检测】→ 重调 `/push/status`，`enabled=true` 才放行（unknown 时允许"跳过检测，继续"并提示最终以实际收推为准）。
 
 **S3 客户端配置（若 `firebaseInitialized=false`）**：
