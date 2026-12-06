@@ -834,6 +834,16 @@ async function saveArticle({ status = article.value.status, notify = false, forc
     if (error?.name === 'ArticleVersionConflictError') {
       const choice = await handleVersionConflict(error);
       if (choice === 'overwrite') {
+        // 冲突框是模态且异步的：从发出请求到用户点「覆盖」之间，外层 finally 还没跑，
+        // 但用户完全可以切走路由、触发另一次保存，或让 loadArticle 重进编辑器——那
+        // 之后 saveIdentity 已经过期。此时再改 baseVersion 会把这次冲突响应里的
+        // 服务端版本号写到别的文章缓冲上，递归的 forceSave 也会带着过期的载荷落盘，
+        // 正好覆盖掉用户新打开那篇的内容。所以身份复查必须在改状态之前。
+        if (!saveStillCurrent(saveIdentity)) {
+          saveError.value = t('articleEditor.conflictStaleRetry');
+          if (notify) await alertDialog(t('articleEditor.conflictStaleRetry'));
+          return false;
+        }
         // 用户选择覆盖：把 baseVersion 更新为服务端最新版本号后强制重试，
         // 重试携带的 If-Match 即服务端当前版本，乐观锁校验可通过。
         if (error.currentVersion) {
@@ -843,6 +853,7 @@ async function saveArticle({ status = article.value.status, notify = false, forc
       }
       if (choice === 'reload') {
         saveError.value = t('articleEditor.reloadAborted');
+        if (!saveStillCurrent(saveIdentity)) return false;
         await loadArticle();
         return false;
       }
