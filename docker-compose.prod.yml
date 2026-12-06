@@ -235,7 +235,9 @@ services:
       - backend
 
   nginx:
-    image: nginx:1.30.4-alpine3.24
+    # 与 web/Dockerfile.prod 的运行镜像保持一致：官方 nginx 镜像把 nginx 精确
+    # 钉在 /etc/apk/world 里，`apk upgrade` 升不动，只能用已修复版本的 tag。
+    image: nginx:1.30.8-alpine
     container_name: love-nginx-prod
     restart: always
     logging: *default-logging

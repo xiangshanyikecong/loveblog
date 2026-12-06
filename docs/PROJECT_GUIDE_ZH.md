@@ -180,7 +180,7 @@ HTTP 请求使用登录 Cookie；WebSocket 连接也需要有效会话并通过�
 - Docker Compose v2+，Windows 使用 Docker Desktop。
 - 推荐至少 4 核 CPU、8 GB 内存和 50 GB 可用磁盘。
 
-纯本地开发还需要 Python 3.12、Node.js 20、npm，以及可访问的 PostgreSQL 或 SQLite、Redis。Android 开发需要 Android Studio、Android SDK 和 JDK，具体以 Android/ 工程配置为准。
+纯本地开发还需要 Python 3.12、Node.js 22、npm，以及可访问的 PostgreSQL 或 SQLite、Redis。Android 开发需要 Android Studio、Android SDK 和 JDK，具体以 Android/ 工程配置为准。
 
 ### 5.2 Docker 开发环境
 

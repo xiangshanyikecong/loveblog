@@ -130,6 +130,7 @@ def _article_to_summary(article: Article, user: User | None) -> ArticleSummaryRe
         aid=article.aid,
         title=article.title,
         excerpt=excerpt,
+        cover_url=_mask_if_encrypted(article.cover_url, article, user),
         status=article.status,
         is_encrypted=article.is_encrypted,
         is_co_created=article.is_co_created,
