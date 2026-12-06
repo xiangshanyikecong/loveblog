@@ -454,12 +454,26 @@ docker-compose -f docker-compose.prod.yml exec postgres psql -U love love_node -
    FCM_PUSH_ENABLED=true
    FCM_SERVICE_ACCOUNT_JSON=<上一步得到的单行 JSON>
    ```
-4. 重启：必须把生产环境文件显式交给 Compose，否则 `${FCM_PUSH_ENABLED:-false}` 取的是默认值 `false`，推送静默关闭：
+4. 重启：直接执行部署脚本，不要手敲 compose 命令
+
    ```bash
-   docker compose --env-file .env.production -f docker-compose.prod.yml up -d backend
+   ./deploy.sh
    ```
-   用独立的 `docker-compose` v1 二进制时同理：`docker-compose --env-file .env.production -f docker-compose.prod.yml up -d backend`。`deploy.sh` 里的 `$COMPOSE` 已经固定带上 `--env-file .env.production`（`deploy.sh:192`、`:194`），手敲时必须自己补上这个参数。
-5. 验证：登录后访问 `GET /v1/push/status`，`fcm.runtime_ready` 应为 `true`。
+
+   > `deploy.sh` 逐行解析 `.env.production` 并 `export`，值按字面处理；而
+   > `docker compose --env-file` 会对**未加引号**的值做 `$NAME` 展开——密码里含
+   > `$` 时两者结果不同（例如 `longpassword$FOO` 在 `$FOO` 未定义时会被 Compose
+   > 截成 `longpassword`），backend 重启后就连不上数据库了。脚本还校验必需变量与
+   > 变量名合法性，并固定 `-f docker-compose.prod.yml --env-file .env.production`
+   > （`deploy.sh:192`、`:194`），既不会误打到开发栈，也不会让
+   > `${FCM_PUSH_ENABLED:-false}` 退回默认值 `false` 把推送静默关掉。
+   >
+   > 与 `docs/design/FCM_IN_APP_SETUP_DESIGN.md` 的要求一致：生产栈一律走
+   > `./deploy.sh`。若确实必须手敲，命令要显式带上
+   > `--env-file .env.production -f docker-compose.prod.yml`，并把含 `$` 的值在
+   > `.env.production` 里用单引号包住，两种入口才会读到同一个值。
+5. 验证：登录后访问 `GET /v1/push/status`（**需登录**，匿名返回 401），
+   `fcm.runtime_ready` 应为 `true`。
 
 > ⚠️ 服务账号私钥是敏感凭据，只放在服务器上；`FCM_SERVICE_ACCOUNT_FILE` 需要把文件挂载进容器，生产 compose 默认只透传 `FCM_SERVICE_ACCOUNT_JSON`。
 
