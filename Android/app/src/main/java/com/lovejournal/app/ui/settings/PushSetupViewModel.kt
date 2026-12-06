@@ -28,6 +28,7 @@ import com.lovejournal.app.data.repository.PushRepository
 import com.lovejournal.app.push.FirebaseRuntimeConfig
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -103,6 +104,13 @@ class PushSetupViewModel @Inject constructor(
                 // 是阻塞 IO。viewModelScope 默认跑在 Main 上，不切线程会在导入
                 // 大文件时卡住 UI。
                 withContext(Dispatchers.IO) { firebaseRuntime.importConfig(uri) }
+            } catch (e: CancellationException) {
+                // 取消（用户离开设置页、ViewModel 被清理）不是「导入失败」：把它交给
+                // 下面的通用分支会显示一条假错误，并静默跳过 registerAfterImport()。
+                // importConfig 是阻塞 IO，取消到来时它可能已经把配置写好并初始化了
+                // Firebase，因此这里只把取消信号继续往外抛，设备注册交给下次应用
+                // 启动时的常规 token 上报，或由 S3 失败态的「重试注册」入口补做。
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(busy = false, importError = e.message ?: "导入失败") }
                 return@launch

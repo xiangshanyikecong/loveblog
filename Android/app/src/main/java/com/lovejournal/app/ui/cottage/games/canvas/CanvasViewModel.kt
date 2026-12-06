@@ -24,6 +24,7 @@ import com.lovejournal.app.data.prefs.SessionManager
 import com.lovejournal.app.data.remote.dto.CanvasArtworkResponse
 import com.lovejournal.app.data.repository.CanvasRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -329,6 +330,10 @@ class CanvasViewModel @Inject constructor(
                     ).getOrThrow()
                 }
                 _toast.tryEmit("已保存到作品集（${created.collaborators.size} 位合作者）")
+            } catch (e: CancellationException) {
+                // 取消不是「保存失败」：吞掉它会弹出一条误导的 toast，还会把取消信号
+                // 当成正常结束。已在飞行中的上传/创建请求由服务端幂等键兜底。
+                throw e
             } catch (e: Exception) {
                 _toast.tryEmit("保存失败: ${e.message}")
             } finally {
@@ -392,6 +397,8 @@ class CanvasViewModel @Inject constructor(
                 }.getOrThrow()
                 _toast.tryEmit("已保存到时间轴")
                 file.delete()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _toast.tryEmit("保存失败: ${e.message}")
             } finally {

@@ -19,7 +19,9 @@ package com.lovejournal.app.data.chat
 
 import com.lovejournal.app.data.crypto.ChatCrypto
 import com.lovejournal.app.data.remote.BypassHostSelection
+import com.lovejournal.app.data.remote.ServerConfig
 import com.lovejournal.app.data.repository.ChatRepository
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import kotlinx.coroutines.Dispatchers
@@ -46,6 +48,7 @@ import javax.inject.Singleton
 @Singleton
 class ChatMediaDecryptor @Inject constructor(
     private val chatRepository: ChatRepository,
+    private val serverConfig: ServerConfig,
     private val client: OkHttpClient,
 ) {
     private val cache = object : LinkedHashMap<String, ByteArray>(16, 0.75f, true) {}
@@ -69,8 +72,22 @@ class ChatMediaDecryptor @Inject constructor(
                 // url 已是配置服务器的绝对 /uploads/ 地址；主客户端的
                 // HostSelectionInterceptor 会把它的路径段重排进 /api/v1/ 前缀，
                 // 导致下载 404，这里显式绕过（同 AuthRepository 的绝对地址请求）。
+                //
+                // 但只能用在本站 origin 上：ServerConfig.mediaUrl 会原样保留任意
+                // 绝对 http(s) URL，而服务端下发的 media_url 属于外部输入。若对
+                // 外站也绕过，请求会带着登录 cookie 发往第三方；对方回 401 还会
+                // 触发 AuthStatusInterceptor 的全局登出。非本站地址一律拒绝。
+                val target = url.toHttpUrlOrNull()
+                    ?: throw IOException("媒体地址无效")
+                val configured = serverConfig.mediaBase().toHttpUrlOrNull()
+                    ?: throw IOException("服务器地址未配置")
+                if (target.scheme != configured.scheme || target.host != configured.host ||
+                    target.port != configured.port
+                ) {
+                    throw IOException("媒体地址不在当前服务器，已拒绝下载")
+                }
                 val request = Request.Builder()
-                    .url(url)
+                    .url(target)
                     .tag(BypassHostSelection::class.java, BypassHostSelection)
                     .build()
                 val cipher = client.newCall(request).execute().use { resp ->
