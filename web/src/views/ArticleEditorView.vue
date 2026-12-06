@@ -240,6 +240,7 @@ import { confirmDialog, alertDialog, choiceDialog } from '../lib/dialog';
 import { editorRouteKey, isCurrentEditorSave } from '../utils/editorSave';
 import {
   draftIsWorthRestoring,
+  draftMatchesSaved,
   loadArticleDraft,
   removeArticleDraft,
   saveArticleDraft,
@@ -606,10 +607,17 @@ async function saveArticle({ status = article.value.status, notify = false } = {
     }
     lastSaved.value = new Date().toLocaleTimeString();
 
-    // 服务端保存成功：本地草稿完成使命，两个 key 都清理（创建成功会从
-    // article:new 迁移到 article:<aid>）。
-    await removeArticleDraft(article.value.aid);
-    await removeArticleDraft(null);
+    // 服务端保存成功：本地草稿只有在"内容与这次落盘的一致、且请求发出后没有
+    // 新的编辑修订"时才清理。保存期间用户继续输入时，防抖写进去的那份草稿比
+    // 刚保存的内容更新，是唯一副本——无条件删就等于丢稿，必须留着可恢复。
+    // 创建成功会把草稿键从 article:new 迁到 article:<aid>，两个键各自判断。
+    for (const draftAid of new Set([article.value.aid, null])) {
+      if (editRevision !== savedRevision) break;
+      const stored = await loadArticleDraft(draftAid);
+      if (!stored) continue;
+      if (!draftMatchesSaved(stored, { title: payload.title, content })) continue;
+      await removeArticleDraft(draftAid);
+    }
 
     if (notify) await alertDialog(status === 'Published' ? t('articleEditor.publishSuccess') : t('articleEditor.saveSuccess'));
     return true;

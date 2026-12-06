@@ -24,6 +24,7 @@ import { resetOfflineDbForTests } from "./db";
 import {
   draftIsWorthRestoring,
   draftKeyForArticle,
+  draftMatchesSaved,
   loadArticleDraft,
   removeArticleDraft,
   saveArticleDraft,
@@ -141,5 +142,36 @@ describe("draft restore decision", () => {
     expect(
       draftIsWorthRestoring({ title: "  ", content: "", baseVersion: 1 }, { serverVersion: 9 }),
     ).toBe(false);
+  });
+});
+
+describe("draft cleanup guard after a successful save", () => {
+  it("matches only the exact title and content that were saved", () => {
+    expect(draftMatchesSaved({ title: "t", content: "c" }, { title: "t", content: "c" })).toBe(true);
+  });
+
+  it("rejects a draft holding edits newer than the saved revision", () => {
+    // 保存请求发出后用户继续输入，防抖写进去的草稿比刚落盘的内容新——
+    // 这份是唯一副本，判定必须为 false，编辑器才不会删键。
+    expect(
+      draftMatchesSaved({ title: "t", content: "c 之后又改的" }, { title: "t", content: "c" }),
+    ).toBe(false);
+    expect(draftMatchesSaved({ title: "改了标题", content: "c" }, { title: "t", content: "c" })).toBe(
+      false,
+    );
+  });
+
+  it("rejects a missing draft instead of pretending it matches", () => {
+    expect(draftMatchesSaved(null, { title: "t", content: "c" })).toBe(false);
+    expect(draftMatchesSaved(undefined, {})).toBe(false);
+  });
+
+  it("round-trips through IndexedDB: newest draft wins", async () => {
+    await saveArticleDraft({ aid: 11, title: "t", content: "c" });
+    await saveArticleDraft({ aid: 11, title: "t", content: "c 之后又改的" });
+
+    const stored = await loadArticleDraft(11);
+    expect(draftMatchesSaved(stored, { title: "t", content: "c" })).toBe(false);
+    expect(draftMatchesSaved(stored, { title: "t", content: "c 之后又改的" })).toBe(true);
   });
 });
