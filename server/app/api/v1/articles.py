@@ -780,7 +780,16 @@ def delete_article(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> None:
-    article = db.query(Article).filter(Article.aid == aid, Article.deleted_at.is_(None)).first()
+    # 锁序必须和 update/patch/rollback 一致：**先锁文章，再动引用**。删除路径里
+    # `article.deleted_at` 只是 ORM 属性改动，真正写库要等到 commit，所以若这里不加锁，
+    # 并发的编辑会先锁文章再去删引用，而这里先删引用再提交文章，两把锁反着拿就会成环，
+    # 数据库只能中止其中一个事务（接口表现为 500）。
+    article = (
+        db.query(Article)
+        .filter(Article.aid == aid, Article.deleted_at.is_(None))
+        .with_for_update(of=Article)
+        .first()
+    )
     if article is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Article not found")
 
