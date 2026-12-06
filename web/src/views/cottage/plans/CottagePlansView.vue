@@ -340,7 +340,7 @@ onMounted(load);
   justify-content: space-between;
   gap: 1rem;
 }
-.plans-header h2 { margin: 0; font-size: 1.4rem; color: #2f3754; }
+.plans-header h2 { margin: 0; font-size: 1.4rem; color: var(--text-main); }
 .plans-header p { margin: 0.35rem 0 0; color: var(--text-soft); font-size: 0.9rem; }
 .plans-back {
   display: inline-flex;
@@ -348,9 +348,9 @@ onMounted(load);
   min-height: 36px;
   padding: 0.4rem 0.85rem;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.42);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.78);
-  color: #3d4665;
+  color: var(--text-main);
   font-size: 0.82rem;
   text-decoration: none;
   white-space: nowrap;
@@ -369,7 +369,7 @@ onMounted(load);
   border: 0;
   border-radius: 12px;
   padding: 0.62rem 0.95rem;
-  background: linear-gradient(120deg, #14b8a6, #5fa8ff);
+  background: var(--brand);
   color: #fff;
   font-size: 0.84rem;
   font-weight: 700;
@@ -394,9 +394,9 @@ onMounted(load);
   width: 36px;
   height: 36px;
   border-radius: 10px;
-  border: 1px solid rgba(148, 163, 184, 0.36);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.75);
-  color: #64748b;
+  color: var(--text-soft);
   cursor: pointer;
 }
 .plan-stats {
@@ -410,24 +410,24 @@ onMounted(load);
 }
 .stat-tile span {
   display: block;
-  color: #2f3754;
+  color: var(--text-main);
   font-size: 1.45rem;
   font-weight: 800;
 }
 .stat-tile p { margin: 0.2rem 0 0; color: var(--text-soft); font-size: 0.82rem; }
 .plan-tabs { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .plan-tab {
-  border: 1px solid rgba(148, 163, 184, 0.42);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.78);
-  color: #3d4665;
+  color: var(--text-main);
   border-radius: 999px;
   padding: 0.4rem 0.9rem;
   cursor: pointer;
 }
 .plan-tab.active {
-  border-color: rgba(20, 184, 166, 0.5);
-  background: rgba(20, 184, 166, 0.14);
-  color: #0f766e;
+  border-color: rgb(var(--mint-rgb) / 0.45);
+  background: var(--mint-soft);
+  color: var(--mint);
   font-weight: 700;
 }
 .plan-list { display: grid; gap: 0.8rem; }
@@ -443,12 +443,12 @@ onMounted(load);
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  border: 2px solid rgba(148, 163, 184, 0.7);
+  border: 2px solid var(--border-subtle);
   background: transparent;
   color: #fff;
   cursor: pointer;
 }
-.plan-check.checked { background: #14b8a6; border-color: #14b8a6; }
+.plan-check.checked { background: var(--mint); border-color: var(--mint); }
 .plan-body { flex: 1; min-width: 0; display: grid; gap: 0.45rem; }
 .plan-title-row {
   display: flex;
@@ -458,7 +458,7 @@ onMounted(load);
 }
 .plan-title-row h3 {
   margin: 0;
-  color: #2f3754;
+  color: var(--text-main);
   font-size: 1rem;
   overflow-wrap: anywhere;
 }
@@ -466,8 +466,8 @@ onMounted(load);
   flex: 0 0 auto;
   border-radius: 999px;
   padding: 0.2rem 0.6rem;
-  background: rgba(59, 130, 246, 0.12);
-  color: #2563eb;
+  background: var(--brand-soft);
+  color: var(--brand-strong);
   font-size: 0.72rem;
 }
 .plan-desc {
@@ -494,7 +494,7 @@ onMounted(load);
   display: flex;
   align-items: center;
   gap: 0.45rem;
-  color: #3d4665;
+  color: var(--text-main);
   font-size: 0.84rem;
 }
 .check-item span.complete {
@@ -510,21 +510,21 @@ onMounted(load);
 .text-action {
   border: 0;
   background: transparent;
-  color: #5b68a5;
+  color: var(--text-soft);
   cursor: pointer;
   padding: 0;
   font-size: 0.82rem;
 }
-.text-action.danger { color: #dc4b78; }
+.text-action.danger { color: var(--brand-strong); }
 .btn-small {
   border: 0;
   border-radius: 10px;
   padding: 0.42rem 0.9rem;
-  background: #14b8a6;
+  background: var(--mint);
   color: #fff;
   cursor: pointer;
 }
-.btn-small.ghost { background: rgba(148, 163, 184, 0.18); color: #334155; }
+.btn-small.ghost { background: var(--surface-subtle); color: var(--text-main); }
 @media (max-width: 768px) {
   .plans-header,
   .plan-title-row { flex-direction: column; }

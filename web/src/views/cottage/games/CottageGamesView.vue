@@ -241,7 +241,7 @@ onMounted(async () => {
 }
 .stats-link {
   font-size: 0.82rem;
-  color: #e2698f;
+  color: var(--brand);
   text-decoration: none;
   font-weight: 600;
 }
@@ -272,13 +272,13 @@ onMounted(async () => {
   justify-content: space-between;
   gap: 0.5rem;
 }
-.game-title { margin: 0 0 0.1rem; font-size: 1.05rem; color: #2f3754; }
+.game-title { margin: 0 0 0.1rem; font-size: 1.05rem; color: var(--text-main); }
 .game-badge {
   font-size: 0.68rem;
   padding: 0.15rem 0.5rem;
   border-radius: 999px;
-  background: rgba(148, 163, 184, 0.25);
-  color: #64748b;
+  background: var(--border-subtle);
+  color: var(--text-soft);
   white-space: nowrap;
 }
 .game-badge.live {
@@ -292,11 +292,11 @@ onMounted(async () => {
   align-items: center;
   justify-content: space-between;
 }
-.record { font-size: 0.8rem; color: #6470c4; font-weight: 600; }
-.enter { font-size: 0.82rem; color: #e2698f; font-weight: 600; }
+.record { font-size: 0.8rem; color: var(--mint); font-weight: 600; }
+.enter { font-size: 0.82rem; color: var(--brand); font-weight: 600; }
 
 .recent { padding: 1rem 1.2rem; }
-.recent-title { margin: 0 0 0.6rem; font-size: 0.95rem; color: #2f3754; }
+.recent-title { margin: 0 0 0.6rem; font-size: 0.95rem; color: var(--text-main); }
 .recent-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
 .recent-item {
   display: flex;
@@ -304,17 +304,17 @@ onMounted(async () => {
   gap: 0.6rem;
   font-size: 0.84rem;
   padding: 0.4rem 0.1rem;
-  border-bottom: 1px dashed rgba(148, 163, 184, 0.25);
+  border-bottom: 1px dashed var(--border-subtle);
 }
 .recent-item:last-child { border-bottom: none; }
 .recent-game {
   font-size: 0.7rem;
-  color: #6470c4;
-  background: rgba(100, 112, 196, 0.12);
+  color: var(--mint);
+  background: rgb(var(--mint-rgb) / 0.12);
   border-radius: 6px;
   padding: 0.1rem 0.4rem;
   white-space: nowrap;
 }
-.recent-result { color: #3d4665; flex: 1; }
+.recent-result { color: var(--text-main); flex: 1; }
 .recent-time { color: var(--text-soft); font-size: 0.76rem; white-space: nowrap; }
 </style>

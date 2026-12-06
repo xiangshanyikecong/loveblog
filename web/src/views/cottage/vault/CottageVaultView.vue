@@ -508,12 +508,12 @@ onBeforeUnmount(() => {
 .notice.error { background: rgba(239, 68, 68, 0.12); color: #b91c1c; }
 
 .vault-form { display: grid; gap: 0.7rem; max-width: 420px; }
-.vault-form h3 { margin: 0; color: #2f3754; }
+.vault-form h3 { margin: 0; color: var(--text-main); }
 .vault-form .sub { margin: 0; font-size: 0.84rem; color: var(--text-soft); }
 .input {
   width: 100%;
   padding: 0.55rem 0.75rem;
-  border: 1px solid rgba(148, 163, 184, 0.45);
+  border: 1px solid var(--border-subtle);
   border-radius: 10px;
   font-size: 0.9rem;
   box-sizing: border-box;
@@ -522,7 +522,7 @@ onBeforeUnmount(() => {
 .input.area { resize: vertical; font-family: inherit; line-height: 1.5; }
 .btn-primary {
   border: none;
-  background: linear-gradient(120deg, #ff8ab5, #8f9bff);
+  background: var(--brand-strong);
   color: #fff;
   border-radius: 999px;
   padding: 0.5rem 1.2rem;
@@ -534,7 +534,7 @@ onBeforeUnmount(() => {
 .btn-primary.sm { padding: 0.35rem 0.9rem; font-size: 0.82rem; }
 .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
 .ghost-btn {
-  border: 1px solid rgba(148, 163, 184, 0.45);
+  border: 1px solid var(--border-subtle);
   background: #fff;
   border-radius: 999px;
   padding: 0.35rem 0.9rem;
@@ -559,7 +559,7 @@ onBeforeUnmount(() => {
   flex: 1;
   height: 6px;
   border-radius: 999px;
-  background: rgba(148, 163, 184, 0.25);
+  background: var(--border-subtle);
   overflow: hidden;
 }
 .pw-fill { display: block; height: 100%; width: 0; border-radius: 999px; transition: width 0.2s ease, background 0.2s ease; }
@@ -576,7 +576,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 0.75rem;
 }
-.editor-head h3 { margin: 0; color: #2f3754; font-size: 1rem; }
+.editor-head h3 { margin: 0; color: var(--text-main); font-size: 1rem; }
 .entry-editor { display: grid; gap: 0.6rem; margin-top: 0.75rem; }
 .editor-actions { display: flex; gap: 0.6rem; }
 
@@ -588,18 +588,18 @@ onBeforeUnmount(() => {
   gap: 0.75rem;
   padding: 0.75rem 0.9rem;
   border-radius: 12px;
-  background: rgba(148, 163, 184, 0.08);
-  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
 }
 .entry-main { min-width: 0; flex: 1; }
-.entry-title { font-weight: 600; color: #2f3754; margin-bottom: 0.25rem; }
+.entry-title { font-weight: 600; color: var(--text-main); margin-bottom: 0.25rem; }
 .entry-body {
   margin: 0;
   white-space: pre-wrap;
   word-break: break-word;
   font-family: inherit;
   font-size: 0.86rem;
-  color: #475569;
+  color: var(--text-soft);
 }
 .entry-body.err { color: #b91c1c; }
 .entry-meta { margin-top: 0.4rem; font-size: 0.72rem; color: var(--text-soft); }
@@ -612,5 +612,5 @@ onBeforeUnmount(() => {
   padding: 0.2rem 0.35rem;
   border-radius: 8px;
 }
-.icon-btn:hover { background: rgba(148, 163, 184, 0.2); }
+.icon-btn:hover { background: var(--border-subtle); }
 </style>

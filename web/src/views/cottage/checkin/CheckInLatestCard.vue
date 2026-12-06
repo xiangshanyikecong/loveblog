@@ -112,7 +112,7 @@ function relativeTime(iso) {
 .checkin-empty {
   margin: 0;
   text-align: center;
-  color: #94a3b8;
+  color: var(--text-soft);
   font-size: 0.92rem;
   padding: 0.6rem 0;
 }
@@ -127,19 +127,19 @@ function relativeTime(iso) {
 .checkin-author {
   font-size: 0.95rem;
   font-weight: 600;
-  color: #2f3754;
+  color: var(--text-main);
 }
 
 .checkin-time {
   font-size: 0.78rem;
-  color: #94a3b8;
+  color: var(--text-soft);
 }
 
 .checkin-content {
   margin: 0;
   font-size: 0.94rem;
   line-height: 1.65;
-  color: #334155;
+  color: var(--text-main);
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -155,7 +155,7 @@ function relativeTime(iso) {
   aspect-ratio: 1 / 1;
   overflow: hidden;
   border-radius: 10px;
-  background: rgba(148, 163, 184, 0.16);
+  background: var(--surface-subtle);
 }
 
 .checkin-media-tile img {
@@ -172,7 +172,7 @@ function relativeTime(iso) {
   align-items: center;
   gap: 0.35rem;
   font-size: 0.86rem;
-  color: #475569;
+  color: var(--text-soft);
 }
 
 .checkin-location-icon {
@@ -180,18 +180,18 @@ function relativeTime(iso) {
 }
 
 .checkin-location-text {
-  color: #334155;
+  color: var(--text-main);
 }
 
 .checkin-location-hint {
-  color: #94a3b8;
+  color: var(--text-soft);
   font-size: 0.76rem;
 }
 
 .checkin-location-state {
   margin: 0;
   font-size: 0.84rem;
-  color: #94a3b8;
+  color: var(--text-soft);
   font-style: italic;
 }
 

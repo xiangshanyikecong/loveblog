@@ -2622,7 +2622,7 @@ onBeforeUnmount(() => {
   gap: 0.45rem;
   padding: 0.45rem 0.6rem;
   border-radius: 10px;
-  border: 1px solid rgba(148, 163, 184, 0.2);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.6);
   cursor: pointer;
   text-align: left;
@@ -2641,7 +2641,7 @@ onBeforeUnmount(() => {
   flex: 1;
   min-width: 0;
   font-size: 0.82rem;
-  color: #2f3754;
+  color: var(--text-main);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2766,7 +2766,7 @@ onBeforeUnmount(() => {
 .chat-datetime:focus,
 .chat-textarea:focus {
   border-color: var(--brand);
-  box-shadow: 0 0 0 3px rgb(201 87 126 / 0.12);
+  box-shadow: 0 0 0 3px rgb(var(--brand-rgb) / 0.12);
 }
 
 .chat-future-list {
@@ -3496,7 +3496,7 @@ onBeforeUnmount(() => {
 
 .e2e-input:focus {
   border-color: var(--brand);
-  box-shadow: 0 0 0 3px rgb(201 87 126 / 0.12);
+  box-shadow: 0 0 0 3px rgb(var(--brand-rgb) / 0.12);
 }
 
 .e2e-cancel,

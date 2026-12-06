@@ -110,13 +110,13 @@ watch(
 
 .licenses-header h1 {
   margin: 0;
-  color: #2f3754;
+  color: var(--text-main);
   font-size: 1.55rem;
 }
 
 .licenses-header p:not(.licenses-eyebrow) {
   margin: 0.55rem 0 0;
-  color: #64748b;
+  color: var(--text-soft);
   font-size: 0.88rem;
 }
 
@@ -154,7 +154,7 @@ watch(
 }
 
 .license-tab--active {
-  color: #2f3754;
+  color: var(--text-main);
   background: #fff;
   box-shadow: 0 2px 8px rgb(15 23 42 / 0.08);
 }
@@ -172,7 +172,7 @@ watch(
 .license-document pre {
   margin: 0;
   padding: 1rem;
-  color: #334155;
+  color: var(--text-main);
   font-family: Consolas, "SFMono-Regular", monospace;
   font-size: 0.75rem;
   line-height: 1.6;
@@ -183,7 +183,7 @@ watch(
 .document-state {
   margin: 0;
   padding: 1rem;
-  color: #64748b;
+  color: var(--text-soft);
   font-size: 0.84rem;
 }
 

@@ -150,7 +150,7 @@ onBeforeUnmount(() => {
   max-width: min(92vw, 460px);
   padding: 0.7rem 0.9rem;
   border-radius: 14px;
-  background: rgba(47, 55, 84, 0.92);
+  background: var(--brand-strong);
   color: #fff;
   box-shadow: 0 14px 32px rgba(15, 23, 42, 0.28);
 }
@@ -164,7 +164,7 @@ onBeforeUnmount(() => {
   font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;
-  background: linear-gradient(120deg, #ff8ab5, #8f9bff);
+  background: var(--brand-strong);
   color: #fff;
 }
 .cottage-invite-dismiss {
@@ -194,7 +194,7 @@ onBeforeUnmount(() => {
 .cottage-flash-emoji { font-size: 4.5rem; animation: cottage-flash-bounce 0.6s ease; }
 .cottage-flash-text {
   margin-top: 0.5rem;
-  background: rgba(47, 55, 84, 0.82);
+  background: var(--brand-strong);
   color: #fff;
   padding: 0.4rem 1rem;
   border-radius: 999px;

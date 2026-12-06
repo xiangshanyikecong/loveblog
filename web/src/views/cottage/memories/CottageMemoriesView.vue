@@ -172,7 +172,7 @@ onMounted(load);
 .memories-header h2 {
   margin: 0;
   font-size: 1.4rem;
-  color: #2f3754;
+  color: var(--text-main);
 }
 .memories-header p { margin: 0.35rem 0 0; color: var(--text-soft); font-size: 0.9rem; }
 .memories-back {
@@ -181,9 +181,9 @@ onMounted(load);
   min-height: 36px;
   padding: 0.4rem 0.85rem;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.42);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.78);
-  color: #3d4665;
+  color: var(--text-main);
   font-size: 0.82rem;
   text-decoration: none;
   white-space: nowrap;
@@ -221,11 +221,11 @@ onMounted(load);
   align-items: center;
   padding: 0.35rem 0.95rem;
   border-radius: 999px;
-  background: linear-gradient(120deg, #ff9ec0, #ffc7d9);
-  color: #8c2f56;
+  background: var(--brand-soft);
+  color: var(--brand-strong);
   font-size: 0.92rem;
   font-weight: 700;
-  box-shadow: 0 6px 14px rgba(255, 158, 192, 0.35);
+  box-shadow: var(--shadow-soft);
 }
 .memory-year-num {
   color: var(--text-soft);
@@ -238,7 +238,7 @@ onMounted(load);
 .memory-block-title {
   margin: 0;
   font-size: 0.95rem;
-  color: #2f3754;
+  color: var(--text-main);
   display: flex;
   align-items: center;
   gap: 0.45rem;
@@ -248,8 +248,8 @@ onMounted(load);
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #ff8ab5, #f9a8c9);
-  box-shadow: 0 2px 6px rgba(255, 138, 181, 0.55);
+  background: var(--brand-strong);
+  box-shadow: 0 2px 6px rgb(var(--brand-rgb) / );
 }
 
 /* 日记 */
@@ -265,11 +265,11 @@ onMounted(load);
 }
 .memory-article:hover {
   transform: translateY(-2px);
-  box-shadow: 0 10px 20px rgba(255, 138, 181, 0.18);
+  box-shadow: 0 10px 20px rgb(var(--brand-rgb) / );
 }
 .memory-article-title {
   margin: 0;
-  color: #2f3754;
+  color: var(--text-main);
   font-size: 0.95rem;
   font-weight: 700;
   overflow-wrap: anywhere;
@@ -302,18 +302,18 @@ onMounted(load);
   object-fit: cover;
   border-radius: 14px;
   border: 1px solid rgba(255, 182, 205, 0.5);
-  box-shadow: 0 8px 18px rgba(255, 138, 181, 0.18);
+  box-shadow: 0 8px 18px rgb(var(--brand-rgb) / );
 }
 .memory-album-placeholder {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-size: 1.6rem;
-  background: linear-gradient(135deg, #ffe3ee, #fff6fa);
+  background: var(--brand-soft);
 }
 .memory-album-title {
   margin: 0;
-  color: #2f3754;
+  color: var(--text-main);
   font-size: 0.84rem;
   text-align: center;
   overflow: hidden;
@@ -349,12 +349,12 @@ onMounted(load);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #ffe3ee, #fff6fa);
+  background: var(--brand-soft);
 }
 .memory-song-meta { min-width: 0; }
 .memory-song-name {
   margin: 0;
-  color: #2f3754;
+  color: var(--text-main);
   font-size: 0.9rem;
   font-weight: 600;
   overflow: hidden;

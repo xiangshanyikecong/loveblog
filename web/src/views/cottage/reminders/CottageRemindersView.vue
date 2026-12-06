@@ -209,7 +209,7 @@ onMounted(load);
   justify-content: space-between;
   gap: 1rem;
 }
-.reminders-header h2 { margin: 0; font-size: 1.4rem; color: #2f3754; }
+.reminders-header h2 { margin: 0; font-size: 1.4rem; color: var(--text-main); }
 .reminders-header p { margin: 0.35rem 0 0; color: var(--text-soft); font-size: 0.9rem; }
 .reminders-back {
   display: inline-flex;
@@ -217,9 +217,9 @@ onMounted(load);
   min-height: 36px;
   padding: 0.4rem 0.85rem;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.42);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.78);
-  color: #3d4665;
+  color: var(--text-main);
   font-size: 0.82rem;
   text-decoration: none;
   white-space: nowrap;
@@ -230,7 +230,7 @@ onMounted(load);
   border: 0;
   border-radius: 12px;
   padding: 0.62rem 0.95rem;
-  background: linear-gradient(120deg, #dc4b78, #8f9bff);
+  background: var(--brand-strong);
   color: #fff;
   font-size: 0.84rem;
   font-weight: 700;
@@ -258,7 +258,7 @@ onMounted(load);
 }
 .reminder-counts span {
   display: block;
-  color: #dc4b78;
+  color: var(--brand-strong);
   font-size: 1.35rem;
   font-weight: 800;
 }
@@ -267,7 +267,7 @@ onMounted(load);
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  color: #475569;
+  color: var(--text-soft);
   font-size: 0.84rem;
 }
 .reminder-list { display: grid; gap: 0.8rem; }
@@ -279,7 +279,7 @@ onMounted(load);
   border-radius: 16px;
 }
 .reminder-card.due {
-  border-color: rgba(220, 75, 120, 0.35);
+  border-color: rgb(var(--brand-rgb) / 0.35);
   background: rgba(255, 244, 248, 0.82);
 }
 .reminder-card.done { opacity: 0.7; }
@@ -291,7 +291,7 @@ onMounted(load);
 }
 .reminder-head h3 {
   margin: 0;
-  color: #2f3754;
+  color: var(--text-main);
   font-size: 1rem;
   overflow-wrap: anywhere;
 }
@@ -300,7 +300,7 @@ onMounted(load);
   border-radius: 999px;
   padding: 0.18rem 0.55rem;
   background: rgba(167, 139, 250, 0.14);
-  color: #7c3aed;
+  color: var(--brand-strong);
   font-size: 0.72rem;
 }
 .reminder-note {
@@ -318,7 +318,7 @@ onMounted(load);
   color: var(--text-soft);
   font-size: 0.78rem;
 }
-.due-text { color: #dc4b78; font-weight: 700; }
+.due-text { color: var(--brand-strong); font-weight: 700; }
 .reminder-actions {
   flex: 0 0 auto;
   display: flex;
@@ -329,19 +329,19 @@ onMounted(load);
   border: 0;
   border-radius: 10px;
   padding: 0.42rem 0.85rem;
-  background: #dc4b78;
+  background: var(--brand-strong);
   color: #fff;
   cursor: pointer;
 }
 .text-action {
   border: 0;
   background: transparent;
-  color: #5b68a5;
+  color: var(--text-soft);
   cursor: pointer;
   padding: 0;
   font-size: 0.82rem;
 }
-.text-action.danger { color: #dc4b78; }
+.text-action.danger { color: var(--brand-strong); }
 @media (max-width: 768px) {
   .reminders-header,
   .reminder-toolbar,

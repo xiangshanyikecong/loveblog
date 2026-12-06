@@ -171,7 +171,7 @@ function togglePlay() {
   background: rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(10px);
   box-shadow: 0 14px 34px rgba(15, 23, 42, 0.22);
-  border: 1px solid rgba(148, 163, 184, 0.28);
+  border: 1px solid var(--border-subtle);
 }
 
 .listen-mini-main {
@@ -193,14 +193,14 @@ function togglePlay() {
   border-radius: 10px;
   object-fit: cover;
   flex: 0 0 auto;
-  background: rgba(148, 163, 184, 0.18);
+  background: var(--surface-subtle);
 }
 .listen-mini-cover--ph {
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 1.3rem;
-  color: rgba(148, 163, 184, 0.8);
+  color: var(--text-soft);
 }
 
 .listen-mini-text {
@@ -219,7 +219,7 @@ function togglePlay() {
   min-width: 0;
   font-size: 0.86rem;
   font-weight: 600;
-  color: #2f3754;
+  color: var(--text-main);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -230,9 +230,9 @@ function togglePlay() {
   width: 26px;
   height: 26px;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.38);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.9);
-  color: #94a3b8;
+  color: var(--text-soft);
   font-size: 0.85rem;
   line-height: 1;
   padding: 0;
@@ -241,7 +241,7 @@ function togglePlay() {
 }
 
 .listen-mini-like--active {
-  color: #ff5c8a;
+  color: var(--brand);
   border-color: rgba(255, 92, 138, 0.45);
   background: rgba(255, 92, 138, 0.08);
 }
@@ -251,7 +251,7 @@ function togglePlay() {
 }
 .listen-mini-sub {
   font-size: 0.74rem;
-  color: #64748b;
+  color: var(--text-soft);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -268,13 +268,13 @@ function togglePlay() {
   height: 38px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.9);
-  color: #3d4665;
-  border: 1px solid rgba(148, 163, 184, 0.42);
+  color: var(--text-main);
+  border: 1px solid var(--border-subtle);
   font-size: 1rem;
   cursor: pointer;
 }
 .listen-mini-btn--primary {
-  background: linear-gradient(120deg, #ff8ab5, #8f9bff);
+  background: var(--brand-strong);
   color: #fff;
   border: none;
 }
@@ -284,7 +284,7 @@ function togglePlay() {
   border-radius: 999px;
   border: none;
   background: transparent;
-  color: #94a3b8;
+  color: var(--text-soft);
   font-size: 0.85rem;
   cursor: pointer;
 }

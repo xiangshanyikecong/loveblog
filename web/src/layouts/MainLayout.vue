@@ -24,12 +24,13 @@
           <span class="top-nav-logo-sub">{{ t('layout.appSubtitle') }}</span>
         </router-link>
 
-        <nav class="top-nav-links" :aria-label="t('nav.home')">
+        <nav class="top-nav-links" :aria-label="t('nav.primary')">
           <router-link
             v-for="tab in primaryTabs"
             :key="tab.name"
             :to="tab.path"
             :class="['top-tab', isTabActive(tab) && 'top-tab--active']"
+            :aria-current="isTabActive(tab) ? 'page' : undefined"
             @click="closeMobileNav"
           >
             {{ tab.label }}
@@ -38,6 +39,23 @@
 
         <div class="top-nav-actions">
           <LanguageSwitcher />
+          <router-link
+            to="/search"
+            class="nav-icon-link"
+            :aria-label="t('nav.search')"
+            :title="t('nav.search')"
+          >
+            <Search :size="19" :stroke-width="2" aria-hidden="true" />
+          </router-link>
+          <router-link
+            v-if="token"
+            to="/notifications"
+            class="nav-icon-link"
+            :aria-label="t('nav.notifications')"
+            :title="t('nav.notifications')"
+          >
+            <Bell :size="19" :stroke-width="2" aria-hidden="true" />
+          </router-link>
           <router-link
             v-if="canManageContent"
             to="/privacy"
@@ -67,12 +85,13 @@
         </div>
       </div>
 
-      <nav v-if="mobileNavOpen" id="mobile-primary-navigation" class="mobile-nav-panel" aria-label="Mobile primary navigation">
+      <nav v-if="mobileNavOpen" id="mobile-primary-navigation" class="mobile-nav-panel" :aria-label="t('nav.primary')">
         <router-link
           v-for="tab in primaryTabs"
           :key="tab.name"
           :to="tab.path"
           :class="['mobile-nav-link', isTabActive(tab) && 'mobile-nav-link--active']"
+          :aria-current="isTabActive(tab) ? 'page' : undefined"
           @click="closeMobileNav"
         >
           {{ tab.label }}
@@ -83,16 +102,6 @@
     <OfflineStatus />
 
     <main class="page-main">
-      <section v-if="route.name === 'dashboard' && !canManageContent" class="hero-banner">
-        <div class="hero-content">
-          <p class="hero-kicker">{{ t('layout.heroKicker') }}</p>
-          <h1>{{ t('layout.heroTitle') }}</h1>
-          <p class="hero-desc">
-            {{ t('layout.heroDesc') }}
-          </p>
-        </div>
-      </section>
-
       <router-view />
 
       <p
@@ -117,7 +126,7 @@
 import { computed, provide, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
-import { Menu, ShieldCheck, X } from "@lucide/vue";
+import { Bell, Menu, Search, ShieldCheck, X } from "@lucide/vue";
 import { useAuth } from "../stores/auth";
 import ListenMiniPlayer from "../views/cottage/listen/ListenMiniPlayer.vue";
 import LanguageSwitcher from "../components/LanguageSwitcher.vue";
@@ -175,9 +184,9 @@ const primaryTabs = computed(() => {
 
 const groupedRoutes = {
   dashboard: ["dashboard"],
-  articles: ["articles", "article-detail", "article-editor", "search", "albums", "album-detail"],
-  events: ["events", "timeline", "capsules"],
-  messages: ["messages", "notifications"],
+  articles: ["articles", "article-detail", "article-editor", "albums", "album-detail", "timeline"],
+  events: ["events", "capsules"],
+  messages: ["messages"],
   cottage: [
     "cottage",
     "cottage-check-in",
@@ -363,41 +372,6 @@ async function handleLogout() {
   padding: 5rem 1rem 2rem;
 }
 
-.hero-banner {
-  position: relative;
-  border-radius: var(--radius-card);
-  overflow: hidden;
-  min-height: 230px;
-  padding: 2rem;
-  background: linear-gradient(130deg, #bd5a7d 0%, #d47e98 56%, #72a49b 100%);
-  box-shadow: 0 18px 36px rgb(96 64 77 / 0.18);
-}
-
-.hero-content {
-  color: #fff;
-  max-width: 620px;
-}
-
-.hero-kicker {
-  margin: 0 0 0.6rem;
-  letter-spacing: 0;
-  font-size: 0.8rem;
-  opacity: 0.9;
-}
-
-.hero-content h1 {
-  margin: 0;
-  font-size: 2.45rem;
-  line-height: 1.15;
-}
-
-.hero-desc {
-  margin: 0.9rem 0 0;
-  font-size: 0.94rem;
-  line-height: 1.65;
-  opacity: 0.94;
-}
-
 .global-message {
   position: fixed;
   top: 84px;
@@ -432,7 +406,7 @@ async function handleLogout() {
 }
 
 .legal-footer a:hover {
-  color: #2f3754;
+  color: var(--text-main);
   text-decoration: underline;
 }
 
@@ -445,15 +419,6 @@ async function handleLogout() {
     min-height: 64px;
     padding: 0.55rem 0.75rem;
     gap: 0.55rem;
-  }
-
-  .hero-banner {
-    min-height: 218px;
-    padding: 1.35rem;
-  }
-
-  .hero-content h1 {
-    font-size: 1.9rem;
   }
 
   .top-nav-links {

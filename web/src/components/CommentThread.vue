@@ -150,7 +150,7 @@ function shortUid(uid) {
   display: grid;
   gap: 0.55rem;
   padding-left: 0.9rem;
-  border-left: 2px solid rgba(148, 163, 184, 0.18);
+  border-left: 2px solid var(--border-subtle);
 }
 
 .comment-card {
@@ -171,17 +171,17 @@ function shortUid(uid) {
 
 .comment-author {
   font-weight: 600;
-  color: #334155;
+  color: var(--text-main);
 }
 
 .comment-time {
   font-size: 0.74rem;
-  color: #94a3b8;
+  color: var(--text-soft);
 }
 
 .comment-content {
   margin: 0;
-  color: #334155;
+  color: var(--text-main);
   white-space: pre-wrap;
   line-height: 1.5;
 }
@@ -195,8 +195,8 @@ function shortUid(uid) {
 .comment-mention {
   padding: 0.15rem 0.45rem;
   border-radius: 999px;
-  background: #eef2ff;
-  color: #4338ca;
+  background: var(--brand-soft);
+  color: var(--brand-strong);
   font-size: 0.72rem;
 }
 
@@ -204,7 +204,7 @@ function shortUid(uid) {
   width: fit-content;
   border: 0;
   background: transparent;
-  color: #6366f1;
+  color: var(--brand-strong);
   font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;
@@ -212,7 +212,7 @@ function shortUid(uid) {
 }
 
 .comment-action--primary {
-  color: #2563eb;
+  color: var(--brand-strong);
 }
 
 .comment-action:disabled {
@@ -229,7 +229,7 @@ function shortUid(uid) {
 .comment-reply-input {
   width: 100%;
   border-radius: 10px;
-  border: 1px solid rgba(148, 163, 184, 0.35);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.92);
   padding: 0.55rem 0.7rem;
   font-size: 0.84rem;
@@ -237,8 +237,8 @@ function shortUid(uid) {
 }
 
 .comment-reply-input:focus {
-  border-color: rgba(99, 102, 241, 0.55);
-  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.12);
+  border-color: var(--brand);
+  box-shadow: 0 0 0 2px rgb(var(--brand-rgb) / 0.14);
 }
 
 .comment-reply-actions {

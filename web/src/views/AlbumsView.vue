@@ -20,7 +20,7 @@
     <p v-if="staleFrom" class="offline-stale-notice" role="status">
       {{ $t('offline.staleNotice', { time: new Date(staleFrom).toLocaleString() }) }}
     </p>
-    <ModuleTabs :items="contentTabs" :label="t('albums.tabAriaLabel')" />
+    <ModuleTabs :items="contentTabs" :label="t('nav.articles')" />
 
     <article class="glass-card section-block">
       <div class="section-header">
@@ -101,7 +101,7 @@
         <img v-if="item.cover_url" :src="resolveAssetUrl(item.cover_url)" :alt="item.title" class="album-cover" loading="lazy" />
         <p class="entity-title">{{ item.title }}</p>
         <p class="entity-desc">{{ t('albums.mediaCount', { n: item.media_count }) }}</p>
-        <p class="entity-desc">{{ item.description || t('albums.noDescription') }}</p>
+        <p class="entity-desc album-desc">{{ item.description || t('albums.noDescription') }}</p>
         <p class="entity-desc">
           <span v-if="item.visibility === 'public'" class="pill pill--mint">{{ t('albums.visibilityPublicShort') }}</span>
           <span v-else-if="item.visibility === 'guest_viewable'" class="pill pill--blue">{{ t('albums.visibilityGuestShort') }}</span>
@@ -136,7 +136,7 @@ const staleFrom = ref(null);
 const contentTabs = [
   { label: t("albums.tabArticles"), to: "/articles" },
   { label: t("albums.tabAlbums"), to: "/albums" },
-  { label: t("albums.tabSearch"), to: "/search" }
+  { label: t("nav.timeline"), to: "/timeline" }
 ];
 
 const busy = reactive({
@@ -306,7 +306,20 @@ onMounted(() => {
 <style scoped>
 .album-card {
   cursor: pointer;
+  padding: 0.7rem 0.7rem 0.85rem;
   transition: transform 0.2s, box-shadow 0.2s;
+}
+
+.album-card .album-cover {
+  height: 220px;
+  margin-bottom: 0.55rem;
+}
+
+.album-desc {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .album-card:hover {

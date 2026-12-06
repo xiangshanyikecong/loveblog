@@ -153,27 +153,27 @@ function onClick(event) {
 }
 .board-bg {
   fill: rgba(255, 255, 255, 0.72);
-  stroke: rgba(143, 155, 255, 0.35);
+  stroke: rgb(var(--brand-rgb) / 0.35);
   stroke-width: 2;
 }
 .grid-line {
-  stroke: rgba(143, 155, 255, 0.55);
+  stroke: rgb(var(--brand-rgb) / 0.55);
   stroke-width: 4;
   stroke-linecap: round;
 }
 .mark-x {
-  stroke: #e2698f;
+  stroke: var(--brand);
   stroke-width: 9;
   stroke-linecap: round;
 }
 .mark-o {
   fill: none;
-  stroke: #6470c4;
+  stroke: var(--mint);
   stroke-width: 9;
 }
 .mark-x.last,
 .mark-o.last {
-  filter: drop-shadow(0 0 6px rgba(255, 138, 181, 0.55));
+  filter: drop-shadow(0 0 6px rgb(var(--brand-rgb) / ));
 }
 .win-cell {
   fill: rgba(52, 211, 153, 0.22);

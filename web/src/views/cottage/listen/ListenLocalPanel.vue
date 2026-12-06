@@ -152,24 +152,24 @@ onMounted(loadTracks);
 .local-header h3 {
   margin: 0;
   font-size: 1.05rem;
-  color: #2f3754;
+  color: var(--text-main);
 }
 
 .local-hint {
   font-size: 0.76rem;
-  color: #94a3b8;
+  color: var(--text-soft);
 }
 
 .local-file {
   width: 100%;
   font-size: 0.84rem;
-  color: #3d4665;
+  color: var(--text-main);
 }
 
 .local-status {
   margin: 0.4rem 0 0;
   font-size: 0.8rem;
-  color: #64748b;
+  color: var(--text-soft);
 }
 
 .local-status--error {
@@ -179,7 +179,7 @@ onMounted(loadTracks);
 .local-empty {
   margin: 0;
   text-align: center;
-  color: #94a3b8;
+  color: var(--text-soft);
   font-size: 0.86rem;
   padding: 0.6rem 0;
 }
@@ -211,7 +211,7 @@ onMounted(loadTracks);
 }
 
 .local-item-name {
-  color: #2f3754;
+  color: var(--text-main);
   font-size: 0.88rem;
   white-space: nowrap;
   overflow: hidden;
@@ -219,7 +219,7 @@ onMounted(loadTracks);
 }
 
 .local-item-artists {
-  color: #94a3b8;
+  color: var(--text-soft);
   font-size: 0.76rem;
 }
 
@@ -233,16 +233,16 @@ onMounted(loadTracks);
   min-height: 36px;
   padding: 0.32rem 0.65rem;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.4);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.85);
-  color: #3d4665;
+  color: var(--text-main);
   font-size: 0.78rem;
   cursor: pointer;
 }
 
 .action-btn--primary {
   border-color: transparent;
-  background: linear-gradient(120deg, #ff8ab5, #8f9bff);
+  background: var(--brand-strong);
   color: #fff;
 }
 

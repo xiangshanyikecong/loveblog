@@ -110,7 +110,7 @@ onMounted(() => loadPage(1));
 .history-header h2 {
   margin: 0;
   font-size: 1.4rem;
-  color: #2f3754;
+  color: var(--text-main);
 }
 
 .history-back {
@@ -119,16 +119,16 @@ onMounted(() => loadPage(1));
   min-height: 36px;
   padding: 0.4rem 0.85rem;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.42);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.78);
-  color: #3d4665;
+  color: var(--text-main);
   font-size: 0.82rem;
   text-decoration: none;
 }
 
 .history-back:hover {
-  border-color: rgba(143, 155, 255, 0.6);
-  color: #2f3754;
+  border-color: rgb(var(--brand-rgb) / 0.6);
+  color: var(--text-main);
 }
 
 .history-list {
@@ -139,7 +139,7 @@ onMounted(() => loadPage(1));
 .history-empty {
   margin: 0;
   text-align: center;
-  color: #94a3b8;
+  color: var(--text-soft);
   font-size: 0.92rem;
   padding: 1.2rem 0;
 }
@@ -153,9 +153,9 @@ onMounted(() => loadPage(1));
   min-height: 44px;
   padding: 0.55rem 1.4rem;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.5);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.78);
-  color: #3d4665;
+  color: var(--text-main);
   font-size: 0.86rem;
   cursor: pointer;
 }
