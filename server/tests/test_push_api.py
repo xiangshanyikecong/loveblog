@@ -139,15 +139,26 @@ class PushApiTests(unittest.TestCase):
     def test_push_status_requires_authentication(self) -> None:
         """匿名不得读取部署推送配置（fcm/web_push 开关与依赖就绪状态）。
 
-        这里显式摘掉 setUp 注入的登录 override，走真实依赖链验证 401。
+        这里显式摘掉 setUp 注入的登录 override，并一并摘掉 setUpClass 注入的
+        get_token override，走真实依赖链验证 401。若只摘 get_current_user，
+        请求仍带着伪造 "test-token" 进入 jwt.decode，401 会来自「坏凭据」
+        分支（deps.py 的 JWTError 捕获）而非「缺凭据」分支，测试便失去了
+        对缺失凭据路径的约束。
         """
         app.dependency_overrides.pop(get_current_user, None)
+        app.dependency_overrides.pop(get_token, None)
         try:
-            resp = self.client.get("/v1/push/status")
+            with patch("app.api.deps.jwt.decode") as decode_mock:
+                resp = self.client.get("/v1/push/status")
         finally:
             app.dependency_overrides[get_current_user] = self._make_user_override(self.user_id)
+            app.dependency_overrides[get_token] = lambda: "test-token"
 
         self.assertEqual(resp.status_code, 401, msg=resp.text)
+        # 两个 401 分支的 detail 相同，用「未触及 jwt.decode」钉死这里走的是
+        # get_token 的缺凭据分支（deps.py:43），防止 get_token override 再被漏摘。
+        decode_mock.assert_not_called()
+        self.assertEqual(resp.json()["detail"], "Could not validate credentials")
 
     def test_push_status_defaults_to_disabled(self) -> None:
         # 与 unconfigured 用例同理：两个凭据来源都要清空，否则测试环境中
