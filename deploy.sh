@@ -23,6 +23,7 @@ GIT_REPO_URL="https://github.com/xiangshanyikecong/loveblog.git"
 AUTO_UPDATE=false
 RENEW_SSL_ONLY=false
 BUILD_ON_SERVER=false
+NO_PULL=false
 for arg in "$@"; do
     case "$arg" in
         --update|-u)
@@ -30,6 +31,9 @@ for arg in "$@"; do
             ;;
         --build|-b)
             BUILD_ON_SERVER=true
+            ;;
+        --no-pull)
+            NO_PULL=true
             ;;
         --renew-ssl)
             RENEW_SSL_ONLY=true
@@ -40,13 +44,14 @@ for arg in "$@"; do
             echo "选项："
             echo "  --update, -u     更新到 GitHub 最新版本后再部署（无需 Git，自动下载源码包）"
             echo "  --build, -b      在本服务器上构建应用镜像（默认拉取 GHCR 预构建镜像，更快更稳）"
+            echo "  --no-pull        不拉取也不构建镜像，用本地已有镜像重建容器（只应用环境变量等配置变更）"
             echo "  --renew-ssl      仅检查并续期 SSL 证书（供 cron 定时任务调用）"
             echo "  --help, -h       显示帮助信息"
             exit 0
             ;;
         *)
             echo -e "${RED}❌ 未知参数: $arg${NC}"
-            echo "用法: ./deploy.sh [--update|-u] [--build|-b]"
+            echo "用法: ./deploy.sh [--update|-u] [--build|-b] [--no-pull]"
             exit 1
             ;;
     esac
@@ -489,7 +494,27 @@ if [ -d "server/uploads" ] && [ "$(ls -A server/uploads)" ]; then
 fi
 
 # 先拉取/构建新版本。旧容器保持运行，拉取或构建失败时不会主动制造停机。
-if [ "$BUILD_ON_SERVER" = true ]; then
+if [ "$NO_PULL" = true ]; then
+    # 只应用配置变更（环境变量、compose 运行期参数）而不改变镜像内容：跳过
+    # pull/build，用本地已有镜像重建容器。此路径下 IMAGE_TAG 必须指向当前正在
+    # 运行的那个标签，否则"不升级"不成立；镜像若不在本地则直接失败——
+    # 继续往下走会让 `up -d` 隐式拉取，把"不升级"变成"升级"。
+    NO_PULL_BACKEND_IMAGE="ghcr.io/xiangshanyikecong/loveblog-backend:${IMAGE_TAG:-latest}"
+    NO_PULL_WEB_IMAGE="ghcr.io/xiangshanyikecong/loveblog-web:${IMAGE_TAG:-latest}"
+    missing=0
+    for img in "$NO_PULL_BACKEND_IMAGE" "$NO_PULL_WEB_IMAGE"; do
+        if ! docker image inspect "$img" &> /dev/null; then
+            echo -e "${RED}❌ 本地没有镜像 $img，--no-pull 无法继续使用${NC}"
+            missing=1
+        fi
+    done
+    if [ "$missing" = 1 ]; then
+        echo "   请在 .env.production 中把 IMAGE_TAG 设为本地已有的标签（部署指南"
+        echo "   「只改配置、不升级版本」一节有取标签的命令），或去掉 --no-pull 改为正常升级。"
+        exit 1
+    fi
+    echo "⏭️  跳过镜像拉取/构建（--no-pull）：沿用本地镜像 ${IMAGE_TAG:-latest} 重建容器"
+elif [ "$BUILD_ON_SERVER" = true ]; then
     # 服务器本地构建（备用选项）：适合网络无法访问 GHCR、或自定义了
     # VITE_API_BASE_URL 等构建参数的场景。
     echo "📥 拉取基础镜像..."
