@@ -93,7 +93,13 @@ fun WishlistScreen(viewModel: WishlistViewModel = hiltViewModel()) {
                     }
                 state.items.isEmpty() ->
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        LoveEmptyState("💝", "还没有心愿", "写下想一起实现的心愿", actionLabel = "添加心愿", onAction = { editorOpen = true })
+                        // 必须清掉编辑意图：先编辑再删光后，残留的 editingId 会让
+                        // 「添加心愿」被当成编辑，保存时既不新建也不更新。
+                        LoveEmptyState(
+                            "💝", "还没有心愿", "写下想一起实现的心愿",
+                            actionLabel = "添加心愿",
+                            onAction = { editingId = null; editorOpen = true },
+                        )
                     }
                 else -> LazyColumn(
                     modifier = Modifier.fillMaxSize().padding(16.dp),
@@ -129,14 +135,19 @@ fun WishlistScreen(viewModel: WishlistViewModel = hiltViewModel()) {
 
     if (editorOpen) {
         val current = editing
+        // 意图以 editingId 为准，不能看 current 是否为 null：进程重建后
+        // items 尚未加载完时 current 为 null，若据此走 add 会把一次编辑
+        // 变成新建，多出一条重复心愿。目标未解析出来时不允许保存。
+        val editIntent = editingId != null
         WishEditorDialog(
             initial = current,
             onDismiss = { editorOpen = false },
             onSave = { title, desc, category ->
-                if (current == null) {
-                    viewModel.add(title, desc, category) { editorOpen = false }
-                } else {
-                    viewModel.updateWish(current.wid, title, desc, category) { editorOpen = false }
+                when {
+                    !editIntent -> viewModel.add(title, desc, category) { editorOpen = false }
+                    current != null ->
+                        viewModel.updateWish(current.wid, title, desc, category) { editorOpen = false }
+                    // 编辑目标还在加载：忽略保存，避免误建。
                 }
             },
         )

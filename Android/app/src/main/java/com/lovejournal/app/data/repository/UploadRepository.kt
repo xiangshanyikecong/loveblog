@@ -100,9 +100,16 @@ class UploadRepository @Inject constructor(
 
     private fun compressImage(resolver: ContentResolver, uri: Uri, maxEdge: Int, quality: Int): ByteArray {
         // Pass 1: read just the dimensions so we never allocate the full bitmap.
+        // decodeStream 在 inJustDecodeBounds=true 时只填充 bounds 并恒返回 null，
+        // 因此空值判断必须守住「流是否打得开」，不能拿 decode 的返回值做 elvis
+        // （否则每张可读图片都会误抛"无法读取所选图片"）。
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        val boundsStream = resolver.openInputStream(uri)
             ?: throw IllegalStateException("无法读取所选图片")
+        boundsStream.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            throw IllegalStateException("无法解码所选图片")
+        }
 
         // Pass 2: decode down-sampled so the longest edge is ~maxEdge.
         val decodeOptions = BitmapFactory.Options().apply {

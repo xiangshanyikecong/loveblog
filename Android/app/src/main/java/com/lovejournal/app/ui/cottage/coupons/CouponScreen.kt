@@ -30,6 +30,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -137,14 +139,31 @@ fun CouponScreen(viewModel: CouponViewModel = hiltViewModel()) {
 
     if (editorOpen) {
         val current = editing
+        // 意图以 editingId 为准，不能看 current 是否为 null：进程重建后
+        // items 尚未加载完时 current 为 null，据此走 add 会把编辑变成新建。
+        val editIntent = editingId != null
+        // 编辑意图下目标尚未解析：还在加载 (resolving) 与已确定取不到
+        // (resolveError，列表加载结束却没有这张券) 都要显式区分，两者都
+        // 不渲染可保存表单，避免编辑退化成新建。
+        val resolving = editIntent && current == null && state.loading
+        val resolveError = if (editIntent && current == null && !state.loading) {
+            state.error ?: "该兑换券可能已被删除"
+        } else {
+            null
+        }
         CouponEditorDialog(
             initial = current,
+            editIntent = editIntent,
+            resolving = resolving,
+            resolveError = resolveError,
             onDismiss = { editorOpen = false },
+            onRetry = { viewModel.refresh() },
             onSave = { title, desc, icon ->
-                if (current == null) {
-                    viewModel.add(title, desc, icon) { editorOpen = false }
-                } else {
-                    viewModel.updateCoupon(current.cpid, title, desc, icon) { editorOpen = false }
+                when {
+                    !editIntent -> viewModel.add(title, desc, icon) { editorOpen = false }
+                    current != null -> viewModel.updateCoupon(current.cpid, title, desc, icon) { editorOpen = false }
+                    // 编辑目标未解析：resolving / resolveError 已在对话框禁用保存，
+                    // 这里绝不落到 add，避免误建。
                 }
             },
         )
@@ -246,57 +265,91 @@ private fun CouponCard(coupon: CouponResponse, onRedeem: () -> Unit, onEdit: () 
 @Composable
 private fun CouponEditorDialog(
     initial: CouponResponse?,
+    editIntent: Boolean,
+    resolving: Boolean,
+    resolveError: String?,
     onDismiss: () -> Unit,
+    onRetry: () -> Unit,
     onSave: (title: String, description: String?, icon: String?) -> Unit,
 ) {
-    var title by remember { mutableStateOf(initial?.title ?: "") }
-    var description by remember { mutableStateOf(initial?.description ?: "") }
-    var icon by remember { mutableStateOf(initial?.icon?.takeIf { it.isNotBlank() } ?: "🎟️") }
+    // initial 会随编辑目标解析进度从 null 变成该券（进程重建后 items 晚到）：
+    // 以 cpid 作 remember 键，目标到达时重新播种字段，对话框不再停在空表单上；
+    // 新建模式 cpid 恒为 null，字段只播种一次，不会覆盖用户输入。
+    var title by remember(initial?.cpid) { mutableStateOf(initial?.title ?: "") }
+    var description by remember(initial?.cpid) { mutableStateOf(initial?.description ?: "") }
+    var icon by remember(initial?.cpid) { mutableStateOf(initial?.icon?.takeIf { it.isNotBlank() } ?: "🎟️") }
     val iconChoices = listOf("🎟️", "🤗", "💋", "🧹", "🍚", "☕", "🎁", "💆", "🛌", "🎮")
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "送 TA 一张券" else "编辑兑换券") },
+        title = {
+            Text(
+                when {
+                    resolving -> "正在载入兑换券…"
+                    resolveError != null -> "无法载入这张券"
+                    editIntent -> "编辑兑换券"
+                    else -> "送 TA 一张券"
+                }
+            )
+        },
         text = {
-            Column {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("券名，如 一次免做家务券") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
-                    label = { Text("使用说明（可选）") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(12.dp))
-                Text("图标", style = MaterialTheme.typography.labelMedium)
-                Spacer(Modifier.height(4.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    iconChoices.forEach { choice ->
-                        FilterChip(
-                            selected = icon == choice,
-                            onClick = { icon = choice },
-                            label = { Text(choice) },
-                        )
+            // 编辑目标未解析时不渲染可保存的空表单：否则保存因 editIntent 分支
+            // 落空而静默无效（错误又只在背后的列表区显示），用户以为已保存，
+            // 甚至可能误走新建。改为可见的加载/失败态，且禁用保存。
+            when {
+                resolving -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text("需要先取回这张券，避免把编辑误存成新券。")
+                }
+                resolveError != null -> Text("该兑换券已不存在或加载失败：$resolveError")
+                else -> Column {
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        label = { Text("券名，如 一次免做家务券") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = description,
+                        onValueChange = { description = it },
+                        label = { Text("使用说明（可选）") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text("图标", style = MaterialTheme.typography.labelMedium)
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        iconChoices.forEach { choice ->
+                            FilterChip(
+                                selected = icon == choice,
+                                onClick = { icon = choice },
+                                label = { Text(choice) },
+                            )
+                        }
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(title, description, icon) }) {
-                Text(if (initial == null) "送出" else "保存")
+            when {
+                // 载入中不提供保存；失败只提供重试，均不会触发新建。
+                resolving -> {}
+                resolveError != null -> TextButton(onClick = onRetry) { Text("重试") }
+                else -> TextButton(onClick = { onSave(title, description, icon) }) {
+                    Text(if (editIntent) "保存" else "送出")
+                }
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(if (resolveError != null) "关闭" else "取消") }
+        },
     )
 }

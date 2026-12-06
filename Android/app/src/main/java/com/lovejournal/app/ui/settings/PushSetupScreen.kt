@@ -75,7 +75,11 @@ private const val CMD_SINGLE_LINE_POWERSHELL =
 private const val ENV_LINES =
     "FCM_PUSH_ENABLED=true\nFCM_SERVICE_ACCOUNT_JSON=<上一步得到的单行 JSON>"
 
-private const val CMD_RESTART = "docker compose up -d"
+// 用部署脚本重启，而不是手敲 compose：deploy.sh 逐行解析 .env.production 后
+// export，值按字面处理并校验必需变量，且锁定 -f docker-compose.prod.yml；
+// 而 `docker compose --env-file` 会对未加引号的值做 $NAME 展开——密码含 $
+// 时会与脚本结果不同，也可能误打到开发栈（同目录还有 docker-compose.yml）。
+private const val CMD_RESTART = "./deploy.sh"
 
 /**
  * 设置页「通知与推送」状态卡：四态可辨（双缺 / 仅缺服务端 / 仅缺客户端 /
