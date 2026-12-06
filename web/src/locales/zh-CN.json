@@ -2096,7 +2096,8 @@
     "swUnsupported": "当前浏览器不支持 Service Worker",
     "pushUnsupported": "当前浏览器不支持 Web Push",
     "pushServerOff": "服务器尚未开启 Web Push",
-    "permissionDenied": "浏览器通知权限未开启"
+    "permissionDenied": "浏览器通知权限未开启",
+    "swDisabledInDev": "开发模式不注册 Service Worker，推送功能仅在正式构建中可用"
   },
   "privacyRecovery": {
     "codeInvalid": "恢复码格式不正确",

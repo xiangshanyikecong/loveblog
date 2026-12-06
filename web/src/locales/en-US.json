@@ -1611,7 +1611,8 @@
     "swUnsupported": "Your browser doesn't support Service Worker",
     "pushUnsupported": "Your browser doesn't support Web Push",
     "pushServerOff": "The server hasn't enabled Web Push",
-    "permissionDenied": "Browser notification permission is not granted"
+    "permissionDenied": "Browser notification permission is not granted",
+    "swDisabledInDev": "The Service Worker is not registered in development builds; push is only available in production builds"
   },
   "privacyRecovery": {
     "codeInvalid": "Invalid recovery code format",

@@ -1495,7 +1495,8 @@
     "swUnsupported": "ブラウザがService Workerに対応していません",
     "pushUnsupported": "ブラウザがWeb Pushに対応していません",
     "pushServerOff": "サーバーでWeb Pushが有効になっていません",
-    "permissionDenied": "ブラウザの通知権限が許可されていません"
+    "permissionDenied": "ブラウザの通知権限が許可されていません",
+    "swDisabledInDev": "開発モードでは Service Worker を登録しないため、プッシュ機能は本番ビルドのみで利用できます"
   },
   "privacyRecovery": {
     "codeInvalid": "リカバリコードの形式が正しくありません",

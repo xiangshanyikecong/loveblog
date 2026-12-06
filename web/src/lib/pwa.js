@@ -63,6 +63,11 @@ async function getRegistration() {
   if (!("serviceWorker" in navigator)) {
     throw new Error(t("pwa.swUnsupported"));
   }
+  // 开发模式刻意不注册 sw.js（见 initPwa）：此时 navigator.serviceWorker.ready
+  // 会永远挂起，必须立刻报错，让推送按钮及时恢复可用而不是卡在 pushBusy。
+  if (!import.meta.env.PROD) {
+    throw new Error(t("pwa.swDisabledInDev"));
+  }
   const registration = await navigator.serviceWorker.ready;
   serviceWorkerReady.value = true;
   return registration;
@@ -189,6 +194,10 @@ export async function enablePushNotifications() {
       throw new Error(t("pwa.pushServerOff"));
     }
 
+    // 先确认 Service Worker 注册可用，再申请系统通知权限：
+    // 注册不可用（如开发模式）时直接快速失败，不弹无意义的权限框。
+    const registration = await getRegistration();
+
     const permission =
       window.Notification.permission === "granted"
         ? "granted"
@@ -198,7 +207,6 @@ export async function enablePushNotifications() {
       throw new Error(t("pwa.permissionDenied"));
     }
 
-    const registration = await getRegistration();
     let subscription = await registration.pushManager.getSubscription();
     if (!subscription) {
       subscription = await registration.pushManager.subscribe({
