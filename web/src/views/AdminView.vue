@@ -1052,9 +1052,9 @@ onMounted(() => {
   align-items: center;
   gap: 2rem;
   padding: 1.5rem;
-  background: linear-gradient(135deg, rgb(201 87 126 / 0.08), rgb(201 87 126 / ));
+  background: linear-gradient(135deg, rgb(var(--brand-rgb) / 0.08), rgb(var(--brand-rgb) / ));
   border-radius: 16px;
-  border: 1px solid rgb(201 87 126 / 0.2);
+  border: 1px solid rgb(var(--brand-rgb) / 0.2);
 }
 
 .score-circle {
@@ -1346,7 +1346,7 @@ onMounted(() => {
   padding: 0.55rem 0.85rem;
   border-radius: 10px;
   background: var(--brand-soft);
-  border: 1px dashed rgb(201 87 126 / 0.45);
+  border: 1px dashed rgb(var(--brand-rgb) / 0.45);
   color: var(--brand-strong);
   font-size: 0.82rem;
 }
@@ -1354,7 +1354,7 @@ onMounted(() => {
 /* Couple Avatars Admin Section */
 .couple-avatars-admin {
   background: linear-gradient(135deg, rgba(255, 182, 193, 0.08), rgba(173, 216, 230, 0.08));
-  border: 1px solid rgb(201 87 126 / );
+  border: 1px solid rgb(var(--brand-rgb) / );
   border-radius: 14px;
   padding: 1.5rem;
   margin-bottom: 0.75rem;
@@ -1392,7 +1392,7 @@ onMounted(() => {
   border-radius: 50%;
   overflow: hidden;
   border: 3px solid #fff;
-  box-shadow: 0 4px 12px rgb(201 87 126 / 0.2);
+  box-shadow: 0 4px 12px rgb(var(--brand-rgb) / 0.2);
 }
 
 .avatar-preview {
@@ -1436,7 +1436,7 @@ onMounted(() => {
 
 .btn-upload:hover:not(:disabled) {
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgb(201 87 126 / 0.3);
+  box-shadow: 0 4px 12px rgb(var(--brand-rgb) / 0.3);
 }
 
 .btn-upload:disabled {
@@ -1482,7 +1482,7 @@ onMounted(() => {
 .qq-input:focus {
   outline: none;
   border-color: var(--brand);
-  box-shadow: 0 0 0 2px rgb(201 87 126 / 0.2);
+  box-shadow: 0 0 0 2px rgb(var(--brand-rgb) / 0.2);
 }
 
 .btn-qq {

@@ -156,8 +156,8 @@ defineExpose({ showFloat });
   justify-content: center;
 }
 .undo-bar.ask {
-  background: rgb(201 87 126 / );
-  border: 1px solid rgb(201 87 126 / );
+  background: rgb(var(--brand-rgb) / );
+  border: 1px solid rgb(var(--brand-rgb) / );
   border-radius: 12px;
   padding: 0.4rem 0.8rem;
 }
@@ -175,7 +175,7 @@ defineExpose({ showFloat });
 .mini-btn.ghost {
   background: rgba(255, 255, 255, 0.65);
   color: var(--mint);
-  border: 1px solid rgb(201 87 126 / 0.5);
+  border: 1px solid rgb(var(--brand-rgb) / 0.5);
 }
 .mini-btn.ok { background: #34d399; color: #fff; }
 .mini-btn.no { background: rgba(255, 255, 255, 0.7); color: #d6455f; border: 1px solid rgba(214, 69, 95, 0.4); }

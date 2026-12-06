@@ -594,7 +594,7 @@ watch(() => route.params.aid, resetForRoute);
 .loading-spinner {
   width: 36px;
   height: 36px;
-  border: 3px solid rgb(201 87 126 / 0.2);
+  border: 3px solid rgb(var(--brand-rgb) / 0.2);
   border-top-color: var(--brand);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
@@ -680,7 +680,7 @@ watch(() => route.params.aid, resetForRoute);
 .markdown-content :deep(a) {
   color: var(--brand);
   text-decoration: none;
-  border-bottom: 1px solid rgb(201 87 126 / 0.35);
+  border-bottom: 1px solid rgb(var(--brand-rgb) / 0.35);
   transition: all 0.2s;
 }
 
@@ -811,7 +811,7 @@ watch(() => route.params.aid, resetForRoute);
 
 .input-mini:focus {
   border-color: var(--brand);
-  box-shadow: 0 0 0 2px rgb(201 87 126 / 0.14);
+  box-shadow: 0 0 0 2px rgb(var(--brand-rgb) / 0.14);
 }
 
 .text-btn-mini {

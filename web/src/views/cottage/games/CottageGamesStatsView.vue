@@ -270,7 +270,7 @@ onMounted(async () => {
   text-align: center;
   background: rgba(255, 255, 255, 0.55);
 }
-.summary-card.me { background: rgb(43 137 125 / 0.12); }
+.summary-card.me { background: rgb(var(--mint-rgb) / 0.12); }
 .summary-card.partner { background: rgba(226, 105, 143, 0.12); }
 .summary-card.draw { background: var(--surface-subtle); }
 .summary-label { margin: 0; font-size: 0.8rem; color: var(--text-soft); }
@@ -355,7 +355,7 @@ onMounted(async () => {
 .recent-game {
   font-size: 0.7rem;
   color: var(--mint);
-  background: rgb(43 137 125 / 0.12);
+  background: rgb(var(--mint-rgb) / 0.12);
   border-radius: 6px;
   padding: 0.1rem 0.4rem;
   white-space: nowrap;

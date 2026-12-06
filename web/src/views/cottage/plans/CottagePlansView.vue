@@ -425,7 +425,7 @@ onMounted(load);
   cursor: pointer;
 }
 .plan-tab.active {
-  border-color: rgb(43 137 125 / 0.45);
+  border-color: rgb(var(--mint-rgb) / 0.45);
   background: var(--mint-soft);
   color: var(--mint);
   font-weight: 700;

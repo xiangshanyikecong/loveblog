@@ -238,7 +238,7 @@ function shortUid(uid) {
 
 .comment-reply-input:focus {
   border-color: var(--brand);
-  box-shadow: 0 0 0 2px rgb(201 87 126 / 0.14);
+  box-shadow: 0 0 0 2px rgb(var(--brand-rgb) / 0.14);
 }
 
 .comment-reply-actions {

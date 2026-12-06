@@ -577,7 +577,7 @@ onMounted(() => {
 .form-group { display: flex; flex-direction: column; gap: 0.5rem; }
 .form-group label { font-size: 0.875rem; font-weight: 500; color: var(--text-soft); }
 .input { padding: 0.75rem; border: 1px solid var(--border-strong); border-radius: 6px; font-size: 0.9rem; outline: none; }
-.input:focus { border-color: var(--brand); box-shadow: 0 0 0 2px rgb(201 87 126 / 0.2); }
+.input:focus { border-color: var(--brand); box-shadow: 0 0 0 2px rgb(var(--brand-rgb) / 0.2); }
 .warning-text { font-size: 0.875rem; color: #dc2626; background: #fee2e2; padding: 0.75rem; border-radius: 6px; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 1rem; margin-top: 1rem; }
 </style>

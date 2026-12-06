@@ -1298,7 +1298,7 @@ watch(() => route.params.aid, () => {
 .input:focus {
   outline: none;
   border-color: var(--brand);
-  box-shadow: 0 0 0 3px rgb(201 87 126 / 0.14);
+  box-shadow: 0 0 0 3px rgb(var(--brand-rgb) / 0.14);
 }
 
 .checkbox-label {

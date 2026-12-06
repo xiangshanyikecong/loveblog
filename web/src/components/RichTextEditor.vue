@@ -291,11 +291,11 @@ defineExpose({
 }
 
 :deep(.vditor-toolbar__item:hover) {
-  background: rgb(201 87 126 / 0.1);
+  background: rgb(var(--brand-rgb) / 0.1);
 }
 
 :deep(.vditor-toolbar__item--current) {
-  background: rgb(201 87 126 / 0.2);
+  background: rgb(var(--brand-rgb) / 0.2);
 }
 
 :deep(.vditor-content) {
@@ -348,7 +348,7 @@ defineExpose({
 :deep(.vditor-reset a) {
   color: var(--brand-strong);
   text-decoration: none;
-  border-bottom: 1px solid rgb(201 87 126 / 0.35);
+  border-bottom: 1px solid rgb(var(--brand-rgb) / 0.35);
   transition: all 0.2s ease;
 }
 
@@ -376,7 +376,7 @@ defineExpose({
 }
 
 :deep(.vditor-reset th) {
-  background: rgb(201 87 126 / 0.1);
+  background: rgb(var(--brand-rgb) / 0.1);
   font-weight: 600;
   color: var(--text-main);
 }

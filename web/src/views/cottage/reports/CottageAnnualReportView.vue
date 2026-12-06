@@ -437,7 +437,7 @@ onMounted(load);
   flex: 0 0 auto;
   border-radius: 999px;
   padding: 0.18rem 0.6rem;
-  background: rgb(201 87 126 / 0.1);
+  background: rgb(var(--brand-rgb) / 0.1);
   color: var(--brand-strong);
   font-size: 0.74rem;
   font-weight: 700;

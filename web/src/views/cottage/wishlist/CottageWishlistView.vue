@@ -367,7 +367,7 @@ onMounted(load);
   cursor: pointer;
 }
 .wishlist-tab.active {
-  border-color: rgb(201 87 126 / 0.6);
+  border-color: rgb(var(--brand-rgb) / 0.6);
   background: var(--brand-soft);
   color: var(--text-main);
   font-weight: 600;

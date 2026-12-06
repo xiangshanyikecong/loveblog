@@ -2766,7 +2766,7 @@ onBeforeUnmount(() => {
 .chat-datetime:focus,
 .chat-textarea:focus {
   border-color: var(--brand);
-  box-shadow: 0 0 0 3px rgb(201 87 126 / 0.12);
+  box-shadow: 0 0 0 3px rgb(var(--brand-rgb) / 0.12);
 }
 
 .chat-future-list {
@@ -3496,7 +3496,7 @@ onBeforeUnmount(() => {
 
 .e2e-input:focus {
   border-color: var(--brand);
-  box-shadow: 0 0 0 3px rgb(201 87 126 / 0.12);
+  box-shadow: 0 0 0 3px rgb(var(--brand-rgb) / 0.12);
 }
 
 .e2e-cancel,

@@ -94,7 +94,7 @@ const cellsView = computed(() => {
   background: rgba(255, 255, 255, 0.85);
   font-size: 1.15rem;
   cursor: pointer;
-  box-shadow: inset 0 0 0 1px rgb(201 87 126 / 0.25);
+  box-shadow: inset 0 0 0 1px rgb(var(--brand-rgb) / 0.25);
 }
 .link-cell.empty {
   background: var(--surface-subtle);
@@ -102,7 +102,7 @@ const cellsView = computed(() => {
   cursor: default;
 }
 .link-cell.pending {
-  box-shadow: 0 0 0 2px rgb(201 87 126 / );
+  box-shadow: 0 0 0 2px rgb(var(--brand-rgb) / );
 }
 .link-board.disabled .link-cell:not(.empty) { opacity: 0.75; }
 </style>

@@ -414,7 +414,7 @@ onMounted(async () => {
 .mood-chip.active {
   color: var(--text-main);
   font-weight: 700;
-  box-shadow: 0 8px 16px rgb(201 87 126 / 0.22);
+  box-shadow: 0 8px 16px rgb(var(--brand-rgb) / 0.22);
 }
 .mood-chip-emoji {
   font-size: 1.4rem;
@@ -498,12 +498,12 @@ onMounted(async () => {
   cursor: default;
 }
 .mood-cell.today {
-  border-color: rgb(201 87 126 / 0.75);
-  box-shadow: inset 0 0 0 1px rgb(201 87 126 / 0.5);
+  border-color: rgb(var(--brand-rgb) / 0.75);
+  box-shadow: inset 0 0 0 1px rgb(var(--brand-rgb) / 0.5);
 }
 .mood-cell.selected {
   background: var(--brand-soft);
-  border-color: rgb(201 87 126 / 0.7);
+  border-color: rgb(var(--brand-rgb) / 0.7);
 }
 .mood-cell-day {
   font-size: 0.7rem;

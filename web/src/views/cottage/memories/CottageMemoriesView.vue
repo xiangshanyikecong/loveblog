@@ -249,7 +249,7 @@ onMounted(load);
   height: 8px;
   border-radius: 50%;
   background: var(--brand-strong);
-  box-shadow: 0 2px 6px rgb(201 87 126 / );
+  box-shadow: 0 2px 6px rgb(var(--brand-rgb) / );
 }
 
 /* 日记 */
@@ -265,7 +265,7 @@ onMounted(load);
 }
 .memory-article:hover {
   transform: translateY(-2px);
-  box-shadow: 0 10px 20px rgb(201 87 126 / );
+  box-shadow: 0 10px 20px rgb(var(--brand-rgb) / );
 }
 .memory-article-title {
   margin: 0;
@@ -302,7 +302,7 @@ onMounted(load);
   object-fit: cover;
   border-radius: 14px;
   border: 1px solid rgba(255, 182, 205, 0.5);
-  box-shadow: 0 8px 18px rgb(201 87 126 / );
+  box-shadow: 0 8px 18px rgb(var(--brand-rgb) / );
 }
 .memory-album-placeholder {
   display: inline-flex;

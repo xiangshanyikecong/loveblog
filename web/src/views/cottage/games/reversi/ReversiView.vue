@@ -317,7 +317,7 @@ onBeforeUnmount(() => {
 .head-row h2 { margin: 0; font-size: 1.15rem; }
 .back-link { color: var(--text-soft); text-decoration: none; font-size: 0.86rem; }
 .ghost-btn {
-  border: 1px solid rgb(201 87 126 / 0.5);
+  border: 1px solid rgb(var(--brand-rgb) / 0.5);
   background: rgba(255, 255, 255, 0.6);
   color: var(--mint);
   border-radius: 999px;
@@ -344,8 +344,8 @@ onBeforeUnmount(() => {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .player-card.active {
-  border-color: rgb(201 87 126 / );
-  box-shadow: 0 6px 16px rgb(201 87 126 / );
+  border-color: rgb(var(--brand-rgb) / );
+  box-shadow: 0 6px 16px rgb(var(--brand-rgb) / );
 }
 .seat-dot {
   width: 18px;
@@ -413,7 +413,7 @@ onBeforeUnmount(() => {
 .primary-btn {
   background: var(--brand-strong);
   color: #fff;
-  box-shadow: 0 8px 16px rgb(201 87 126 / 0.3);
+  box-shadow: 0 8px 16px rgb(var(--brand-rgb) / 0.3);
 }
 .danger-btn {
   background: rgba(255, 255, 255, 0.7);

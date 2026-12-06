@@ -94,7 +94,7 @@ const cellsView = computed(() => {
   color: #fff;
   font-size: 1.5rem;
   cursor: pointer;
-  box-shadow: 0 6px 14px rgb(201 87 126 / 0.25);
+  box-shadow: 0 6px 14px rgb(var(--brand-rgb) / 0.25);
   transition: transform 0.12s ease;
 }
 .memory-cell:disabled { cursor: default; opacity: 0.85; }

@@ -415,12 +415,12 @@ onMounted(() => {
   cursor: default;
 }
 .cal-cell.today {
-  border-color: rgb(201 87 126 / 0.75);
-  box-shadow: inset 0 0 0 1px rgb(201 87 126 / 0.5);
+  border-color: rgb(var(--brand-rgb) / 0.75);
+  box-shadow: inset 0 0 0 1px rgb(var(--brand-rgb) / 0.5);
 }
 .cal-cell.selected {
   background: var(--brand-soft);
-  border-color: rgb(201 87 126 / 0.7);
+  border-color: rgb(var(--brand-rgb) / 0.7);
 }
 .cal-cell-day {
   font-size: 0.7rem;

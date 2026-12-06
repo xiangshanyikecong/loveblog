@@ -477,9 +477,9 @@ watch(
 }
 
 .discover-subtab.active {
-  background: rgb(201 87 126 / 0.18);
+  background: rgb(var(--brand-rgb) / 0.18);
   color: var(--text-soft);
-  border-color: rgb(201 87 126 / 0.45);
+  border-color: rgb(var(--brand-rgb) / 0.45);
 }
 
 .search-input {

@@ -403,7 +403,7 @@ async function submit() {
 }
 
 .composer-add:hover {
-  border-color: rgb(201 87 126 / 0.7);
+  border-color: rgb(var(--brand-rgb) / 0.7);
   color: var(--text-main);
 }
 
@@ -485,7 +485,7 @@ async function submit() {
   font-size: 0.9rem;
   font-weight: 600;
   cursor: pointer;
-  box-shadow: 0 8px 18px rgb(201 87 126 / 0.32);
+  box-shadow: 0 8px 18px rgb(var(--brand-rgb) / 0.32);
 }
 
 .composer-submit:disabled {

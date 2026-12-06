@@ -153,11 +153,11 @@ function onClick(event) {
 }
 .board-bg {
   fill: rgba(255, 255, 255, 0.72);
-  stroke: rgb(201 87 126 / 0.35);
+  stroke: rgb(var(--brand-rgb) / 0.35);
   stroke-width: 2;
 }
 .grid-line {
-  stroke: rgb(201 87 126 / 0.55);
+  stroke: rgb(var(--brand-rgb) / 0.55);
   stroke-width: 4;
   stroke-linecap: round;
 }
@@ -173,7 +173,7 @@ function onClick(event) {
 }
 .mark-x.last,
 .mark-o.last {
-  filter: drop-shadow(0 0 6px rgb(201 87 126 / ));
+  filter: drop-shadow(0 0 6px rgb(var(--brand-rgb) / ));
 }
 .win-cell {
   fill: rgba(52, 211, 153, 0.22);

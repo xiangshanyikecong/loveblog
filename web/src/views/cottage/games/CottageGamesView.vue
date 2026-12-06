@@ -310,7 +310,7 @@ onMounted(async () => {
 .recent-game {
   font-size: 0.7rem;
   color: var(--mint);
-  background: rgb(43 137 125 / 0.12);
+  background: rgb(var(--mint-rgb) / 0.12);
   border-radius: 6px;
   padding: 0.1rem 0.4rem;
   white-space: nowrap;

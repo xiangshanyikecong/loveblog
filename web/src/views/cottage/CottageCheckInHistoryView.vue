@@ -127,7 +127,7 @@ onMounted(() => loadPage(1));
 }
 
 .history-back:hover {
-  border-color: rgb(201 87 126 / 0.6);
+  border-color: rgb(var(--brand-rgb) / 0.6);
   color: var(--text-main);
 }
 
