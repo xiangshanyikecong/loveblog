@@ -341,6 +341,55 @@ describe("pending-logout visibility", () => {
   });
 });
 
+describe("expired-session notice rule", () => {
+  /** 拦截器注册的全局 401 处理（被动过期的真实入口，wipeOffline: false）。 */
+  const unauthorizedHandler = () => mocks.setUnauthorizedHandler.mock.calls.at(-1)?.[0];
+
+  it("only fires for a 401 that really ended the session", async () => {
+    const { shouldNotifyExpiredSession } = await loadAuth({});
+    const withExpired = (over = {}) =>
+      shouldNotifyExpiredSession({ status: 401, epochReason: "expired", ...over });
+
+    expect(withExpired()).toBe(true);
+    // 待登出窗口里回来的 401 不算过期：服务端会话可能还活着，那句提示会指错原因。
+    expect(withExpired({ logoutPending: true })).toBe(false);
+    expect(shouldNotifyExpiredSession({ status: 503, epochReason: "expired" })).toBe(false);
+    expect(shouldNotifyExpiredSession({ status: 401, epochReason: "logout" })).toBe(false);
+    expect(shouldNotifyExpiredSession({ status: 401, epochReason: "login" })).toBe(false);
+    // 调用方漏传参数（包括整个对象没传）时一律保持静默，不要凭空弹一句"会话已过期"。
+    expect(shouldNotifyExpiredSession()).toBe(false);
+    expect(shouldNotifyExpiredSession({ status: 401 })).toBe(false);
+  });
+
+  it("reads the reason straight off the store so view and tests cannot drift", async () => {
+    // 视图里喂进去的是 `auth.epochReason.value` 与 `isLogoutPending()` 的实际取值，
+    // 不是手写的字符串常量。两者一旦对不上（例如有人把 logout 的原因写成 "logged_out"），
+    // 上面那张真值表就只是在测一个没人在用的函数。
+    mocks.logoutApi.mockResolvedValue(undefined);
+    const { useAuth, isLogoutPending, shouldNotifyExpiredSession } = await loadAuth({
+      love_is_auth: "true",
+      love_role: "PartnerA",
+      love_uid: "uid-a",
+    });
+    const auth = useAuth();
+    const ask = () =>
+      shouldNotifyExpiredSession({
+        status: 401,
+        epochReason: auth.epochReason.value,
+        logoutPending: isLogoutPending(),
+      });
+
+    unauthorizedHandler()();
+    expect(ask()).toBe(true);
+
+    auth.setAuthToken("legacy", "PartnerA", { newSession: true });
+    expect(ask()).toBe(false);
+
+    await auth.logout();
+    expect(ask()).toBe(false);
+  });
+});
+
 describe("global 401 handler against the unsynced write queue", () => {
   /** 队列条数：直接读 IndexedDB 的 outbox 仓库，而不是在源码里找关键字。 */
   async function queuedWrites() {

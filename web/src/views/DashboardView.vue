@@ -264,7 +264,7 @@ import LoveClockDisplay from "../components/LoveClockDisplay.vue";
 import MessageBoard from "../components/MessageBoard.vue";
 import { fetchDashboard, fetchMemories, resolveAssetUrl } from "../lib/api";
 import { loadSnapshot, saveSnapshot } from "../lib/offline/snapshots";
-import { isLogoutPending, useAuth } from "../stores/auth";
+import { isLogoutPending, shouldNotifyExpiredSession, useAuth } from "../stores/auth";
 import { eventGradient, eventStatusText, parseError } from "../utils/helpers";
 
 const { t } = useI18n();
@@ -412,8 +412,13 @@ async function reloadDashboard({ retryAfterEpochChange = true } = {}) {
       // 用户"会话已过期"——拦截器只清状态不弹提示，parseError 对 401 给出的正是
       // errors.authExpired 那句，不弹就是他只能看到一片空白。
       // 光看状态码不够：用户主动登出（或换账号）后，在途的首页请求也会回一个 401，那时
-      // "退出"是他自己按的，再弹"会话已过期"就是误导。`epochReason` 记的就是这次差别。
-      if (error?.response?.status === 401 && epochReason.value === "expired" && !isLogoutPending()) {
+      // "退出"是他自己按的，再弹"会话已过期"就是误导。这条判据由 auth store 给出
+      // （`shouldNotifyExpiredSession`），用例覆盖它的真值表。
+      if (shouldNotifyExpiredSession({
+        status: error?.response?.status,
+        epochReason: epochReason.value,
+        logoutPending: isLogoutPending(),
+      })) {
         showMessage(parseError(error), "error");
       }
       await rerunForCurrentIdentity();

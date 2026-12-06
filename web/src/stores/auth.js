@@ -60,6 +60,18 @@ export function isLogoutPending() {
   }
 }
 
+/**
+ * 这次请求失败该不该对用户说"会话已过期"？
+ *
+ * 规则收在这里而不是抄在各调用点：状态码 401 不足以证明"会话是在这次请求里过期的"。
+ * 用户主动登出或换账号时代次同样会抬起来，在途请求随后回的 401 属于他自己按下的那一下，
+ * 再弹"会话已过期"就是误导；待登出窗口（墓碑还在、服务端会话往往仍活着）里回来的 401
+ * 更不该报过期。调用点见 `DashboardView.reloadDashboard` 的 catch。
+ */
+export function shouldNotifyExpiredSession({ status, epochReason: reason, logoutPending = false } = {}) {
+  return status === 401 && reason === "expired" && !logoutPending;
+}
+
 function completePendingLogout() {
   localStorage.removeItem(LOGOUT_PENDING_KEY);
 }
