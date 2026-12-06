@@ -1932,6 +1932,9 @@ class FrontendRegressionTests(unittest.TestCase):
         self.assertNotIn("setUnauthorizedHandler(clearAuthState)", auth_store)
         self.assertIn("wipeOffline = false } = {}", auth_store)
         self.assertIn("if (wipeOffline) {", auth_store)
+        # 下面比的是完整调用文本而不是 `disposeResources` 那一小截：显式登出那次
+        # 必须带上 `wipeOffline: true`，自 a118f6a 起源码里已没有只带 disposeResources
+        # 的写法。
         self.assertIn("clearAuthState({ disposeResources: true, wipeOffline: true })", auth_store)
         self.assertIn('localStorage.setItem(LOGOUT_PENDING_KEY, "true")', auth_store)
         self.assertIn("pendingLogoutPromise = logoutApi()", auth_store)
