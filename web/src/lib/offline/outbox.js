@@ -31,6 +31,7 @@
 // （带 X-Content-Password 头）不入队。
 
 import { computed, ref } from "vue";
+import { bindDraftToServerAid, resolveDraftServerAid } from "./drafts";
 import { offlineStore } from "./db";
 
 export const OUTBOX_MAX_ATTEMPTS = 8;
@@ -240,6 +241,10 @@ export async function enqueueFailedRequest(kind, config) {
     // 换账号。重放时必须确认当前登录者就是当初写这条的人，否则 A 的正文
     // 会以 B 的身份提交。
     ownerUid,
+    // 本次创作的本地句柄（编辑器路由作用域，如 "new"）。重放成功后服务端
+    // 才给出真实 id，靠它把「本地草稿 → 服务端资源」对上，后续写操作才不会
+    // 再 POST 一份副本。
+    localId: config.__outboxLocalId ? String(config.__outboxLocalId) : null,
     createdAt: Date.now(),
     attempts: 0,
     nextAttemptAt: 0,
@@ -291,11 +296,16 @@ async function drain() {
       // 之内"（发送本身的账号跳转竞态在 sender 那一跳，消不掉）。用 return
       // 而非 continue：换账号后旧账号的项本就选不到，15s 轮询会接手新账号。
       if (!belongsToCurrentAccount(item, currentUid())) return;
+      const target = await retargetResolvedArticle(item);
+      if (!target) return;
       try {
-        await replayItem(item);
-        await markDone(item);
+        const response = await replayItem(target);
+        // 创建类重放成功：服务端返回的 aid 是这次本地创作第一次拿到的真实
+        // id，记下来供编辑器与后续写操作使用，否则下次保存还会再建一篇。
+        await bindResolvedArticle(target, response?.data);
+        await markDone(target);
       } catch (error) {
-        const handled = await handleReplayFailure(item, error);
+        const handled = await handleReplayFailure(target, error);
         if (handled === "auth") {
           authPaused.value = true;
           return;
@@ -350,6 +360,70 @@ async function markDone(item) {
   pendingCount.value = await countPending();
 }
 
+/**
+ * 把重放拿到的服务端 aid 与这次本地创作的句柄对上（顺带迁移草稿键）。
+ * 只有创建类、且入队时带了 localId 的记录才需要。
+ */
+async function bindResolvedArticle(item, data) {
+  if (!item || item.kind !== "article.create" || !item.localId) return;
+  const serverId = data?.aid || null;
+  if (!serverId) return;
+  await bindDraftToServerAid(item.localId, serverId);
+}
+
+/**
+ * 创建类队列项的本地句柄已经解析出服务端 id（上一次重放成功，或幂等冲突
+ * 返回了既有资源）：这条还排着队的 POST 其实是在重复创建同一篇内容，改写
+ * 成对既有文章的 PUT。改写结果落回队列，免得每轮派发重算一遍。
+ */
+async function retargetResolvedArticle(item) {
+  if (item.kind !== "article.create" || !item.localId) return item;
+  const serverId = await resolveDraftServerAid(item.localId);
+  if (!serverId) return item;
+  const s = await store();
+  if (!s) return item;
+  const fresh = await s.get(item.id);
+  if (!fresh) return null;
+  const targetUrl = `/v1/articles/${serverId}`;
+  if (fresh.url === targetUrl) return fresh;
+  const rewritten = {
+    ...fresh,
+    kind: "article.update",
+    method: "PUT",
+    url: targetUrl,
+    idempotencyKey: null,
+    // 覆盖的是这次创作自己刚落到服务端的那一篇，不参与乐观锁：本地这份
+    // 内容更新，重放顺序即最终内容。
+    ifMatch: null,
+    lastError: null,
+  };
+  await s.put(rewritten);
+  return rewritten;
+}
+
+/**
+ * 幂等冲突里胜出者已经建好这篇文章（服务端直接给了 resource_id）。先把既有
+ * 文章取回来确认它确实存在且可读，确认成功才按「已完成」收尾——内容已经在
+ * 服务端了，标 conflict/dead 只会让用户重复处理。确认不下来（仍离线、资源
+ * 不存在、无权访问）就返回 null，退回原有的保留式 conflict。
+ */
+async function completeResolvedCreate(item, resourceId) {
+  try {
+    const response = await sender({
+      method: "GET",
+      url: `/v1/articles/${resourceId}`,
+      skipAuthInvalidation: true, // 同 replayItem：401 交给暂停逻辑，不清离线数据
+    });
+    if (response?.data?.aid == null) return null;
+  } catch (error) {
+    if (error?.response?.status === 401) return "auth";
+    return null;
+  }
+  await bindResolvedArticle(item, { aid: resourceId });
+  await markDone(item);
+  return "done";
+}
+
 async function handleReplayFailure(item, error) {
   const s = await store();
   if (!s) return "dead";
@@ -362,6 +436,13 @@ async function handleReplayFailure(item, error) {
   }
 
   if (status === 409 && error?.response?.data?.detail?.code === "idempotency_conflict") {
+    const detail = error.response.data.detail;
+    const resourceId = detail.resource_id || null;
+    const resourceType = detail.resource_type || "article";
+    if (item.kind === "article.create" && resourceId && resourceType === "article") {
+      const outcome = await completeResolvedCreate(item, resourceId);
+      if (outcome) return outcome;
+    }
     // 同一 key 的并发创建竞争：服务端已创建胜出的那条资源，本条是重复品。
     // 不能直接丢弃：胜出请求的文章已提交，但它的上传引用同步在另一个事务
     // 里，可能还没跑或失败。保留一次补同步机会——服务端的重放路径会幂等地
@@ -372,7 +453,7 @@ async function handleReplayFailure(item, error) {
         ...fresh,
         status: "conflict",
         lastError: "idempotency_conflict",
-        duplicateOf: error.response.data.detail.resource_id || null,
+        duplicateOf: resourceId,
       });
     }
     return "conflict";

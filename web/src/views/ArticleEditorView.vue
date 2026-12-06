@@ -241,8 +241,10 @@ import { editorRouteKey, isCurrentEditorSave } from '../utils/editorSave';
 import {
   draftIsWorthRestoring,
   draftMatchesSaved,
+  forgetDraftServerAid,
   loadArticleDraft,
   removeArticleDraft,
+  resolveDraftServerAid,
   saveArticleDraft,
 } from '../lib/offline/drafts';
 import { parseTags } from '../utils/helpers';
@@ -536,6 +538,32 @@ async function publish() {
   await saveArticle({ status: 'Published', notify: true });
 }
 
+/** 本次创作在本地（草稿键 / 写队列映射）里用的句柄。 */
+function draftScopeId() {
+  return article.value.aid || route.params.aid || 'new';
+}
+
+/**
+ * 认领离线创建重放后拿到的服务端 aid：把它接进当前缓冲，后续保存走更新分支。
+ *
+ * 只有本地还存在这次创作的草稿时才认领——映射可能属于早已关掉的会话，无脑
+ * 认领会把新写的一篇文章覆盖到旧文章上。认领即消费：映射随即删除。
+ */
+async function adoptResolvedServerAid(saveIdentity) {
+  if (article.value.aid) return;
+  const localId = draftScopeId();
+  const draft = await loadArticleDraft(localId);
+  if (!draft) return;
+  const serverAid = await resolveDraftServerAid(localId);
+  if (!serverAid) return;
+  article.value.aid = serverAid;
+  // 服务端版本以草稿记录的基版本为准；拿不到就不带 If-Match（本次保存覆盖）。
+  baseVersion.value = draft.baseVersion ?? null;
+  if (saveIdentity) saveIdentity.routeKey = editorRouteKey(serverAid);
+  await forgetDraftServerAid(localId);
+  await router.replace({ name: 'article-editor', params: { aid: serverAid } });
+}
+
 // 保存文章
 async function saveArticle({ status = article.value.status, notify = false } = {}) {
   if (saving.value) return false;
@@ -581,14 +609,19 @@ async function saveArticle({ status = article.value.status, notify = false } = {
     }
 
     let result;
+    if (!article.value.aid) {
+      // 上一次离线创建可能已经重放成功：服务端有文章了，只是当时没把 aid 回
+      // 到编辑器。先认领它，否则这次保存会再 POST 一篇重复的。
+      await adoptResolvedServerAid(saveIdentity);
+    }
     if (article.value.aid) {
       // 更新现有文章
       result = await updateArticle(article.value.aid, payload, {
         ifMatch: baseVersion.value
       });
     } else {
-      // 创建新文章
-      result = await createArticle(payload);
+      // 创建新文章（带上本地句柄，供离线重放后回写服务端 id）
+      result = await createArticle(payload, { localId: draftScopeId() });
       if (!saveStillCurrent(saveIdentity)) return false;
       article.value.aid = result.aid;
       saveIdentity.routeKey = editorRouteKey(result.aid);

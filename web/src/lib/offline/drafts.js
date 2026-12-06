@@ -22,12 +22,18 @@
 // 草稿以明文存储（与 Android 端 Room 本地库同一密级，见设计文档 §8），
 // 仅存标题/正文/封面地址等编辑态；访问密码字段永不落盘。
 
-import { offlineStore } from "./db";
+import { forgetIdMapping, lookupIdMapping, offlineStore, rememberIdMapping } from "./db";
 
 const DRAFT_PREFIX = "article:";
+const ARTICLE_ID_KIND = "article";
 
 export function draftKeyForArticle(aid) {
   return `${DRAFT_PREFIX}${aid || "new"}`;
+}
+
+/** 本地创作句柄：未落库的新文章统一用 "new"，与草稿键保持同构。 */
+function normalizeLocalAid(aid) {
+  return aid == null || aid === "" ? "new" : String(aid);
 }
 
 /**
@@ -130,4 +136,53 @@ export function draftMatchesSaved(draft, { title = null, content = null } = {}) 
     String(draft.title || "") === String(title || "") &&
     String(draft.content || "") === String(content || "")
   );
+}
+
+// ---- 本地草稿 → 服务端文章 id 的映射 ----
+//
+// 离线创建的文章要等写队列重放成功（或幂等冲突返回既有资源）才知道服务端 aid。
+// 在这段时间里编辑器仍然把这次创作当作"新建"，后续保存会继续 POST，队列里也
+// 会积出多条同内容的创建——结果就是重复入库。所以解析出服务端 id 之后，先把
+// 「草稿句柄 → 服务端 id」写进 IndexedDB，并把草稿键从 article:new 迁到
+// article:<aid>；编辑器和队列后续的写操作都按这个映射改走服务端真实 id。
+
+/** 记录映射并迁移草稿键；服务端 id 缺失或与本地句柄相同时什么都不做。 */
+export async function bindDraftToServerAid(localAid, serverAid) {
+  const from = normalizeLocalAid(localAid);
+  const to = serverAid == null || serverAid === "" ? null : String(serverAid);
+  if (!to || from === to) return false;
+  const mapped = await rememberIdMapping(ARTICLE_ID_KIND, from, to);
+  await moveArticleDraft(from, to);
+  return mapped;
+}
+
+/** 查这次本地创作最终落在服务端的哪个 aid；没有映射时返回 null。 */
+export async function resolveDraftServerAid(localAid) {
+  return lookupIdMapping(ARTICLE_ID_KIND, normalizeLocalAid(localAid));
+}
+
+/** 映射已被消费（编辑器已接管服务端 id）后删除，避免认领给下一次新建。 */
+export async function forgetDraftServerAid(localAid) {
+  return forgetIdMapping(ARTICLE_ID_KIND, normalizeLocalAid(localAid));
+}
+
+/** 把草稿从 from 键搬到 to 键；两边都有时以更新的一份为准，源键让位。 */
+async function moveArticleDraft(fromAid, toAid) {
+  const fromKey = draftKeyForArticle(fromAid);
+  const toKey = draftKeyForArticle(toAid);
+  if (fromKey === toKey) return false;
+  const store = await offlineStore("drafts");
+  if (!store) return false;
+  try {
+    const source = await store.get(fromKey);
+    if (!source) return false;
+    const target = await store.get(toKey);
+    if (!target || (source.updatedAt || 0) >= (target.updatedAt || 0)) {
+      await store.put({ ...source, key: toKey, aid: toAid || null });
+    }
+    await store.delete(fromKey);
+    return true;
+  } catch {
+    return false;
+  }
 }

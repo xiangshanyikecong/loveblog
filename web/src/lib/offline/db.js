@@ -21,7 +21,7 @@
 // - drafts:    P0 写作草稿（keyPath: key）
 // - outbox:    P1 离线写入队列（keyPath: id, autoIncrement）
 // - snapshots: P2 只读快照（keyPath: key）
-// - meta:      杂项游标/计数
+// - meta:      杂项游标/计数，以及「本地句柄 → 服务端资源 id」映射
 //
 // 隐私边界（同一设计文档 §8）：本库绝不写入「一起听」（R8.4 永不持久化）、
 // 密码保护内容、聊天 E2EE 明文/密钥信封。登出时由 wipeOfflineData() 清库。
@@ -67,6 +67,62 @@ export async function offlineStore(storeName, mode = "readwrite") {
   const db = await getDb();
   if (!db) return null;
   return db.transaction(storeName, mode).objectStore(storeName);
+}
+
+// ---- 本地句柄 → 服务端资源 id 的映射（meta 仓库）----
+//
+// 离线创建的写入在重放成功后才拿到服务端 id（幂等冲突时也由服务端直接告知）。
+// 没有这张表，编辑器和队列里后续的写操作会一直用"本地占位"再 POST 一份，
+// 结果就是同一篇内容重复入库。key 形如 `idmap:article:new`，与草稿键同构，
+// 便于人工排查。
+
+function idMappingKey(kind, localId) {
+  return `idmap:${kind}:${localId}`;
+}
+
+/** 记录一条映射；localId/serverId 缺任一都视为无效写入（返回 false）。 */
+export async function rememberIdMapping(kind, localId, serverId) {
+  if (!kind || !localId || !serverId) return false;
+  const store = await offlineStore("meta");
+  if (!store) return false;
+  try {
+    await store.put({
+      key: idMappingKey(kind, localId),
+      kind,
+      localId,
+      serverId,
+      updatedAt: Date.now(),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 查本地句柄对应的服务端 id；没有映射或存储不可用时返回 null。 */
+export async function lookupIdMapping(kind, localId) {
+  if (!kind || !localId) return null;
+  const store = await offlineStore("meta", "readonly");
+  if (!store) return null;
+  try {
+    const record = await store.get(idMappingKey(kind, localId));
+    return record?.serverId ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** 删除映射（本地句柄已被服务端 id 取代、不再需要重定向时）。 */
+export async function forgetIdMapping(kind, localId) {
+  if (!kind || !localId) return false;
+  const store = await offlineStore("meta");
+  if (!store) return false;
+  try {
+    await store.delete(idMappingKey(kind, localId));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** 仅测试用：丢弃缓存的连接，让下一次访问按当前 IndexedDB 工厂重开。 */

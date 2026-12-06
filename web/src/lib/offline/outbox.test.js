@@ -20,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IDBFactory } from "fake-indexeddb";
 
 import { offlineStore, resetOfflineDbForTests } from "./db";
+import { resolveDraftServerAid } from "./drafts";
 import {
   enqueueFailedRequest,
   flushOutbox,
@@ -41,6 +42,18 @@ function httpError(status, data = {}) {
   const error = new Error(`HTTP ${status}`);
   error.response = { status, data, config: {} };
   return error;
+}
+
+/** 一次「离线新建文章」的请求配置：__outboxLocalId 是编辑器的本地创作句柄。 */
+function articleCreateConfig(key, title) {
+  return {
+    method: "post",
+    url: "/v1/articles",
+    data: JSON.stringify({ title, blocks: [] }),
+    headers: { "Content-Type": "application/json", "Idempotency-Key": key },
+    __outboxKey: key,
+    __outboxLocalId: "new",
+  };
 }
 
 /** 直接写一条队列记录，用来构造正常入队路径产不出的形态（如无归属旧数据）。 */
@@ -485,5 +498,112 @@ describe("outbox replay engine", () => {
     expect(items).toHaveLength(1);
     expect(items[0].id).toBe(id);
     expect(items[0].status).toBe("dead");
+  });
+
+  it("binds a replayed article creation to the server id it returned", async () => {
+    // 离线创建第一次拿到服务端 aid 的时刻就是重放成功这一刻。不记下来，
+    // 编辑器与队列后续的写操作还会按"新建"再 POST 一篇。
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
+    await enqueueFailedRequest(matchQueueable("post", "/v1/articles"), articleCreateConfig("k-1", "离线新建"));
+    const send = vi.fn().mockResolvedValue({ data: { aid: "aa" } });
+    setOutboxSender(send);
+
+    await flushOutbox();
+
+    expect(await listOutboxItems()).toHaveLength(0);
+    expect(await resolveDraftServerAid("new")).toBe("aa");
+  });
+
+  it("completes an idempotency conflict once the existing article resolves", async () => {
+    // 同 key 并发创建：服务端 409 带上胜出者的 resource_id。确认得到那篇文章
+    // 就按「已完成」收尾（内容已在服务端），并记下本地句柄的映射，而不是
+    // 留一条死信/冲突让用户重复处理。
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
+    await enqueueFailedRequest(matchQueueable("post", "/v1/articles"), articleCreateConfig("k-race", "离线新建"));
+    const send = vi.fn((config) => {
+      if (config.method === "GET") return Promise.resolve({ data: { aid: "aa", version: 3 } });
+      return Promise.reject(
+        httpError(409, {
+          detail: { code: "idempotency_conflict", resource_type: "article", resource_id: "aa" },
+        }),
+      );
+    });
+    setOutboxSender(send);
+
+    await flushOutbox();
+
+    expect(await listOutboxItems()).toHaveLength(0);
+    expect(await resolveDraftServerAid("new")).toBe("aa");
+    const probe = send.mock.calls.find(([config]) => config.method === "GET");
+    expect(probe[0].url).toBe("/v1/articles/aa");
+    expect(probe[0].skipAuthInvalidation).toBe(true);
+  });
+
+  it("pauses instead of completing when resolving the conflict hits 401", async () => {
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
+    await enqueueFailedRequest(matchQueueable("post", "/v1/articles"), articleCreateConfig("k-401", "离线新建"));
+    const send = vi.fn((config) => {
+      if (config.method === "GET") return Promise.reject(httpError(401));
+      return Promise.reject(
+        httpError(409, {
+          detail: { code: "idempotency_conflict", resource_type: "article", resource_id: "aa" },
+        }),
+      );
+    });
+    setOutboxSender(send);
+
+    await flushOutbox();
+
+    expect(outboxState.authPaused.value).toBe(true);
+    const items = await listOutboxItems();
+    expect(items).toHaveLength(1);
+    expect(items[0].status).toBe("pending");
+    expect(await resolveDraftServerAid("new")).toBeNull();
+  });
+
+  it("keeps the reviewable conflict when the existing article cannot be confirmed", async () => {
+    // 仍离线 / 资源已不存在：不能凭空认定同步完成，保留 conflict 让用户看到。
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
+    await enqueueFailedRequest(matchQueueable("post", "/v1/articles"), articleCreateConfig("k-404", "离线新建"));
+    const send = vi.fn((config) => {
+      if (config.method === "GET") return Promise.reject(httpError(404, { detail: "gone" }));
+      return Promise.reject(
+        httpError(409, {
+          detail: { code: "idempotency_conflict", resource_type: "article", resource_id: "aa" },
+        }),
+      );
+    });
+    setOutboxSender(send);
+
+    await flushOutbox();
+
+    const items = await listOutboxItems();
+    expect(items).toHaveLength(1);
+    expect(items[0].status).toBe("conflict");
+    expect(items[0].duplicateOf).toBe("aa");
+    expect(await resolveDraftServerAid("new")).toBeNull();
+  });
+
+  it("retargets a later queued creation to the resolved article instead of duplicating", async () => {
+    // 第一条创建已经落到 aa；用户继续离线编辑又排了一条创建。第二条必须改打
+    // 那篇既有文章，否则重放会在服务端多出一篇同源的重复内容。
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
+    await enqueueFailedRequest(matchQueueable("post", "/v1/articles"), articleCreateConfig("k-a", "第一版"));
+    setOutboxSender(vi.fn().mockResolvedValue({ data: { aid: "aa" } }));
+    await flushOutbox();
+    expect(await resolveDraftServerAid("new")).toBe("aa");
+
+    await enqueueFailedRequest(matchQueueable("post", "/v1/articles"), articleCreateConfig("k-b", "第二版"));
+    const send = vi.fn().mockResolvedValue({ data: {} });
+    setOutboxSender(send);
+    await flushOutbox();
+
+    expect(send).toHaveBeenCalledTimes(1);
+    const config = send.mock.calls[0][0];
+    expect(config.method).toBe("PUT");
+    expect(config.url).toBe("/v1/articles/aa");
+    expect(config.headers["Idempotency-Key"]).toBeUndefined();
+    expect(JSON.parse(config.data).title).toBe("第二版");
+    expect(await listOutboxItems()).toHaveLength(0);
   });
 });
