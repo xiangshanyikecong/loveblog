@@ -240,8 +240,11 @@ import { confirmDialog, alertDialog, choiceDialog } from '../lib/dialog';
 import { editorRouteKey, isCurrentEditorSave } from '../utils/editorSave';
 import {
   draftIsWorthRestoring,
+  draftMatchesSaved,
+  forgetDraftServerAid,
   loadArticleDraft,
   removeArticleDraft,
+  resolveDraftServerAid,
   saveArticleDraft,
 } from '../lib/offline/drafts';
 import { parseTags } from '../utils/helpers';
@@ -312,7 +315,7 @@ async function loadArticle() {
     editRevision = 0;
     hasUnsavedChanges.value = false;
     lastSaved.value = null;
-    await maybeRestoreLocalDraft(null, null, generation);
+    await maybeRestoreLocalDraft(null, {}, generation);
     return;
   }
 
@@ -338,7 +341,12 @@ async function loadArticle() {
     serverUpdatedAt.value = data.updated_at || null;
     editRevision = 0;
     hasUnsavedChanges.value = false;
-    await maybeRestoreLocalDraft(aid, data.updated_at || null, generation);
+    // 恢复判定按版本与内容标识，不再拿本地时钟和服务端时间比大小。
+    await maybeRestoreLocalDraft(aid, {
+      serverVersion: baseVersion.value,
+      savedTitle: article.value.title,
+      savedContent: article.value.content,
+    }, generation);
   } catch (_error) {
     if (generation !== loadGeneration) return;
     await alertDialog(t('articleEditor.loadFailed'));
@@ -380,13 +388,14 @@ function scheduleLocalDraft() {
 }
 
 /**
- * 加载完成后检查本地草稿：比服务端已知版本新时提示恢复。恢复会把标题/
- * 正文/封面回填进编辑器并标记未保存，后续保存走既有 If-Match 冲突流程。
+ * 加载完成后检查本地草稿：草稿的基版本与服务端当前版本不同、或版本相同但
+ * 内容确实不同时才提示恢复。恢复会把标题/正文/封面回填进编辑器并标记未保存，
+ * 后续保存走既有 If-Match 冲突流程。
  */
-async function maybeRestoreLocalDraft(aid, updatedIso, generation) {
+async function maybeRestoreLocalDraft(aid, serverState, generation) {
   const draft = await loadArticleDraft(aid);
   if (generation !== loadGeneration) return;
-  if (!draft || !draftIsWorthRestoring(draft, updatedIso)) return;
+  if (!draft || !draftIsWorthRestoring(draft, serverState)) return;
   const time = new Date(draft.updatedAt).toLocaleString();
   const restore = await confirmDialog(
     t('articleEditor.localDraftFound', { time }),
@@ -529,6 +538,32 @@ async function publish() {
   await saveArticle({ status: 'Published', notify: true });
 }
 
+/** 本次创作在本地（草稿键 / 写队列映射）里用的句柄。 */
+function draftScopeId() {
+  return article.value.aid || route.params.aid || 'new';
+}
+
+/**
+ * 认领离线创建重放后拿到的服务端 aid：把它接进当前缓冲，后续保存走更新分支。
+ *
+ * 只有本地还存在这次创作的草稿时才认领——映射可能属于早已关掉的会话，无脑
+ * 认领会把新写的一篇文章覆盖到旧文章上。认领即消费：映射随即删除。
+ */
+async function adoptResolvedServerAid(saveIdentity) {
+  if (article.value.aid) return;
+  const localId = draftScopeId();
+  const draft = await loadArticleDraft(localId);
+  if (!draft) return;
+  const serverAid = await resolveDraftServerAid(localId);
+  if (!serverAid) return;
+  article.value.aid = serverAid;
+  // 服务端版本以草稿记录的基版本为准；拿不到就不带 If-Match（本次保存覆盖）。
+  baseVersion.value = draft.baseVersion ?? null;
+  if (saveIdentity) saveIdentity.routeKey = editorRouteKey(serverAid);
+  await forgetDraftServerAid(localId);
+  await router.replace({ name: 'article-editor', params: { aid: serverAid } });
+}
+
 // 保存文章
 async function saveArticle({ status = article.value.status, notify = false } = {}) {
   if (saving.value) return false;
@@ -574,14 +609,19 @@ async function saveArticle({ status = article.value.status, notify = false } = {
     }
 
     let result;
+    if (!article.value.aid) {
+      // 上一次离线创建可能已经重放成功：服务端有文章了，只是当时没把 aid 回
+      // 到编辑器。先认领它，否则这次保存会再 POST 一篇重复的。
+      await adoptResolvedServerAid(saveIdentity);
+    }
     if (article.value.aid) {
       // 更新现有文章
       result = await updateArticle(article.value.aid, payload, {
         ifMatch: baseVersion.value
       });
     } else {
-      // 创建新文章
-      result = await createArticle(payload);
+      // 创建新文章（带上本地句柄，供离线重放后回写服务端 id）
+      result = await createArticle(payload, { localId: draftScopeId() });
       if (!saveStillCurrent(saveIdentity)) return false;
       article.value.aid = result.aid;
       saveIdentity.routeKey = editorRouteKey(result.aid);
@@ -616,10 +656,17 @@ async function saveArticle({ status = article.value.status, notify = false } = {
     }
     lastSaved.value = new Date().toLocaleTimeString();
 
-    // 服务端保存成功：本地草稿完成使命，两个 key 都清理（创建成功会从
-    // article:new 迁移到 article:<aid>）。
-    await removeArticleDraft(article.value.aid);
-    await removeArticleDraft(null);
+    // 服务端保存成功：本地草稿只有在"内容与这次落盘的一致、且请求发出后没有
+    // 新的编辑修订"时才清理。保存期间用户继续输入时，防抖写进去的那份草稿比
+    // 刚保存的内容更新，是唯一副本——无条件删就等于丢稿，必须留着可恢复。
+    // 创建成功会把草稿键从 article:new 迁到 article:<aid>，两个键各自判断。
+    for (const draftAid of new Set([article.value.aid, null])) {
+      if (editRevision !== savedRevision) break;
+      const stored = await loadArticleDraft(draftAid);
+      if (!stored) continue;
+      if (!draftMatchesSaved(stored, { title: payload.title, content })) continue;
+      await removeArticleDraft(draftAid);
+    }
 
     if (notify) await alertDialog(status === 'Published' ? t('articleEditor.publishSuccess') : t('articleEditor.saveSuccess'));
     return true;

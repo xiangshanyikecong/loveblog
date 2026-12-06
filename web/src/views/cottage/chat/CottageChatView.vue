@@ -1308,14 +1308,30 @@ function saveDraftToStorage() {
   }
 }
 
+function parseDraftRecord(raw) {
+  try {
+    const data = JSON.parse(raw);
+    return {
+      draft: String(data?.draft || ""),
+      futureAtInput: String(data?.futureAtInput || "")
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+function applyDraftRecord(record) {
+  draft.value = record.draft;
+  futureAtInput.value = record.futureAtInput;
+}
+
 function restoreDraftFromStorage() {
   if (typeof window === "undefined") return;
   try {
     const raw = window.localStorage.getItem(CHAT_DRAFT_STORAGE_KEY());
     if (!raw) return;
-    const data = JSON.parse(raw);
-    draft.value = String(data?.draft || "");
-    futureAtInput.value = String(data?.futureAtInput || "");
+    const record = parseDraftRecord(raw);
+    if (record) applyDraftRecord(record);
   } catch (_) {
     /* ignore */
   }
@@ -1334,6 +1350,9 @@ function removeLegacyDraftKey() {
 // 或丢弃并清理旧记录。取消/关闭对话框则保留旧记录，下次进入再问。
 async function migrateLegacyDraft() {
   if (typeof window === "undefined") return;
+  // love_uid 还没落盘时不要动旧记录：saveDraftToStorage 此时会退回 anonymous
+  // key，等于把上一个账号的草稿记到「无人认领」的桶里。等 fetchMe 成功后再问。
+  if (!window.localStorage.getItem("love_uid")) return;
   let raw = null;
   try {
     raw = window.localStorage.getItem(LEGACY_CHAT_DRAFT_STORAGE_KEY);
@@ -1341,12 +1360,7 @@ async function migrateLegacyDraft() {
     return;
   }
   if (!raw) return;
-  let legacy = null;
-  try {
-    legacy = JSON.parse(raw);
-  } catch (_) {
-    legacy = null;
-  }
+  const legacy = parseDraftRecord(raw);
   const legacyDraft = String(legacy?.draft || "");
   if (!legacyDraft.trim()) {
     removeLegacyDraftKey();

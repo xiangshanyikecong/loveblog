@@ -28,10 +28,13 @@
 // - 网络类失败按 1s/5s/15s/30s/60s/120s 退避重试，超过 8 次转死信。
 //
 // 隐私边界：队列只存 JSON 载荷，不存 FormData/媒体；密码保护内容的写入
-// （带 X-Content-Password 头）不入队。
+// 不入队。判定不看请求头（作者/伴侣保存受保护文章时并不带
+// X-Content-Password），而是看载荷本身是否声明受保护或携带访问密码。
 
 import { computed, ref } from "vue";
+import { bindDraftToServerAid, resolveDraftServerAid } from "./drafts";
 import { offlineStore } from "./db";
+import { isProtectedContentPayload } from "./snapshots";
 
 export const OUTBOX_MAX_ATTEMPTS = 8;
 const BACKOFF_MS = [1000, 5000, 15000, 30000, 60000, 120000];
@@ -155,13 +158,17 @@ export async function listOutboxItems() {
 async function nextDispatchable() {
   const s = await store();
   if (!s) return null;
+  const items = await s.getAll();
+  // 归属账号必须在**读完队列之后**才取：`store()`/`getAll()` 都是异步的，
+  // 等待期间换账号登录（LoginView.completeLogin 会清掉这个 key）会让先取到
+  // 的旧 uid 把上一个账号的项选出来。
   const uid = currentUid();
-  const items = (await s.getAll()).filter(
+  const dispatchable = items.filter(
     (item) => item.status === "pending" && belongsToCurrentAccount(item, uid),
   );
-  items.sort((a, b) => a.id - b.id);
+  dispatchable.sort((a, b) => a.id - b.id);
   const now = Date.now();
-  return items.find((item) => (item.nextAttemptAt || 0) <= now) || null;
+  return dispatchable.find((item) => (item.nextAttemptAt || 0) <= now) || null;
 }
 
 /**
@@ -175,7 +182,12 @@ async function nextDispatchable() {
  * 它们会留在队列里由用户手动处理，或随登出清库消失。
  */
 function belongsToCurrentAccount(item, uid) {
-  if (item.ownerUid == null) return uid == null;
+  // 无归属记录一律不派发。`uid == null` 时放行等于把"身份未知"当成"匿名"：
+  // 换账号登录会把 love_outbox_uid 清成 null（LoginView.completeLogin），
+  // 那一刻这些旧记录就会用新会话被发出去。入队与认领都早已拒绝无 uid 的
+  // 写入，这里关掉最后一个出口。
+  if (item.ownerUid == null) return false;
+  if (uid == null) return false; // 身份尚未验证（未登录 / /me 失败）：一律不发
   return item.ownerUid === uid;
 }
 
@@ -205,6 +217,28 @@ function scheduleRetry() {
 
 // ---- 入队（由 api.js 拦截器调用） ----
 
+/**
+ * 载荷是否声明了密码保护（或直接携带访问密码）。
+ *
+ * 判定只看**数据本身**，不看请求头：作者与伴侣保存自己的受保护内容时前端
+ * 根本不带 X-Content-Password，靠头判定等于没判。访问密码一旦进 IndexedDB
+ * 就是明文躺在本机（见 drafts.js「访问密码字段永不落盘」），所以这类写入
+ * 整条拒绝入队，联网后由用户重发。
+ */
+function payloadMarksProtectedContent(data) {
+  let body = data;
+  if (typeof body === "string") {
+    try {
+      body = JSON.parse(body);
+    } catch {
+      return false;
+    }
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return false;
+  if (typeof body.password === "string" && body.password.trim()) return true;
+  return isProtectedContentPayload(body);
+}
+
 export async function enqueueFailedRequest(kind, config) {
   const s = await store();
   if (!s) return null;
@@ -212,6 +246,7 @@ export async function enqueueFailedRequest(kind, config) {
   if (typeof FormData !== "undefined" && config.data instanceof FormData) return null;
   const headers = config.headers || {};
   if (headers["X-Content-Password"] || headers["x-content-password"]) return null;
+  if (payloadMarksProtectedContent(config.data)) return null;
 
   // 归属账号必须在**入队当时**就确定。没有确定 uid 的写入一律不入队：
   // 这类记录之后无法证明属于谁，若被当成匿名放行或事后认领给某个账号，
@@ -231,6 +266,10 @@ export async function enqueueFailedRequest(kind, config) {
     // 换账号。重放时必须确认当前登录者就是当初写这条的人，否则 A 的正文
     // 会以 B 的身份提交。
     ownerUid,
+    // 本次创作的本地句柄（编辑器路由作用域，如 "new"）。重放成功后服务端
+    // 才给出真实 id，靠它把「本地草稿 → 服务端资源」对上，后续写操作才不会
+    // 再 POST 一份副本。
+    localId: config.__outboxLocalId ? String(config.__outboxLocalId) : null,
     createdAt: Date.now(),
     attempts: 0,
     nextAttemptAt: 0,
@@ -277,11 +316,21 @@ async function drain() {
         lastQueueEmptyAt.value = Date.now();
         return;
       }
+      // 发送前按**当前**账号复验一次归属。选单与发出之间隔着 IndexedDB 的
+      // await，换账号登录可能正好落在里面；复验把窗口收窄到"同一次同步代码
+      // 之内"（发送本身的账号跳转竞态在 sender 那一跳，消不掉）。用 return
+      // 而非 continue：换账号后旧账号的项本就选不到，15s 轮询会接手新账号。
+      if (!belongsToCurrentAccount(item, currentUid())) return;
+      const target = await retargetResolvedArticle(item);
+      if (!target) return;
       try {
-        await replayItem(item);
-        await markDone(item);
+        const response = await replayItem(target);
+        // 创建类重放成功：服务端返回的 aid 是这次本地创作第一次拿到的真实
+        // id，记下来供编辑器与后续写操作使用，否则下次保存还会再建一篇。
+        await bindResolvedArticle(target, response?.data);
+        await markDone(target);
       } catch (error) {
-        const handled = await handleReplayFailure(item, error);
+        const handled = await handleReplayFailure(target, error);
         if (handled === "auth") {
           authPaused.value = true;
           return;
@@ -336,6 +385,92 @@ async function markDone(item) {
   pendingCount.value = await countPending();
 }
 
+/**
+ * 把重放拿到的服务端 aid 与这次本地创作的句柄对上（顺带迁移草稿键）。
+ * 只有创建类、且入队时带了 localId 的记录才需要。
+ */
+async function bindResolvedArticle(item, data) {
+  if (!item || item.kind !== "article.create" || !item.localId) return;
+  const serverId = data?.aid || null;
+  if (!serverId) return;
+  await bindDraftToServerAid(item.localId, serverId);
+}
+
+/**
+ * 创建类队列项的本地句柄已经解析出服务端 id（上一次重放成功，或幂等冲突
+ * 返回了既有资源）：这条还排着队的 POST 其实是在重复创建同一篇内容，改写
+ * 成对既有文章的 PUT。改写结果落回队列，免得每轮派发重算一遍。
+ */
+async function retargetResolvedArticle(item) {
+  if (item.kind !== "article.create" || !item.localId) return item;
+  const serverId = await resolveDraftServerAid(item.localId);
+  if (!serverId) return item;
+  const s = await store();
+  if (!s) return item;
+  const fresh = await s.get(item.id);
+  if (!fresh) return null;
+  const targetUrl = `/v1/articles/${serverId}`;
+  if (fresh.url === targetUrl) return fresh;
+  const rewritten = {
+    ...fresh,
+    kind: "article.update",
+    method: "PUT",
+    url: targetUrl,
+    idempotencyKey: null,
+    // 覆盖的是这次创作自己刚落到服务端的那一篇，不参与乐观锁：本地这份
+    // 内容更新，重放顺序即最终内容。
+    ifMatch: null,
+    lastError: null,
+  };
+  await s.put(rewritten);
+  return rewritten;
+}
+
+/**
+ * 幂等冲突里胜出者已经建好这篇文章（服务端直接给了 resource_id）。先把既有
+ * 文章取回来确认它确实存在且可读，确认成功才按「已完成」收尾——内容已经在
+ * 服务端了，标 conflict/dead 只会让用户重复处理。确认不下来（仍离线、资源
+ * 不存在、无权访问）就返回 null，退回原有的保留式 conflict。
+ */
+async function completeResolvedCreate(item, resourceId) {
+  try {
+    const response = await sender({
+      method: "GET",
+      url: `/v1/articles/${resourceId}`,
+      skipAuthInvalidation: true, // 同 replayItem：401 交给暂停逻辑，不清离线数据
+    });
+    if (response?.data?.aid == null) return null;
+  } catch (error) {
+    if (error?.response?.status === 401) return "auth";
+    return null;
+  }
+  await bindResolvedArticle(item, { aid: resourceId });
+  await markDone(item);
+  return "done";
+}
+
+/**
+ * 统一的退避重试记账：累加 attempts、写下一次尝试时间，累计超过上限转死信。
+ * 所有"这次没成、下次再试"的分支都必须走这里——否则队列每 2 秒空转一轮，
+ * 永远到不了死信，用户也看不到失败原因（409 消歧的 GET 失败就是这种情形）。
+ */
+async function recordRetry(item, error) {
+  const s = await store();
+  if (!s) return "retry";
+  const fresh = await s.get(item.id);
+  if (!fresh) return "done";
+  const status = error?.response?.status;
+  const lastError = error?.message || (status ? `HTTP ${status}` : "network error");
+  const attempts = (fresh.attempts || 0) + 1;
+  if (attempts >= OUTBOX_MAX_ATTEMPTS) {
+    await s.put({ ...fresh, attempts, status: "dead", lastError });
+    return "dead";
+  }
+  const delay = BACKOFF_MS[Math.min(attempts - 1, BACKOFF_MS.length - 1)];
+  await s.put({ ...fresh, attempts, nextAttemptAt: Date.now() + delay, lastError });
+  return "retry";
+}
+
 async function handleReplayFailure(item, error) {
   const s = await store();
   if (!s) return "dead";
@@ -348,6 +483,13 @@ async function handleReplayFailure(item, error) {
   }
 
   if (status === 409 && error?.response?.data?.detail?.code === "idempotency_conflict") {
+    const detail = error.response.data.detail;
+    const resourceId = detail.resource_id || null;
+    const resourceType = detail.resource_type || "article";
+    if (item.kind === "article.create" && resourceId && resourceType === "article") {
+      const outcome = await completeResolvedCreate(item, resourceId);
+      if (outcome) return outcome;
+    }
     // 同一 key 的并发创建竞争：服务端已创建胜出的那条资源，本条是重复品。
     // 不能直接丢弃：胜出请求的文章已提交，但它的上传引用同步在另一个事务
     // 里，可能还没跑或失败。保留一次补同步机会——服务端的重放路径会幂等地
@@ -358,7 +500,7 @@ async function handleReplayFailure(item, error) {
         ...fresh,
         status: "conflict",
         lastError: "idempotency_conflict",
-        duplicateOf: error.response.data.detail.resource_id || null,
+        duplicateOf: resourceId,
       });
     }
     return "conflict";
@@ -380,19 +522,7 @@ async function handleReplayFailure(item, error) {
   }
 
   // 网络类 / 5xx：退避重试；累计 8 次尝试仍失败转死信。
-  const attempts = (fresh.attempts || 0) + 1;
-  if (attempts >= OUTBOX_MAX_ATTEMPTS) {
-    await s.put({ ...fresh, attempts, status: "dead", lastError: error?.message || "network error" });
-    return "dead";
-  }
-  const delay = BACKOFF_MS[Math.min(attempts - 1, BACKOFF_MS.length - 1)];
-  await s.put({
-    ...fresh,
-    attempts,
-    nextAttemptAt: Date.now() + delay,
-    lastError: error?.message || (status ? `HTTP ${status}` : "network error"),
-  });
-  return "retry";
+  return recordRetry(item, error);
 }
 
 /**
@@ -414,9 +544,10 @@ async function handleUpdateConflict(item) {
   } catch (error) {
     // 401 说明会话已失效：必须让队列整体暂停等重新登录，否则会每 2 秒
     // 重试一次 PUT+GET 空转（skipAuthInvalidation 已挡住全局处理，这里
-    // 就得自己回 "auth"）。其余失败（离线/5xx）按可重试处理。
+    // 就得自己回 "auth"）。其余失败（离线/5xx）同样按普通退避记账，
+    // 不能直接回 "retry"：那样 attempts 永远不涨，8 次上限形同虚设。
     if (error?.response?.status === 401) return "auth";
-    return "retry";
+    return recordRetry(item, error);
   }
 
   const expected = safeParse(item.body) || {};
@@ -462,6 +593,9 @@ export async function overwriteConflict(item) {
   if (!s) return;
   const fresh = await s.get(item.id);
   if (!fresh) return;
+  // 「覆盖服务端」是写操作：先确认归属，否则会拿当前会话去改别人名下的
+  // 资源（无归属记录同样拒绝，理由同 retryDeadItem）。
+  if (!belongsToCurrentAccount(fresh, currentUid())) return;
   try {
     const response = await sender({
       method: "GET",
@@ -490,6 +624,9 @@ export async function retryDeadItem(item) {
   if (!s) return;
   const fresh = await s.get(item.id);
   if (!fresh) return;
+  // 面板操作同样受归属约束：否则把别人的（或归属不明的）死信项置回
+  // pending，就等于把它交给当前账号重放。
+  if (!belongsToCurrentAccount(fresh, currentUid())) return;
   await s.put({ ...fresh, status: "pending", attempts: 0, nextAttemptAt: 0, lastError: null });
   pendingCount.value = await countPending();
   flushOutbox();

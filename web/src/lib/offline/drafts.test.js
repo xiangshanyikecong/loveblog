@@ -22,12 +22,15 @@ import { IDBFactory } from "fake-indexeddb";
 import { resetOfflineDbForTests } from "./db";
 
 import {
+  bindDraftToServerAid,
   draftIsWorthRestoring,
   draftKeyForArticle,
+  draftMatchesSaved,
+  forgetDraftServerAid,
   loadArticleDraft,
   removeArticleDraft,
+  resolveDraftServerAid,
   saveArticleDraft,
-  updatedAtToMs,
 } from "./drafts";
 
 // 每个用例独立一份 IndexedDB，避免用例间串数据。
@@ -78,40 +81,145 @@ describe("article draft persistence", () => {
 });
 
 describe("draft restore decision", () => {
-  const NOW = Date.parse("2026-09-27T12:00:00Z");
-
-  it("restores when the server timestamp is unknown", () => {
-    const draft = { updatedAt: NOW - 86400000 };
-    expect(draftIsWorthRestoring(draft, null)).toBe(true);
-    expect(draftIsWorthRestoring(draft, "not-a-date")).toBe(true);
+  it("restores when the server version is unknown (new article / offline load)", () => {
+    const draft = { title: "t", content: "c", baseVersion: 3 };
+    expect(draftIsWorthRestoring(draft, {})).toBe(true);
+    expect(draftIsWorthRestoring(draft, { serverVersion: null })).toBe(true);
   });
 
-  it("restores when the draft is newer than the server copy", () => {
-    const draft = { updatedAt: NOW, serverUpdatedAt: "2026-09-26T12:00:00Z" };
-    expect(draftIsWorthRestoring(draft, "2026-09-26T12:00:00Z")).toBe(true);
+  it("restores when the draft is based on a different server version", () => {
+    // 草稿的 baseVersion 与服务端当前版本不同：无法证明草稿已包含服务端的
+    // 改动，必须提示恢复（保存时由 If-Match 走冲突流程）。
+    const draft = { title: "t", content: "c", baseVersion: 4 };
+    expect(
+      draftIsWorthRestoring(draft, { serverVersion: 7, savedTitle: "t", savedContent: "c" }),
+    ).toBe(true);
   });
 
-  it("restores when the server is unchanged since the draft started", () => {
-    const serverIso = "2026-09-27T10:00:00Z";
-    const draft = { updatedAt: Date.parse("2026-09-27T09:00:00Z"), serverUpdatedAt: serverIso };
-    expect(draftIsWorthRestoring(draft, serverIso)).toBe(true);
+  it("restores when the version matches but the content differs", () => {
+    const draft = { title: "t", content: "改了没来得及保存", baseVersion: 7 };
+    expect(
+      draftIsWorthRestoring(draft, { serverVersion: 7, savedTitle: "t", savedContent: "旧内容" }),
+    ).toBe(true);
   });
 
-  it("skips the restore prompt when the server changed after the draft", () => {
-    const draft = { updatedAt: Date.parse("2026-09-27T09:00:00Z"), serverUpdatedAt: "2026-09-27T08:00:00Z" };
-    expect(draftIsWorthRestoring(draft, "2026-09-27T11:00:00Z")).toBe(false);
+  it("skips the prompt when the draft is exactly what the server already has", () => {
+    const draft = { title: "t", content: "same", baseVersion: 7 };
+    expect(
+      draftIsWorthRestoring(draft, { serverVersion: 7, savedTitle: "t", savedContent: "same" }),
+    ).toBe(false);
   });
 
-  it("treats a missing draft as nothing to restore", () => {
-    expect(draftIsWorthRestoring(null, "2026-09-27T11:00:00Z")).toBe(false);
+  it("ignores client-vs-server clock skew", () => {
+    // 判定不再依赖时间戳：本地时钟被调到过去或未来都不改变结论。
+    const behindClock = {
+      title: "t",
+      content: "新内容",
+      baseVersion: 5,
+      updatedAt: Date.parse("2020-01-01T00:00:00Z"),
+      serverUpdatedAt: "2026-09-27T08:00:00Z",
+    };
+    expect(
+      draftIsWorthRestoring(behindClock, {
+        serverVersion: 9,
+        savedTitle: "t",
+        savedContent: "旧内容",
+      }),
+    ).toBe(true);
+
+    const aheadClock = {
+      title: "t",
+      content: "same",
+      baseVersion: 9,
+      updatedAt: Date.parse("2099-01-01T00:00:00Z"),
+      serverUpdatedAt: "2026-09-27T08:00:00Z",
+    };
+    expect(
+      draftIsWorthRestoring(aheadClock, { serverVersion: 9, savedTitle: "t", savedContent: "same" }),
+    ).toBe(false);
+  });
+
+  it("treats a missing or empty draft as nothing to restore", () => {
+    expect(draftIsWorthRestoring(null, { serverVersion: 3 })).toBe(false);
+    expect(draftIsWorthRestoring(undefined, {})).toBe(false);
+    expect(
+      draftIsWorthRestoring({ title: "  ", content: "", baseVersion: 1 }, { serverVersion: 9 }),
+    ).toBe(false);
   });
 });
 
-describe("updatedAtToMs", () => {
-  it("parses ISO timestamps and rejects junk", () => {
-    expect(updatedAtToMs("2026-09-27T00:00:00Z")).toBe(Date.parse("2026-09-27T00:00:00Z"));
-    expect(updatedAtToMs(undefined)).toBe(0);
-    expect(updatedAtToMs("")).toBe(0);
-    expect(updatedAtToMs("junk")).toBe(0);
+describe("draft cleanup guard after a successful save", () => {
+  it("matches only the exact title and content that were saved", () => {
+    expect(draftMatchesSaved({ title: "t", content: "c" }, { title: "t", content: "c" })).toBe(true);
+  });
+
+  it("rejects a draft holding edits newer than the saved revision", () => {
+    // 保存请求发出后用户继续输入，防抖写进去的草稿比刚落盘的内容新——
+    // 这份是唯一副本，判定必须为 false，编辑器才不会删键。
+    expect(
+      draftMatchesSaved({ title: "t", content: "c 之后又改的" }, { title: "t", content: "c" }),
+    ).toBe(false);
+    expect(draftMatchesSaved({ title: "改了标题", content: "c" }, { title: "t", content: "c" })).toBe(
+      false,
+    );
+  });
+
+  it("rejects a missing draft instead of pretending it matches", () => {
+    expect(draftMatchesSaved(null, { title: "t", content: "c" })).toBe(false);
+    expect(draftMatchesSaved(undefined, {})).toBe(false);
+  });
+
+  it("round-trips through IndexedDB: newest draft wins", async () => {
+    await saveArticleDraft({ aid: 11, title: "t", content: "c" });
+    await saveArticleDraft({ aid: 11, title: "t", content: "c 之后又改的" });
+
+    const stored = await loadArticleDraft(11);
+    expect(draftMatchesSaved(stored, { title: "t", content: "c" })).toBe(false);
+    expect(draftMatchesSaved(stored, { title: "t", content: "c 之后又改的" })).toBe(true);
+  });
+});
+
+describe("local draft -> server article id mapping", () => {
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 2));
+
+  it("records the mapping and moves the draft key", async () => {
+    await saveArticleDraft({ aid: null, title: "t", content: "离线写的正文" });
+
+    expect(await bindDraftToServerAid("new", "aa")).toBe(true);
+    expect(await resolveDraftServerAid("new")).toBe("aa");
+    expect(await loadArticleDraft("new")).toBeNull();
+
+    const moved = await loadArticleDraft("aa");
+    expect(moved.content).toBe("离线写的正文");
+    expect(moved.aid).toBe("aa");
+  });
+
+  it("keeps the newer copy when the server key already has a draft", async () => {
+    await saveArticleDraft({ aid: null, title: "t", content: "旧的" });
+    await tick();
+    await saveArticleDraft({ aid: "aa", title: "t", content: "更新的" });
+
+    await bindDraftToServerAid("new", "aa");
+
+    expect(await loadArticleDraft("new")).toBeNull();
+    expect((await loadArticleDraft("aa")).content).toBe("更新的");
+  });
+
+  it("ignores a binding without a server id and forgets on demand", async () => {
+    await saveArticleDraft({ aid: null, title: "t", content: "c" });
+    expect(await bindDraftToServerAid("new", null)).toBe(false);
+    expect(await resolveDraftServerAid("new")).toBeNull();
+
+    await bindDraftToServerAid("new", "aa");
+    expect(await resolveDraftServerAid("new")).toBe("aa");
+
+    await forgetDraftServerAid("new");
+    expect(await resolveDraftServerAid("new")).toBeNull();
+  });
+
+  it("treats a missing local handle as the same 'new' scope", async () => {
+    await bindDraftToServerAid(null, "zz");
+    expect(await resolveDraftServerAid("new")).toBe("zz");
+    expect(await resolveDraftServerAid(undefined)).toBe("zz");
   });
 });
