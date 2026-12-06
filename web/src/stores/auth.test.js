@@ -216,6 +216,32 @@ describe("auth epoch and passive invalidation", () => {
     expect(previousAccountUid()).toBe("uid-a");
   });
 
+  it("clears the previous account's chat drafts when a different account logs in", async () => {
+    // 共享电脑上的典型顺序：A 的会话过期（只摘身份，内容原地留着）→ B 直接登录。
+    // 这时 love_uid 已经空了，换人判定只剩 love_last_uid 可依据；判定一旦成立，
+    // A 的草稿也必须一起抹掉——那些 key 在 localStorage 里，清 IndexedDB 的
+    // `wipeOfflineData()` 够不着它们。
+    const { useAuth, previousAccountUid, wipeAfterAccountSwitch } = await loadAuth({
+      love_is_auth: "true",
+      love_role: "PartnerA",
+      love_uid: "uid-a",
+      love_last_uid: "uid-a",
+      "love_cottage_chat_draft_v1:uid-a": JSON.stringify({ draft: "A 没发出去的话", futureAtInput: "" }),
+    });
+    // 全局 401 处理是在 useAuth() 里绑定的，先把它挂上。
+    useAuth();
+
+    unauthorizedHandler()();
+    expect(previousAccountUid()).toBe("uid-a");
+    expect(wipeAfterAccountSwitch(previousAccountUid(), "uid-b")).toBe(true);
+    expect(localStorage.getItem("love_cottage_chat_draft_v1:uid-a")).toBeNull();
+
+    // 同一个人重新登录：判定不成立，草稿原样保住。
+    localStorage.setItem("love_cottage_chat_draft_v1:uid-b", JSON.stringify({ draft: "B 的话" }));
+    expect(wipeAfterAccountSwitch("uid-b", "uid-b")).toBe(false);
+    expect(localStorage.getItem("love_cottage_chat_draft_v1:uid-b")).toContain("B 的话");
+  });
+
   it("keeps account-scoped chat drafts on passive expiry and drops them on explicit logout", async () => {
     // 会话过期只是"暂时没身份"，同一个人重新登录后还要接着用；聊天草稿和写队列
     // 一样，服务端没有第二份。只有主动登出（这台电脑可能交给下一个人）才清。

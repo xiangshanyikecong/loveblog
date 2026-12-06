@@ -103,8 +103,30 @@ export function previousAccountUid() {
  * 边界得成立。是不是同一个人只有 `/v1/auth/me` 回来的 uid 能证明，所以判定放在那里，
  * 前一个账号的标识取自 `previousAccountUid()`（含被动过期后仍然可读的备用标记）。
  */
+/**
+ * 抹掉本机所有按账号分 key 的聊天草稿（`love_cottage_chat_draft_v1:*`）。
+ *
+ * 这些草稿只活在 localStorage 里，服务端没有第二份，而 `wipeOfflineData()` 清的是
+ * IndexedDB（drafts/outbox/snapshots/meta）——够不着它们。所以"这台电脑要交给下一个
+ * 人"的两条路都必须显式清一次：主动登出与换账号登录。会话过期不走这里，那是同一个人
+ * 只是暂时没身份，他重新登录后还要接着把那句话发出去。
+ */
+export function clearAccountScopedDrafts() {
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith("love_cottage_chat_draft_v1:")) {
+        localStorage.removeItem(key);
+      }
+    }
+  } catch (_) {
+    // 存储不可用时静默跳过。
+  }
+}
+
 export function wipeAfterAccountSwitch(previousUid, newUid) {
   if (!previousUid || !newUid || previousUid === newUid) return false;
+  // 判定成立 = 这台设备的前任换了，IndexedDB 与 localStorage 两侧都要收干净。
+  clearAccountScopedDrafts();
   wipeOfflineData().catch(() => {});
   notifyServiceWorkerClearCache();
   return true;
@@ -209,16 +231,7 @@ export function useAuth() {
     // 话不要了"——草稿和写队列一样，服务端没有第二份。共享电脑上的换人清理由
     // `wipeAfterAccountSwitch()` 负责，那条路才有"确定换了人"的依据。
     if (wipeOffline) {
-      try {
-        const keys = Object.keys(localStorage);
-        for (const key of keys) {
-          if (key.startsWith("love_cottage_chat_draft_v1:")) {
-            localStorage.removeItem(key);
-          }
-        }
-      } catch (_) {
-        // 存储不可用时静默跳过。
-      }
+      clearAccountScopedDrafts();
     }
     // 隐私边界与数据保全能给到的最大公约数（§6.2 / §7）：
     // - **主动登出**（`logout()` 传 wipeOffline: true）→ 清空本机离线数据（草稿/
