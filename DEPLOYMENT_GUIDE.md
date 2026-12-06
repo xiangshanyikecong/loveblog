@@ -464,9 +464,10 @@ docker-compose -f docker-compose.prod.yml exec postgres psql -U love love_node -
    ./deploy.sh --build
    ```
 
-   > 省略 `--build` 对这类站点不是"少构建一次"，而是**换掉 Web 镜像**：`deploy.sh:473`
-   > 会 `pull` 全部服务，`:542` 再 `up -d --remove-orphans` 一起重建，预构建的 Web 镜像
-   > 在 Actions 里已把 API 地址固化成 `/api`（`docker-compose.prod.yml:175-177`），
+   > 省略 `--build` 对这类站点不是"少构建一次"，而是**换掉 Web 镜像**：脚本的拉取一步会
+   > `$COMPOSE -f docker-compose.prod.yml pull` 全部服务，末尾再 `up -d --remove-orphans`
+   > 一起重建，而预构建的 Web 镜像在 Actions 里已把 API 地址固化成 `/api`
+   > （`docker-compose.prod.yml` 中 `VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}` 那段注释就是这条），
    > 于是自定义的后端地址被静默丢弃，页面开始请求错误的接口。此前"只更新 backend"的
    > 写法不会碰 Web 容器，现在仅启用 FCM 也会连带把 Web 换掉——因此这里显式保留
    > `--build`。只想重启而不改镜像时，带 `--build` 同样安全，代价是一次本地构建。
