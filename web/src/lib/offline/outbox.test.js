@@ -19,13 +19,15 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IDBFactory } from "fake-indexeddb";
 
-import { resetOfflineDbForTests } from "./db";
+import { offlineStore, resetOfflineDbForTests } from "./db";
 import {
   enqueueFailedRequest,
   flushOutbox,
   listOutboxItems,
   matchQueueable,
   outboxState,
+  overwriteConflict,
+  retryDeadItem,
   setOutboxSender,
 } from "./outbox";
 
@@ -39,6 +41,26 @@ function httpError(status, data = {}) {
   const error = new Error(`HTTP ${status}`);
   error.response = { status, data, config: {} };
   return error;
+}
+
+/** 直接写一条队列记录，用来构造正常入队路径产不出的形态（如无归属旧数据）。 */
+async function seedOutboxItem(overrides = {}) {
+  const s = await offlineStore("outbox");
+  return s.add({
+    kind: "moment.create",
+    method: "POST",
+    url: "/v1/timeline",
+    body: JSON.stringify({ content: "升级前遗留的无归属写入" }),
+    contentType: "application/json",
+    ifMatch: null,
+    idempotencyKey: "legacy-key",
+    createdAt: Date.now(),
+    attempts: 0,
+    nextAttemptAt: 0,
+    lastError: null,
+    status: "pending",
+    ...overrides,
+  });
 }
 
 beforeEach(async () => {
@@ -334,5 +356,134 @@ describe("outbox replay engine", () => {
     await flushOutbox();
     expect(send).toHaveBeenCalledTimes(1);
     expect(await listOutboxItems()).toHaveLength(0);
+  });
+
+  it("never dispatches an ownerless legacy record even when no account is confirmed", async () => {
+    // 归属不明的记录（升级前写入）不能因为"当前也没有 uid"就被当成匿名放行：
+    // 换账号登录会先把 love_outbox_uid 清成 null，那一刻它正好匹配上，于是
+    // 上一个账号的内容会用新会话提交。
+    await seedOutboxItem(); // 无 ownerUid
+    globalThis.localStorage.removeItem("love_outbox_uid");
+    const send = vi.fn().mockResolvedValue({ data: {} });
+    setOutboxSender(send);
+
+    await flushOutbox();
+
+    expect(send).not.toHaveBeenCalled();
+    const items = await listOutboxItems();
+    expect(items).toHaveLength(1);
+    expect(items[0].status).toBe("pending");
+  });
+
+  it("never adopts an ownerless legacy record for a later signed-in account", async () => {
+    await seedOutboxItem();
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-b");
+    const send = vi.fn().mockResolvedValue({ data: {} });
+    setOutboxSender(send);
+
+    await flushOutbox();
+
+    expect(send).not.toHaveBeenCalled();
+    const items = await listOutboxItems();
+    expect(items).toHaveLength(1);
+    expect(items[0].ownerUid).toBeUndefined();
+    expect(items[0].status).toBe("pending");
+  });
+
+  it("keeps queued writes ineligible while the account is unverified", async () => {
+    // /v1/auth/me 失败后两个 uid key 都保持为空：此时队列里的写入必须一条
+    // 都不发，否则就等于用"未验证的身份"提交了别人的内容。
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
+    await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
+      method: "post",
+      url: "/v1/timeline",
+      data: JSON.stringify({ content: "A 在 /me 失败前排队的写入" }),
+      headers: {},
+    });
+    globalThis.localStorage.removeItem("love_outbox_uid");
+    const send = vi.fn().mockResolvedValue({ data: {} });
+    setOutboxSender(send);
+
+    await flushOutbox();
+
+    expect(send).not.toHaveBeenCalled();
+    const items = await listOutboxItems();
+    expect(items).toHaveLength(1);
+    expect(items[0].status).toBe("pending");
+  });
+
+  it("re-checks ownership at dispatch time when the account switches mid-drain", async () => {
+    // nextDispatchable 读 uid 与真正发出之间还有 await。让账号在"选单之后、
+    // 发送之前"翻掉：发送前的复验必须拦住这条属于 A 的写入。
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
+    await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
+      method: "post",
+      url: "/v1/timeline",
+      data: JSON.stringify({ content: "A 写的正文" }),
+      headers: {},
+    });
+
+    const send = vi.fn().mockResolvedValue({ data: {} });
+    setOutboxSender(send);
+
+    const storage = globalThis.localStorage;
+    let uidReads = 0;
+    vi.spyOn(storage, "getItem").mockImplementation((key) => {
+      if (key !== "love_outbox_uid") return storage._data.get(key) ?? null;
+      uidReads += 1;
+      // 第 1 次读发生在 nextDispatchable 的归属过滤里（选到 A 的项），
+      // 之后账号已经换成 B。
+      return uidReads === 1 ? "uid-a" : "uid-b";
+    });
+
+    await flushOutbox();
+
+    expect(send).not.toHaveBeenCalled();
+    const items = await listOutboxItems();
+    expect(items).toHaveLength(1);
+    expect(items[0].status).toBe("pending");
+  });
+
+  it("refuses queue-panel actions on records owned by another account", async () => {
+    // 面板里的「重试」「覆盖服务端」会把记录重新推上派发路径，同样要过归属
+    // 这道门，否则等于把手动操作当成绕过校验的后门。
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
+    await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
+      method: "post",
+      url: "/v1/timeline",
+      data: JSON.stringify({ content: "A 的写入" }),
+      headers: {},
+    });
+    const [mine] = await listOutboxItems();
+
+    const send = vi.fn().mockResolvedValue({ data: {} });
+    setOutboxSender(send);
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-b");
+
+    await retryDeadItem(mine);
+    await overwriteConflict(mine);
+    await flushOutbox();
+
+    expect(send).not.toHaveBeenCalled();
+    const items = await listOutboxItems();
+    expect(items).toHaveLength(1);
+    expect(items[0].status).toBe("pending");
+  });
+
+  it("refuses to re-queue an ownerless record through the panel", async () => {
+    const id = await seedOutboxItem({ status: "dead" });
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-b");
+    const send = vi.fn().mockResolvedValue({ data: {} });
+    setOutboxSender(send);
+    const [orphan] = await listOutboxItems();
+
+    await retryDeadItem(orphan);
+    await flushOutbox();
+
+    expect(send).not.toHaveBeenCalled();
+    const items = await listOutboxItems();
+    expect(items).toHaveLength(1);
+    expect(items[0].id).toBe(id);
+    expect(items[0].status).toBe("dead");
   });
 });

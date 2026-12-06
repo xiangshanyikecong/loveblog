@@ -155,13 +155,17 @@ export async function listOutboxItems() {
 async function nextDispatchable() {
   const s = await store();
   if (!s) return null;
+  const items = await s.getAll();
+  // 归属账号必须在**读完队列之后**才取：`store()`/`getAll()` 都是异步的，
+  // 等待期间换账号登录（LoginView.completeLogin 会清掉这个 key）会让先取到
+  // 的旧 uid 把上一个账号的项选出来。
   const uid = currentUid();
-  const items = (await s.getAll()).filter(
+  const dispatchable = items.filter(
     (item) => item.status === "pending" && belongsToCurrentAccount(item, uid),
   );
-  items.sort((a, b) => a.id - b.id);
+  dispatchable.sort((a, b) => a.id - b.id);
   const now = Date.now();
-  return items.find((item) => (item.nextAttemptAt || 0) <= now) || null;
+  return dispatchable.find((item) => (item.nextAttemptAt || 0) <= now) || null;
 }
 
 /**
@@ -175,7 +179,12 @@ async function nextDispatchable() {
  * 它们会留在队列里由用户手动处理，或随登出清库消失。
  */
 function belongsToCurrentAccount(item, uid) {
-  if (item.ownerUid == null) return uid == null;
+  // 无归属记录一律不派发。`uid == null` 时放行等于把"身份未知"当成"匿名"：
+  // 换账号登录会把 love_outbox_uid 清成 null（LoginView.completeLogin），
+  // 那一刻这些旧记录就会用新会话被发出去。入队与认领都早已拒绝无 uid 的
+  // 写入，这里关掉最后一个出口。
+  if (item.ownerUid == null) return false;
+  if (uid == null) return false; // 身份尚未验证（未登录 / /me 失败）：一律不发
   return item.ownerUid === uid;
 }
 
@@ -277,6 +286,11 @@ async function drain() {
         lastQueueEmptyAt.value = Date.now();
         return;
       }
+      // 发送前按**当前**账号复验一次归属。选单与发出之间隔着 IndexedDB 的
+      // await，换账号登录可能正好落在里面；复验把窗口收窄到"同一次同步代码
+      // 之内"（发送本身的账号跳转竞态在 sender 那一跳，消不掉）。用 return
+      // 而非 continue：换账号后旧账号的项本就选不到，15s 轮询会接手新账号。
+      if (!belongsToCurrentAccount(item, currentUid())) return;
       try {
         await replayItem(item);
         await markDone(item);
@@ -462,6 +476,9 @@ export async function overwriteConflict(item) {
   if (!s) return;
   const fresh = await s.get(item.id);
   if (!fresh) return;
+  // 「覆盖服务端」是写操作：先确认归属，否则会拿当前会话去改别人名下的
+  // 资源（无归属记录同样拒绝，理由同 retryDeadItem）。
+  if (!belongsToCurrentAccount(fresh, currentUid())) return;
   try {
     const response = await sender({
       method: "GET",
@@ -490,6 +507,9 @@ export async function retryDeadItem(item) {
   if (!s) return;
   const fresh = await s.get(item.id);
   if (!fresh) return;
+  // 面板操作同样受归属约束：否则把别人的（或归属不明的）死信项置回
+  // pending，就等于把它交给当前账号重放。
+  if (!belongsToCurrentAccount(fresh, currentUid())) return;
   await s.put({ ...fresh, status: "pending", attempts: 0, nextAttemptAt: 0, lastError: null });
   pendingCount.value = await countPending();
   flushOutbox();
