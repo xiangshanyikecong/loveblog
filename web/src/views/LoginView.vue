@@ -105,7 +105,7 @@ import { useI18n } from "vue-i18n";
 import { CircleCheck, LogIn } from "@lucide/vue";
 import { api } from "../lib/api";
 import { parseError } from "../utils/helpers";
-import { useAuth, wipeAfterAccountSwitch } from "../stores/auth";
+import { previousAccountUid, rememberLastUid, useAuth, wipeAfterAccountSwitch } from "../stores/auth";
 import { resumeOutboxAfterAuth } from "../lib/offline/outbox";
 
 const { t } = useI18n();
@@ -145,9 +145,11 @@ async function completeLogin(payload) {
   // 不会被当成别人的。等 /me 成功后再写回正确 uid。
   // 摘 key 之前先把旧 uid 抄下来：会话过期后的"同一个人重新登录"必须保住他还没
   // 同步出去的队列与草稿（§6.2），只有确认换了别人才清库（下面的 wipeAfterAccountSwitch）。
+  // 用 previousAccountUid() 而不是直接读 love_uid：A 的会话被动过期时 love_uid 已被删，
+  // 那份标识只剩 love_last_uid，直接读 love_uid 会让"过期后换人登录"认不出换过人。
   let previousUid = null;
   try {
-    previousUid = window.localStorage.getItem("love_uid");
+    previousUid = previousAccountUid();
     window.localStorage.removeItem("love_outbox_uid");
     window.localStorage.removeItem("love_uid");
   } catch (_) {
@@ -160,6 +162,7 @@ async function completeLogin(payload) {
     if (me?.data?.uid) {
       window.localStorage.setItem("love_uid", me.data.uid);
       window.localStorage.setItem("love_outbox_uid", me.data.uid);
+      rememberLastUid(me.data.uid);
       // 换了人 = 这台电脑上的隐私边界重新生效，主动登出之外唯一允许清库的一条路。
       wipeAfterAccountSwitch(previousUid, me.data.uid);
     }

@@ -15,7 +15,11 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { IDBFactory } from "fake-indexeddb";
+
+import { offlineStore, resetOfflineDbForTests } from "../lib/offline/db";
 
 const mocks = vi.hoisted(() => ({
   fetchMe: vi.fn(),
@@ -193,6 +197,25 @@ describe("auth epoch and passive invalidation", () => {
     expect(auth.token.value).toBe("legacy");
   });
 
+  it("keeps a readable previous-account marker after a passive expiry", async () => {
+    // 过期后换人登录也要能认出"换了人"——`wipeAfterAccountSwitch` 的判据就是它，
+    // 而被动过期会把 love_uid 摘掉。备份标记必须活过清场，并且指向刚失效的那个账号。
+    mocks.fetchMe.mockResolvedValue({ uid: "uid-a", role: "PartnerA" });
+    const { useAuth, previousAccountUid } = await loadAuth({
+      love_is_auth: "true",
+      love_role: "PartnerA",
+    });
+    const auth = useAuth();
+
+    await expect(auth.initAuth()).resolves.toBe(true);
+    expect(localStorage.getItem("love_last_uid")).toBe("uid-a");
+
+    unauthorizedHandler()();
+
+    expect(localStorage.getItem("love_uid")).toBeNull();
+    expect(previousAccountUid()).toBe("uid-a");
+  });
+
   it("keeps account-scoped chat drafts on passive expiry and drops them on explicit logout", async () => {
     // 会话过期只是"暂时没身份"，同一个人重新登录后还要接着用；聊天草稿和写队列
     // 一样，服务端没有第二份。只有主动登出（这台电脑可能交给下一个人）才清。
@@ -210,5 +233,74 @@ describe("auth epoch and passive invalidation", () => {
     mocks.logoutApi.mockResolvedValueOnce(undefined);
     await auth.logout();
     expect(localStorage.getItem("love_cottage_chat_draft_v1:uid-a")).toBeNull();
+  });
+});
+
+describe("global 401 handler against the unsynced write queue", () => {
+  /** 队列条数：直接读 IndexedDB 的 outbox 仓库，而不是在源码里找关键字。 */
+  async function queuedWrites() {
+    const store = await offlineStore("outbox");
+    if (!store) return -1;
+    return (await store.getAll()).length;
+  }
+
+  async function waitUntil(predicate, timeoutMs = 1500) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (await predicate()) return true;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    return false;
+  }
+
+  it("keeps queued writes when the registered 401 handler fires and clears them on logout", async () => {
+    // 这条用例专门补"只断言源码字符串"挡不住的回归：`wipeOfflineData()` 一旦被挪出
+    // `if (wipeOffline)`，字符串断言照样通过，而用户离线期间排队的正文会在一次普通
+    // 401 后被删光。这里走拦截器注册的那个处理函数（被动过期的真实入口），查的是
+    // 队列在库里的实际条数；再用主动登出作对照，确认那条路确实清库。
+    globalThis.indexedDB = new IDBFactory();
+    await resetOfflineDbForTests();
+
+    const { useAuth } = await loadAuth({
+      love_is_auth: "true",
+      love_role: "PartnerA",
+      love_uid: "uid-a",
+      love_outbox_uid: "uid-a",
+    });
+    const auth = useAuth();
+
+    const store = await offlineStore("outbox");
+    await store.add({
+      kind: "article.create",
+      method: "POST",
+      url: "/v1/articles",
+      body: JSON.stringify({ title: "离线写的文章", blocks: [] }),
+      contentType: "application/json",
+      ifMatch: null,
+      idempotencyKey: "k-survive-401",
+      resourceKey: "article:new",
+      ownerUid: "uid-a",
+      createdAt: Date.now(),
+      attempts: 0,
+      nextAttemptAt: 0,
+      lastError: null,
+      status: "pending",
+    });
+    expect(await queuedWrites()).toBe(1);
+
+    const handler = mocks.setUnauthorizedHandler.mock.calls.at(-1)?.[0];
+    expect(typeof handler).toBe("function");
+    handler();
+
+    // 身份标记被摘掉（会话确实失效了），但待重放的内容一条都不能少。
+    expect(localStorage.getItem("love_uid")).toBeNull();
+    expect(localStorage.getItem("love_outbox_uid")).toBeNull();
+    expect(auth.token.value).toBe("");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(await queuedWrites()).toBe(1);
+
+    mocks.logoutApi.mockResolvedValueOnce(undefined);
+    await auth.logout();
+    expect(await waitUntil(async () => (await queuedWrites()) === 0)).toBe(true);
   });
 });
