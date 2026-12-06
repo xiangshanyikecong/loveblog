@@ -449,12 +449,16 @@ docker-compose -f docker-compose.prod.yml exec postgres psql -U love love_node -
    # Windows PowerShell
    (Get-Content serviceAccountKey.json -Raw | ConvertFrom-Json | ConvertTo-Json -Compress -Depth 100)
    ```
-3. 编辑 `.env`（与 `docker-compose.prod.yml` 同目录）：
+3. 追加到 `.env.production`（与 `docker-compose.prod.yml` 同目录，即生产栈实际读取的那个文件；仓库里另有本地开发用的 `.env`，改它不会生效，缺失时先 `cp .env.production.example .env.production`）：
    ```env
    FCM_PUSH_ENABLED=true
    FCM_SERVICE_ACCOUNT_JSON=<上一步得到的单行 JSON>
    ```
-4. 重启：`docker compose -f docker-compose.prod.yml up -d`
+4. 重启：必须把生产环境文件显式交给 Compose，否则 `${FCM_PUSH_ENABLED:-false}` 取的是默认值 `false`，推送静默关闭：
+   ```bash
+   docker compose --env-file .env.production -f docker-compose.prod.yml up -d backend
+   ```
+   用独立的 `docker-compose` v1 二进制时同理：`docker-compose --env-file .env.production -f docker-compose.prod.yml up -d backend`。`deploy.sh` 里的 `$COMPOSE` 已经固定带上 `--env-file .env.production`（`deploy.sh:192`、`:194`），手敲时必须自己补上这个参数。
 5. 验证：登录后访问 `GET /v1/push/status`，`fcm.runtime_ready` 应为 `true`。
 
 > ⚠️ 服务账号私钥是敏感凭据，只放在服务器上；`FCM_SERVICE_ACCOUNT_FILE` 需要把文件挂载进容器，生产 compose 默认只透传 `FCM_SERVICE_ACCOUNT_JSON`。
