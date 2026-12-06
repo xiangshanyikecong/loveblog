@@ -454,16 +454,28 @@ docker-compose -f docker-compose.prod.yml exec postgres psql -U love love_node -
    FCM_PUSH_ENABLED=true
    FCM_SERVICE_ACCOUNT_JSON=<上一步得到的单行 JSON>
    ```
-4. 重新部署（注意：这一步不只是重启）：直接执行部署脚本，不要手敲 compose 命令
+4. 重新部署（注意：这一步不只是重启）：直接执行部署脚本，不要手敲 compose 命令。**用哪条命令取决于本站首次部署用的是哪条**：
 
    ```bash
+   # 预构建镜像版（默认，未自定义 VITE_API_BASE_URL）
    ./deploy.sh
+
+   # 源码版，或自定义过 VITE_API_BASE_URL / 无法访问 ghcr.io —— 必须保留 --build
+   ./deploy.sh --build
    ```
 
+   > 省略 `--build` 对这类站点不是"少构建一次"，而是**换掉 Web 镜像**：脚本的拉取一步会
+   > `$COMPOSE -f docker-compose.prod.yml pull` 全部服务，末尾再 `up -d --remove-orphans`
+   > 一起重建，而预构建的 Web 镜像在 Actions 里已把 API 地址固化成 `/api`
+   > （`docker-compose.prod.yml` 中 `VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}` 那段注释就是这条），
+   > 于是自定义的后端地址被静默丢弃，页面开始请求错误的接口。此前"只更新 backend"的
+   > 写法不会碰 Web 容器，现在仅启用 FCM 也会连带把 Web 换掉——因此这里显式保留
+   > `--build`。只想重启而不改镜像时，带 `--build` 同样安全，代价是一次本地构建。
+   >
    > `deploy.sh` 逐行解析 `.env.production` 并 `export`（`deploy.sh:200-215`），值按字面处理；
    > 而 `docker compose --env-file` 会对**未加引号**的值做 `$NAME` 展开——
    > 密码里含 `$` 时两者结果不同（例如 `longpassword$FOO` 在 `$FOO` 未定义时
-   > 会被 Compose 截成 `longpassword`）。脚本还校验了必需变量与变量名合法性，
+   > 会被 Compose 截成 `longpassword`），backend 重启后就连不上数据库了。脚本还校验了必需变量与变量名合法性，
    > 并锁定 `-f docker-compose.prod.yml`，避免误打到开发栈；`$COMPOSE` 也固定带上
    > `--env-file .env.production`（`deploy.sh:192`、`:194`），少了这个参数
    > `${FCM_PUSH_ENABLED:-false}` 取默认值 `false`，推送会静默关闭。
