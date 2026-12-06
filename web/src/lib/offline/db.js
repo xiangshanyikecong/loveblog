@@ -33,6 +33,21 @@ export const OFFLINE_DB_VERSION = 1;
 
 let dbPromise = null;
 
+/**
+ * 当前账号标识（`stores/auth.js` 在 `GET /v1/auth/me` 成功后写入、登出即删）。
+ *
+ * 草稿键与快照键都要拼上它（设计文档 §4.2）：IndexedDB 是**整台浏览器共享**的，
+ * 不带账号段的记录会在换账号后被下一个人读到。取不到 uid 时返回 null，调用方
+ * 按「身份未知」处理——宁可这次不落盘，也不能把内容记到不明的人名下。
+ */
+export function currentAccountUid() {
+  try {
+    return globalThis.localStorage?.getItem("love_uid") || null;
+  } catch {
+    return null;
+  }
+}
+
 function getDb() {
   // SSR / 隐私模式兜底：没有 indexedDB 时所有上层调用静默 no-op。
   if (typeof indexedDB === "undefined") return Promise.resolve(null);
@@ -73,24 +88,37 @@ export async function offlineStore(storeName, mode = "readwrite") {
 //
 // 离线创建的写入在重放成功后才拿到服务端 id（幂等冲突时也由服务端直接告知）。
 // 没有这张表，编辑器和队列里后续的写操作会一直用"本地占位"再 POST 一份，
-// 结果就是同一篇内容重复入库。key 形如 `idmap:article:new`，与草稿键同构，
-// 便于人工排查。
+// 结果就是同一篇内容重复入库。key 形如 `idmap:article:uid:<love_uid>:new`，
+// 与草稿键同构，便于人工排查。
+//
+// **键里必须带账号段**：这张表决定"这次本地创作最终落在服务端的哪篇文章"。
+// A 离线写了篇新文章、映射还没被消费就换账号，若 B 打开编辑器命中 A 的映射，
+// B 的后续保存会被改写成 PUT /v1/articles/<A 的文章>——直接改到别人名下。
 
-function idMappingKey(kind, localId) {
-  return `idmap:${kind}:${localId}`;
+const UID_SEGMENT = "uid:";
+
+function idMappingKey(kind, localId, uid = currentAccountUid()) {
+  if (!uid) return null;
+  return `idmap:${kind}:${UID_SEGMENT}${uid}:${localId}`;
 }
 
-/** 记录一条映射；localId/serverId 缺任一都视为无效写入（返回 false）。 */
-export async function rememberIdMapping(kind, localId, serverId) {
+/** 记录一条映射；localId/serverId 缺任一、或账号身份未知都视为无效写入（false）。 */
+export async function rememberIdMapping(kind, localId, serverId, extra = {}) {
   if (!kind || !localId || !serverId) return false;
+  const key = idMappingKey(kind, localId);
+  if (!key) return false;
   const store = await offlineStore("meta");
   if (!store) return false;
   try {
     await store.put({
-      key: idMappingKey(kind, localId),
+      key,
       kind,
       localId,
       serverId,
+      ownerUid: currentAccountUid(),
+      // 创建响应带回的服务端版本：后续更新要用它当 If-Match（§5.2），
+      // 没有它就只能退到「未知基准」冲突流程，不能裸 PUT。
+      serverVersion: extra.serverVersion ?? null,
       updatedAt: Date.now(),
     });
     return true;
@@ -99,14 +127,24 @@ export async function rememberIdMapping(kind, localId, serverId) {
   }
 }
 
-/** 查本地句柄对应的服务端 id；没有映射或存储不可用时返回 null。 */
+/** 查本地句柄对应的服务端 id；没有映射、账号未知或存储不可用时返回 null。 */
 export async function lookupIdMapping(kind, localId) {
+  const record = await lookupIdMappingRecord(kind, localId);
+  return record?.serverId ?? null;
+}
+
+/** 同上，但返回整条记录（带 serverVersion），供队列改写给 If-Match 用。 */
+export async function lookupIdMappingRecord(kind, localId) {
   if (!kind || !localId) return null;
+  const key = idMappingKey(kind, localId);
+  if (!key) return null;
   const store = await offlineStore("meta", "readonly");
   if (!store) return null;
   try {
-    const record = await store.get(idMappingKey(kind, localId));
-    return record?.serverId ?? null;
+    const record = await store.get(key);
+    // 键里的账号段与记录里的 ownerUid 必须同源（与 drafts.js 同一道校验）。
+    if (record && record.ownerUid && record.ownerUid !== currentAccountUid()) return null;
+    return record || null;
   } catch {
     return null;
   }
@@ -115,10 +153,12 @@ export async function lookupIdMapping(kind, localId) {
 /** 删除映射（本地句柄已被服务端 id 取代、不再需要重定向时）。 */
 export async function forgetIdMapping(kind, localId) {
   if (!kind || !localId) return false;
+  const key = idMappingKey(kind, localId);
+  if (!key) return false;
   const store = await offlineStore("meta");
   if (!store) return false;
   try {
-    await store.delete(idMappingKey(kind, localId));
+    await store.delete(key);
     return true;
   } catch {
     return false;

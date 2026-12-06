@@ -32,7 +32,7 @@
 // X-Content-Password），而是看载荷本身是否声明受保护或携带访问密码。
 
 import { computed, ref } from "vue";
-import { bindDraftToServerAid, resolveDraftServerAid } from "./drafts";
+import { bindDraftToServerAid, resolveDraftServerBinding } from "./drafts";
 import { offlineStore } from "./db";
 import { isProtectedContentPayload, normalizeVisibility } from "./snapshots";
 
@@ -201,16 +201,27 @@ async function nextDispatchable() {
   // 等待期间换账号登录（LoginView.completeLogin 会清掉这个 key）会让先取到
   // 的旧 uid 把上一个账号的项选出来。
   const uid = currentUid();
-  const pending = items.filter(
-    (item) => item.status === "pending" && belongsToCurrentAccount(item, uid),
-  );
+  const owned = items.filter((item) => belongsToCurrentAccount(item, uid));
+  // ① 先按账号过滤，再按资源定队首。反过来（先全局取队首再验归属）会让
+  //    A 的同资源旧项挡住 B：A 的项 id 更小 → 成为队首 → 归属校验不通过 →
+  //    直接跳过整条派发，B 自己的项永远排不上。
+  const pending = owned.filter((item) => item.status === "pending");
   pending.sort((a, b) => a.id - b.id);
-  // 两步走：① 每个资源先定队首（`id` 最小的 pending 项）；② 只在"队首自己
-  // 到点"的队首里挑。缺了第一步，第一条退避时第二条会被越过先发出去，既破坏
-  // 同资源顺序，也会让第一条之后重试时撞上第二条推进过的版本。
+  // 该资源是否已被一个未解决的冲突冻结（§6.2）：冲突项等用户裁决，裁决前
+  // 同资源后面的操作一律不发——否则"更新撞冲突"之后紧跟的删除会先执行，
+  // 用户还没看过冲突，文章就已经被删了。
+  const frozen = new Set(
+    owned
+      .filter((item) => item.status === "conflict")
+      .map((item) => item.resourceKey || item.url || item.kind),
+  );
+  // ② 两步走：每个资源先定队首（`id` 最小的 pending 项）；只在"队首自己
+  //    到点"的队首里挑。缺了第一步，第一条退避时第二条会被越过先发出去，既破坏
+  //    同资源顺序，也会让第一条之后重试时撞上第二条推进过的版本。
   const heads = new Map();
   for (const item of pending) {
     const key = item.resourceKey || item.url || item.kind;
+    if (frozen.has(key)) continue;
     if (!heads.has(key)) heads.set(key, item);
   }
   const now = Date.now();
@@ -382,18 +393,10 @@ async function drain() {
       if (!belongsToCurrentAccount(item, currentUid())) return;
       const target = await retargetResolvedArticle(item);
       if (!target) return;
-      // 没有可验证基准的更新先定版再发（§5.2）：拿不到服务端版本就退避，
-      // 绝不发裸 PUT 覆盖伴侣的在线修改。
-      const based = await establishBaseline(target);
-      if (based === "auth") {
-        authPaused.value = true;
-        return;
-      }
-      if (based === "retry") {
-        scheduleRetry();
-        return;
-      }
-      if (based === "gone") continue;
+      // 没有可验证基准的更新不裸发（§5.2）：要么带得上 If-Match，要么转冲突
+      // 让用户裁决，绝不退化成无锁覆盖——那会把伴侣在这段离线时间里的修改抹掉。
+      const based = await requireBaseline(target);
+      if (based !== "ok") continue; // conflict（已转冲突）/ gone（记录已删）：换下一条
       try {
         const response = await replayItem(target);
         // 创建类重放成功：服务端返回的 aid 是这次本地创作第一次拿到的真实
@@ -436,6 +439,11 @@ export function replayItem(item, send = sender) {
   const headers = { "Content-Type": item.contentType || "application/json" };
   if (item.ifMatch) headers["If-Match"] = item.ifMatch;
   if (item.idempotencyKey) headers["Idempotency-Key"] = item.idempotencyKey;
+  // 队列归属声明（§6.2）：服务端把它和当前会话账号比对。派发前的复验只覆盖
+  // 本标签页，另一个标签页把共享 Cookie 换成 B 的会话时，客户端自己看不出来，
+  // A 的正文会以 B 的身份入库。服务端比对不一致 → 403 outbox_owner_mismatch，
+  // 队列保留该条并暂停，等 A 重新登录。
+  if (item.ownerUid) headers["X-Offline-Owner"] = String(item.ownerUid);
   return send({
     method: item.method,
     url: item.url,
@@ -457,14 +465,18 @@ async function markDone(item) {
 }
 
 /**
- * 把重放拿到的服务端 aid 与这次本地创作的句柄对上（顺带迁移草稿键）。
- * 只有创建类、且入队时带了 localId 的记录才需要。
+ * 把重放拿到的服务端 aid（连同样本版本号）与这次本地创作的句柄对上，顺带迁移
+ * 草稿键。只有创建类、且入队时带了 localId 的记录才需要。
+ *
+ * 版本号一起记下来：这篇内容后续的更新要用它当 `If-Match`（§5.2），只存 aid
+ * 会让"刚创建的文章"退化成无锁覆盖。
  */
 async function bindResolvedArticle(item, data) {
   if (!item || item.kind !== "article.create" || !item.localId) return;
   const serverId = data?.aid || null;
   if (!serverId) return;
-  await bindDraftToServerAid(item.localId, serverId);
+  const version = data?.__etag ?? data?.version ?? null;
+  await bindDraftToServerAid(item.localId, serverId, version);
 }
 
 /**
@@ -474,25 +486,30 @@ async function bindResolvedArticle(item, data) {
  */
 async function retargetResolvedArticle(item) {
   if (item.kind !== "article.create" || !item.localId) return item;
-  const serverId = await resolveDraftServerAid(item.localId);
+  const binding = await resolveDraftServerBinding(item.localId);
+  const serverId = binding?.serverAid ?? null;
   if (!serverId) return item;
   const s = await store();
   if (!s) return item;
   const fresh = await s.get(item.id);
   if (!fresh) return null;
   const targetUrl = `/v1/articles/${serverId}`;
-  if (fresh.url === targetUrl) return fresh;
+  // 创建响应带回的版本就是这篇内容在服务端的当前版本。后续更新必须拿它当
+  // `If-Match`：创建与更新之间若有人改过这篇，裸 PUT 会把对方的改动盖掉，
+  // 而带上版本则会撞 409，进冲突流程由用户裁决。
+  const version = binding.serverVersion == null ? null : String(binding.serverVersion);
+  if (fresh.url === targetUrl && (fresh.ifMatch || !version)) return fresh;
   const rewritten = {
     ...fresh,
     kind: "article.update",
     method: "PUT",
     url: targetUrl,
     idempotencyKey: null,
-    // 覆盖的是这次创作自己刚落到服务端的那一篇，不参与乐观锁：本地这份
-    // 内容更新，重放顺序即最终内容。baselineKnown=true 就是这个意思——
-    // 目标由这次创作自己创建，没有第三方基准需要对齐（§5.2 的例外）。
-    ifMatch: null,
-    baselineKnown: true,
+    // 目标由这次创作自己创建（§5.2 的唯一例外）：`selfCreated` 允许在没拿到
+    // 创建版本时 GET 补一次基准，其余未知基准一律转冲突。
+    ifMatch: version,
+    selfCreated: true,
+    baselineKnown: Boolean(version),
     resourceKey: `article:${serverId}`,
     lastError: null,
   };
@@ -501,47 +518,60 @@ async function retargetResolvedArticle(item) {
 }
 
 /**
- * 「未知基准版本不得裸保存」（§5.2）：入队时没有可验证 If-Match 的更新项，
- * 派发前先 GET 目标把服务端版本补进 ifMatch。定不了版就不发这次 PUT——
- * 退化成无锁覆盖会把伴侣在这段离线时间里改的内容整篇抹掉，而且没有任何痕迹。
+ * 「未知基准版本不得裸保存」（§5.2）：没有可验证 `If-Match` 的更新项**不自动定版**。
  *
- * 返回 "ok"（item.ifMatch 已就绪并落库）/ "retry"（按普通退避记账）/
- * "dead"/"gone"（记账结果是死信或记录已消失）/ "auth"（需要重新登录）。
- * 由创建项改写而来的更新带 baselineKnown=true，直接跳过（那是这次创作自己的
- * 文章，没有第三方基准要对齐）。
+ * 曾经的做法是派发前 GET 一次目标、把拿到的当前版本写进 `If-Match` 再 PUT。
+ * 那等于自己把乐观锁拆掉：伴侣在这段离线时间里改的内容会体现在这次 GET 里，
+ * 用那个版本提交必然成功，草稿一盖上去对方的修改就没了，而且全程不产生 409，
+ * 用户看不到任何异常。「拿得到最新版本」不等于「知道草稿派生自哪一版」。
+ *
+ * 所以现在的规则是：
+ * - 有 `If-Match` → 直接发（服务端会做版本检查，真冲突会撞 409）；
+ * - 由本队列自己刚创建的那一篇改写而来（`selfCreated`）→ 用创建响应的版本；
+ *   万一当时没拿到版本，允许 GET 补一次——这篇是本次创作的产物，不存在
+ *   "覆盖别人已有内容"的语义（§5.2 唯一例外）；
+ * - 其余一律转 `conflict`（`lastError: "baseline_unknown"`）留在队列里等用户。
+ *   用户在冲突面板选「覆盖服务端」才是显式授权，那条路径自己会去取最新版本。
+ *
+ * 返回 "ok"（可以直接发）/ "conflict"（已转冲突，取下一条）/ "gone"（记录已删）。
  */
-async function establishBaseline(item) {
-  if (item.kind !== "article.update" || item.ifMatch || item.baselineKnown === true) return "ok";
-  const match = String(item.url || "").match(/^\/v1\/articles\/([^/?]+)/);
-  const aid = match?.[1];
-  if (!aid || aid === "new") return "ok";
-  let version = null;
-  let error = null;
-  try {
-    const response = await sender({
-      method: "GET",
-      url: `/v1/articles/${aid}`,
-      skipAuthInvalidation: true, // 同 replayItem：401 交给暂停逻辑，不清离线数据
-      __outboxSkip: true,
-    });
-    version = response?.data?.version ?? null;
-  } catch (e) {
-    if (e?.response?.status === 401) return "auth";
-    error = e;
-  }
-  if (version == null) {
-    const outcome = await recordRetry(item, error ?? new Error("baseline version unavailable"));
-    if (outcome === "retry") return "retry";
-    return outcome === "dead" ? "dead" : "gone";
+async function requireBaseline(item) {
+  if (item.kind !== "article.update" || item.ifMatch) return "ok";
+  if (item.selfCreated === true) {
+    const settled = await fetchSelfCreatedVersion(item);
+    if (settled) return "ok";
   }
   const s = await store();
   if (!s) return "ok";
   const fresh = await s.get(item.id);
   if (!fresh) return "gone";
+  await s.put({ ...fresh, status: "conflict", lastError: "baseline_unknown" });
+  return "conflict";
+}
+
+/** 自己刚创建的文章：从服务端读回当前版本补进 `If-Match`（补不到就按冲突处理）。 */
+async function fetchSelfCreatedVersion(item) {
+  let version = null;
+  try {
+    const response = await sender({
+      method: "GET",
+      url: item.url,
+      skipAuthInvalidation: true, // 同 replayItem：401 交给暂停逻辑，不清离线数据
+      __outboxSkip: true,
+    });
+    version = response?.data?.__etag ?? response?.data?.version ?? null;
+  } catch {
+    return false;
+  }
+  if (version == null) return false;
+  const s = await store();
+  if (!s) return false;
+  const fresh = await s.get(item.id);
+  if (!fresh) return false;
   await s.put({ ...fresh, ifMatch: String(version), baselineKnown: true });
   item.ifMatch = String(version);
   item.baselineKnown = true;
-  return "ok";
+  return true;
 }
 
 /**
@@ -551,18 +581,25 @@ async function establishBaseline(item) {
  * 不存在、无权访问）就返回 null，退回原有的保留式 conflict。
  */
 async function completeResolvedCreate(item, resourceId) {
+  let data = null;
   try {
     const response = await sender({
       method: "GET",
       url: `/v1/articles/${resourceId}`,
       skipAuthInvalidation: true, // 同 replayItem：401 交给暂停逻辑，不清离线数据
     });
-    if (response?.data?.aid == null) return null;
+    data = response?.data ?? null;
   } catch (error) {
     if (error?.response?.status === 401) return "auth";
     return null;
   }
-  await bindResolvedArticle(item, { aid: resourceId });
+  if (data?.aid == null) return null;
+  // 顺手把读到的版本带上：这条创建其实是"补认领"已有资源，后续更新同样要有
+  // 基准，不能因为版本没记下来就走无锁 PUT。
+  await bindResolvedArticle(item, {
+    aid: resourceId,
+    version: data.__etag ?? data.version ?? null,
+  });
   await markDone(item);
   return "done";
 }
@@ -595,6 +632,15 @@ async function handleReplayFailure(item, error) {
   const status = error?.response?.status;
 
   if (status === 401) return "auth";
+
+  if (error?.response?.data?.detail?.code === "outbox_owner_mismatch") {
+    // 服务端比对 `X-Offline-Owner` 与当前会话不一致：共享 Cookie 被另一个标签页
+    // 换成了别人的账号。这条既不能发（会以别人的身份入库）也不能删（正文只有
+    // 这一份），标上原因后暂停队列，等原账号重新登录再重放。
+    const fresh = await s.get(item.id);
+    if (fresh) await s.put({ ...fresh, lastError: "owner_mismatch" });
+    return "auth";
+  }
 
   if (status === 409 && (item.kind === "article.update")) {
     return handleUpdateConflict(item);

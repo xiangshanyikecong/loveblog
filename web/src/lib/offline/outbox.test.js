@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IDBFactory } from "fake-indexeddb";
 
 import { offlineStore, resetOfflineDbForTests } from "./db";
-import { resolveDraftServerAid } from "./drafts";
+import { bindDraftToServerAid, resolveDraftServerAid } from "./drafts";
 import {
   enqueueFailedRequest,
   flushOutbox,
@@ -96,8 +96,10 @@ beforeEach(async () => {
     },
   };
   // 入队要求归属账号已确定（无 uid 的写入不入队），给默认已登录账号。
-  // 需要验证跨账号行为的用例自行覆盖这个值。
+  // love_uid 同时是草稿键与「本地句柄 → 服务端 id」映射的账号段（stores/auth.js
+  // 在 /me 成功后一起写这两个键），需要验证跨账号行为的用例自行覆盖这些值。
   globalThis.localStorage.setItem("love_outbox_uid", "uid-default");
+  globalThis.localStorage.setItem("love_uid", "uid-default");
 });
 
 afterEach(() => {
@@ -610,6 +612,8 @@ describe("outbox replay engine", () => {
       url: "/v1/articles/aa",
       body: JSON.stringify({ title: "离线改名", blocks: [] }),
       ownerUid: "uid-a",
+      // 带可验证基准，才会真正发出 PUT 撞 409（无基准的更新已改走冲突流程）。
+      ifMatch: "7",
       idempotencyKey: null,
     });
     setOutboxSender(
@@ -642,11 +646,11 @@ describe("outbox replay engine", () => {
   });
 
   it("retargets a later queued creation to the resolved article instead of duplicating", async () => {
-    // 第一条创建已经落到 aa；用户继续离线编辑又排了一条创建。第二条必须改打
-    // 那篇既有文章，否则重放会在服务端多出一篇同源的重复内容。
+    // 第一条创建已经落到 aa（响应带回版本 3）；用户继续离线编辑又排了一条创建。
+    // 第二条必须改打那篇既有文章，否则重放会在服务端多出一篇同源的重复内容。
     globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
     await enqueueFailedRequest(matchQueueable("post", "/v1/articles"), articleCreateConfig("k-a", "第一版"));
-    setOutboxSender(vi.fn().mockResolvedValue({ data: { aid: "aa" } }));
+    setOutboxSender(vi.fn().mockResolvedValue({ data: { aid: "aa", version: 3 } }));
     await flushOutbox();
     expect(await resolveDraftServerAid("new")).toBe("aa");
 
@@ -660,7 +664,39 @@ describe("outbox replay engine", () => {
     expect(config.method).toBe("PUT");
     expect(config.url).toBe("/v1/articles/aa");
     expect(config.headers["Idempotency-Key"]).toBeUndefined();
+    // 创建响应的版本就是这篇内容当前的基准：带上它，创建之后若有第三方改动
+    // 会撞 409 进冲突流程，而不是被这次重放无条件盖掉（§5.2）。
+    expect(config.headers["If-Match"]).toBe("3");
     expect(JSON.parse(config.data).title).toBe("第二版");
+    expect(await listOutboxItems()).toHaveLength(0);
+  });
+
+  it("reads back the version for a self-created article whose create response had none", async () => {
+    // 极端情况：创建响应没带版本（旧服务端）。自己刚建的那一篇允许 GET 补基准，
+    // 这是 §5.2 里唯一允许"以服务端最新版本为基准"的情形。
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
+    await seedOutboxItem({
+      kind: "article.create",
+      method: "POST",
+      url: "/v1/articles",
+      body: JSON.stringify({ title: "补基准" }),
+      ownerUid: "uid-a",
+      localId: "new",
+      resourceKey: "article:local:new",
+      idempotencyKey: "k-self",
+    });
+    await bindDraftToServerAid("new", "aa", null);
+
+    const send = vi.fn((config) =>
+      config.method === "GET"
+        ? Promise.resolve({ data: { aid: "aa", version: 11 } })
+        : Promise.resolve({ data: { aid: "aa", version: 12 } }),
+    );
+    setOutboxSender(send);
+    await flushOutbox();
+
+    expect(send.mock.calls.map(([config]) => config.method)).toEqual(["GET", "PUT"]);
+    expect(send.mock.calls[1][0].headers["If-Match"]).toBe("11");
     expect(await listOutboxItems()).toHaveLength(0);
   });
 
@@ -785,9 +821,10 @@ describe("outbox replay engine", () => {
     expect(moment.resourceKey).toBe("moment:new:k-1");
   });
 
-  it("reads the server version before replaying an update with no verifiable baseline", async () => {
-    // 入队时没有可验证的 If-Match（离线打开的草稿直接保存）：绝不能裸 PUT 覆盖
-    // 伴侣的在线修改，先 GET 定版再带着版本发。
+  it("conflicts instead of adopting the live version when the baseline is unknown", async () => {
+    // GET 拿到的当前版本不是这份草稿的派生基准：用它当 If-Match 提交必然成功，
+    // 伴侣在这段离线时间里的修改会被静默覆盖，而且全程不产生 409。所以未知
+    // 基准的更新一条请求都不发，直接转冲突交给用户裁决（§5.2）。
     const send = vi.fn((config) => {
       if (config.method === "GET") return Promise.resolve({ data: { aid: "aa", version: 7 } });
       return Promise.resolve({ data: { aid: "aa" } });
@@ -803,31 +840,100 @@ describe("outbox replay engine", () => {
     });
     await flushOutbox();
 
-    const methods = send.mock.calls.map(([config]) => config.method);
-    expect(methods).toEqual(["GET", "PUT"]);
-    expect(send.mock.calls[1][0].headers["If-Match"]).toBe("7");
-    expect(await listOutboxItems()).toHaveLength(0);
+    expect(send).not.toHaveBeenCalled();
+    const items = await listOutboxItems();
+    expect(items).toHaveLength(1);
+    expect(items[0].status).toBe("conflict");
+    expect(items[0].lastError).toBe("baseline_unknown");
   });
 
-  it("backs off instead of sending a blind update when the version cannot be read", async () => {
-    const send = vi.fn().mockRejectedValue(new Error("still offline"));
+  it("sends an update that carries a verifiable baseline straight away", async () => {
+    const send = vi.fn().mockResolvedValue({ data: { aid: "aa", version: 8 } });
     setOutboxSender(send);
 
     await enqueueFailedRequest(matchQueueable("put", "/v1/articles/aa"), {
       method: "put",
       url: "/v1/articles/aa",
-      data: JSON.stringify({ title: "离线改的标题" }),
-      headers: {},
+      data: JSON.stringify({ title: "有基准的改名" }),
+      headers: { "If-Match": "7" },
       __outboxUid: "uid-default",
     });
     await flushOutbox();
 
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(send.mock.calls[0][0].method).toBe("GET");
+    expect(send.mock.calls.map(([config]) => config.method)).toEqual(["PUT"]);
+    expect(send.mock.calls[0][0].headers["If-Match"]).toBe("7");
+    expect(await listOutboxItems()).toHaveLength(0);
+  });
+
+  it("freezes the rest of a resource while its conflict is unresolved", async () => {
+    // 冲突后面的同资源操作不能先跑：否则用户还没处理"更新撞冲突"，紧跟的删除
+    // 已经把文章删了。其它资源不受影响。
+    const send = vi.fn().mockResolvedValue({ data: { aid: "aa" } });
+    setOutboxSender(send);
+
+    await seedOutboxItem({
+      kind: "article.update",
+      method: "PUT",
+      url: "/v1/articles/aa",
+      body: JSON.stringify({ title: "无基准的更新" }),
+      ownerUid: "uid-default",
+      resourceKey: "article:aa",
+      idempotencyKey: null,
+    });
+    await flushOutbox();
+    expect((await listOutboxItems())[0].status).toBe("conflict");
+
+    send.mockClear();
+    await seedOutboxItem({
+      kind: "article.delete",
+      method: "DELETE",
+      url: "/v1/articles/aa",
+      body: null,
+      ownerUid: "uid-default",
+      resourceKey: "article:aa",
+      idempotencyKey: null,
+    });
+    await seedOutboxItem({
+      kind: "moment.create",
+      method: "POST",
+      url: "/v1/timeline",
+      body: JSON.stringify({ content: "别的资源照常同步" }),
+      ownerUid: "uid-default",
+      resourceKey: "moment:new:k-other",
+      idempotencyKey: "k-other",
+    });
+    await flushOutbox();
+
+    const sent = send.mock.calls.map(([config]) => [config.method, config.url]);
+    expect(sent).toEqual([["POST", "/v1/timeline"]]);
+  });
+
+  it("declares the queue owner so a switched session cannot submit as someone else", async () => {
+    // 另一个标签页把共享 Cookie 换成 B 之后，服务端比对 X-Offline-Owner 与
+    // 会话账号不一致 → 403 outbox_owner_mismatch。这条必须原样留着并暂停队列，
+    // 既不能用 B 的身份入库，也不能被当成失败丢掉。
+    const send = vi.fn().mockRejectedValue(
+      httpError(403, { detail: { code: "outbox_owner_mismatch" } }),
+    );
+    setOutboxSender(send);
+
+    await seedOutboxItem({
+      kind: "moment.create",
+      method: "POST",
+      url: "/v1/timeline",
+      body: JSON.stringify({ content: "A 离线写的心情" }),
+      ownerUid: "uid-default",
+      resourceKey: "moment:new:k-owner",
+      idempotencyKey: "k-owner",
+    });
+    await flushOutbox();
+
+    expect(send.mock.calls[0][0].headers["X-Offline-Owner"]).toBe("uid-default");
     const items = await listOutboxItems();
     expect(items).toHaveLength(1);
     expect(items[0].status).toBe("pending");
-    expect(items[0].attempts).toBe(1);
+    expect(items[0].lastError).toBe("owner_mismatch");
+    expect(outboxState.authPaused.value).toBe(true);
   });
 
   it("keeps a tags-only change as a conflict when title and blocks already match", async () => {

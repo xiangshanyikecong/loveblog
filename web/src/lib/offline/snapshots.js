@@ -29,12 +29,19 @@
 // 不看 X-Content-Password 请求头：作者与伴侣访问自己的受保护内容时前端不会
 // 带该头，靠头判断等于没判。同一判定也用于登记「确认公开」的资源，见下。
 
-import { offlineStore } from "./db";
+import { currentAccountUid, offlineStore } from "./db";
 
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 快照最长保留 7 天
 
 /** 服务端可见性枚举里唯一表示「需要密码才能看」的值。 */
 const PROTECTED_VISIBILITY = "password_protected";
+
+// 写入载荷里可能带访问密码的字段名（ArticleEditorView 保存密码保护文章时会把
+// 密码放进 payload.password）。这些字段的值绝不进 IndexedDB——落盘就是明文口令。
+const ACCESS_PASSWORD_FIELDS = ["password", "access_password", "content_password"];
+
+/** 快照键的账号段前缀（与 drafts.js 的草稿键同构）。 */
+const UID_SEGMENT = "uid:";
 
 // ---- 可见性枚举归一化（设计文档 §2.1、§7.1）----
 //
@@ -75,6 +82,24 @@ export function isProtectedVisibilityValue(value) {
 }
 
 /**
+ * 载荷里是否带了访问密码字段（值为非空字符串）。
+ *
+ * 这类载荷整条按「受保护」处理：快照与队列都是明文 JSON 落盘，密码字段一旦
+ * 写进去就等于把口令留在本机，比正文泄露更糟。
+ */
+export function hasAccessPasswordField(value, depth = 0) {
+  if (!value || typeof value !== "object" || depth > 6) return false;
+  if (Array.isArray(value)) {
+    return value.some((entry) => hasAccessPasswordField(entry, depth + 1));
+  }
+  for (const field of ACCESS_PASSWORD_FIELDS) {
+    const raw = value[field];
+    if (typeof raw === "string" && raw.trim()) return true;
+  }
+  return Object.values(value).some((entry) => hasAccessPasswordField(entry, depth + 1));
+}
+
+/**
  * 一份响应数据是否包含密码保护/加密内容。
  *
  * 列表项与嵌套字段里只要有一处标记受保护，整份数据就判定为受保护：快照与
@@ -90,6 +115,7 @@ export function isProtectedContentPayload(value, depth = 0) {
   }
   if (value.requires_password === true || value.is_encrypted === true) return true;
   if (isProtectedVisibilityValue(value.visibility)) return true;
+  if (hasAccessPasswordField(value, depth)) return true;
   return Object.values(value).some((entry) => isProtectedContentPayload(entry, depth + 1));
 }
 
@@ -188,20 +214,104 @@ export function clearPublicAssetMarks() {
 }
 
 /**
+ * 判定变更后请 SW 清掉本机可能存过的媒体副本，并丢弃登记表。
+ *
+ * 一篇内容从公开改成密码保护后，SW 只看得到那份**已隐去配图地址**的受保护响应，
+ * 靠载荷里的引用删不干净它当年缓存过的那批图。整批清媒体是可接受的代价：触发点
+ * 必然在线（刚拿到一次响应），损失只是重新拉图。清完还立一道短栅栏，挡住仍在途的
+ * 图片响应把副本写回来（sw.js 的 LOVE_PURGE_MEDIA_CACHE）。
+ *
+ * 与 stores/auth.js 的登出清库同样只走 best-effort：worker 没接管时用注册表的
+ * active worker，都拿不到就放弃（IndexedDB 侧的删除不受影响）。
+ */
+export function purgeCachedPublicMedia() {
+  const paths = [...publicAssetPaths];
+  clearPublicAssetMarks();
+  if (typeof navigator === "undefined" || !navigator.serviceWorker) return;
+  const message = { type: "LOVE_PURGE_MEDIA_CACHE", paths };
+  if (navigator.serviceWorker.controller) {
+    navigator.serviceWorker.controller.postMessage(message);
+    return;
+  }
+  Promise.resolve(navigator.serviceWorker.getRegistration?.())
+    .then((registration) => registration?.active?.postMessage(message))
+    .catch(() => {});
+}
+
+// ---- 快照键的账号作用域（§4.2）----
+//
+// 快照是视图**直接读取**的本地数据，不经过 SW 的 URL 缓存键，所以 `love_uid`
+// 加在 SW 那边隔离不到这里。A 留下私有列表的快照后换账号，B 离线打开同一视图
+// 就会读到 A 的内容。键统一拼账号段，记录里再存一份 ownerUid 双重校验：
+//
+//   uid:<love_uid>:timeline:page:1   已登录（/me 成功后 love_uid 落盘）
+//   anon:timeline:page:1             未登录：这类响应本来就只有匿名可见的内容
+//
+// 两个作用域互不读取。登出会 wipeOfflineData() 清库，换账号（不登出）时
+// love_uid 立刻换值，旧账号的快照对新账号不可见。
+
+function snapshotScope() {
+  const uid = currentAccountUid();
+  return uid ? `${UID_SEGMENT}${uid}:` : "anon:";
+}
+
+function scopedKey(key) {
+  return `${snapshotScope()}${key}`;
+}
+
+const SCOPED_PREFIXES = [UID_SEGMENT, "anon:"];
+
+// 旧版本（键不带作用域）残留的快照：不迁移、不认领，见到就删。把 `articles`
+// 迁进某个账号，等于把上一个人在未登录状态读到的内容算成这个人自己的快照。
+let legacySnapshotSwept = false;
+
+/** 仅测试用：让清理标记回到"本次会话还没扫过"。 */
+export function resetSnapshotSweepForTests() {
+  legacySnapshotSwept = false;
+}
+
+async function sweepLegacySnapshots() {
+  if (legacySnapshotSwept) return;
+  legacySnapshotSwept = true;
+  try {
+    // 两个独立事务：idb 的自动提交事务在 await 之后可能已经关闭，先 getAllKeys
+    // 再 delete 会撞上 TransactionInactiveError。
+    const read = await offlineStore("snapshots", "readonly");
+    if (!read) return;
+    const keys = (await read.getAllKeys()) || [];
+    const stale = keys.filter(
+      (key) => typeof key === "string" && !SCOPED_PREFIXES.some((prefix) => key.startsWith(prefix)),
+    );
+    if (!stale.length) return;
+    const write = await offlineStore("snapshots");
+    if (!write) return;
+    await Promise.all(stale.map((key) => write.delete(key)));
+  } catch {
+    legacySnapshotSwept = false;
+  }
+}
+
+/**
  * 保存一份快照。返回是否成功（存储不可用/被禁用时 false，调用方忽略）。
  *
  * 受保护内容拒写，并顺手删掉同一 key 的旧快照——文章改成密码保护后，本机
  * 之前存的明文副本不能继续留在离线库里。
  */
 export async function saveSnapshot(key, payload) {
+  if (!key || payload === undefined) return false;
+  // 先清旧键再开写入事务：同一 store 上叠两个读写事务只会有一个是白等。
+  await sweepLegacySnapshots();
   const store = await offlineStore("snapshots");
-  if (!store || payload === undefined) return false;
+  if (!store) return false;
+  const scoped = scopedKey(key);
   if (isProtectedContentPayload(payload)) {
+    // 拒写 + 删本机旧快照 + 请 SW 清掉它当年缓存过的公开媒体副本（§7.1）。
     await deleteSnapshot(key);
+    purgeCachedPublicMedia();
     return false;
   }
   try {
-    await store.put({ key, payload, fetchedAt: Date.now() });
+    await store.put({ key: scoped, ownerUid: currentAccountUid(), payload, fetchedAt: Date.now() });
     return true;
   } catch {
     return false;
@@ -212,11 +322,14 @@ export async function saveSnapshot(key, payload) {
  * 读取最近一份快照；超过保留期视为不存在。无快照时返回 null。
  */
 export async function loadSnapshot(key) {
+  if (!key) return null;
   const store = await offlineStore("snapshots", "readonly");
   if (!store) return null;
   try {
-    const record = await store.get(key);
+    const record = await store.get(scopedKey(key));
     if (!record) return null;
+    // 作用域内还要求 ownerUid 同源：手改/迁移异常的记录一律视为无快照。
+    if (record.ownerUid !== undefined && record.ownerUid !== currentAccountUid()) return null;
     if (Date.now() - record.fetchedAt > MAX_AGE_MS) return null;
     return { payload: record.payload, fetchedAt: record.fetchedAt };
   } catch {
@@ -225,10 +338,11 @@ export async function loadSnapshot(key) {
 }
 
 export async function deleteSnapshot(key) {
+  if (!key) return;
   const store = await offlineStore("snapshots");
   if (!store) return;
   try {
-    await store.delete(key);
+    await store.delete(scopedKey(key));
   } catch {
     // 清理失败不影响主流程。
   }
