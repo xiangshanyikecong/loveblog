@@ -499,9 +499,21 @@ def update_article(
         }
         for block in article.blocks
     ]
-    db.query(ArticleBlock).filter(ArticleBlock.article_id == article.id).delete(synchronize_session=False)
+    # `synchronize_session="fetch"`：旧段落对象若继续留在 Session 的 identity map 里，
+    # 下面按 §5.2 认领回来的 bid 会与那个"已删但还认得"的 ORM 对象撞同一主键，
+    # flush 时 SQLAlchemy 只能替换身份映射并发 SAWarning（`Identity map already had an
+    # identity for …`）。撞上的那段还可能是某个已加载关系里正在被引用的旧对象，行为
+    # 取决于 Session 的过期时机——不如删干净，让这次重写只有新行。
+    db.query(ArticleBlock).filter(
+        ArticleBlock.article_id == article.id
+    ).delete(synchronize_session="fetch")
     is_partner_edit = article.author_id != current_user.id
     reused_bids: set[str] = set()
+    # 请求里显式回传的 bid 先"预留"出来：内容回退匹配不能把这些旧段落抢走。
+    # 否则同一次 PUT 里"不带 bid 的重复块"排在前面时，会先按内容吃掉 X，紧跟其后
+    # 那个 bid=X 的修改块只能另领新标识——客户端手里指向 X 的锚点就漂到了前一块。
+    explicit_bids = {item.bid for item in payload.blocks if item.bid}
+    reserved_bids = {b["bid"] for b in previous_blocks if b["bid"] in explicit_bids}
     for item in payload.blocks:
         # Preserve the original block's author only when the text is unchanged:
         # comparing by `bid` keeps a stable authorship trail across full-document
@@ -522,17 +534,22 @@ def update_article(
                     b
                     for b in previous_blocks
                     if b["bid"] not in reused_bids
+                    and b["bid"] not in reserved_bids
                     and b["content"] == item.content
                     and b["block_type"] == item.block_type
                 ),
                 None,
             )
+        # 能不能认领这条旧段落，只看"它属于本篇且这次还没被认领过"。署名跟着认领走：
+        # 同一个 bid 被重复回传两次时，只有第一块真的继承了旧段落，第二块拿到的是新
+        # 标识，也就不能冒充旧段落的作者（否则伴侣的署名会被复制到凭空多出来的块上）。
+        claimable = existing is not None and existing["bid"] not in reused_bids
         unchanged = (
             existing is not None
             and existing["content"] == item.content
             and existing["block_type"] == item.block_type
         )
-        block_author_id = existing["author_id"] if unchanged else current_user.id
+        block_author_id = existing["author_id"] if unchanged and claimable else current_user.id
         block = ArticleBlock(
             article_id=article.id,
             author_id=block_author_id,
@@ -546,7 +563,7 @@ def update_article(
         # 复用过的** bid 才保留：payload 里重复的 bid 会撞 unique 约束，而别篇
         # 文章的 bid（客户端缓存错了、或伪造）在本篇没有对应行，认回去等于把
         # 全局唯一的标识搬到另一篇上。
-        if existing is not None and existing["bid"] not in reused_bids:
+        if claimable:
             block.bid = existing["bid"]
             reused_bids.add(existing["bid"])
         db.add(block)
@@ -715,6 +732,11 @@ def rollback_article_version(
         .filter(Article.id == article.id, Article.deleted_at.is_(None))
         .first()
     )
+    # 回滚同样会改可见性/密码/封面，所以配图引用必须跟 PUT 走同一条同步路径。
+    # 少了这一步，从"公开"版本回滚到"私密"版本时，封面的上传引用还停在 public，
+    # /uploads 的缓存判定就会给一张已经不再公开的图签上公开缓存证明。
+    sync_article_upload_references(db, article)
+    db.commit()
     record_article_version(db, article, current_user, f"rollback to v{version}")
     write_audit_log(
         db,

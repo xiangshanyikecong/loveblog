@@ -642,6 +642,10 @@ describe("outbox replay engine", () => {
     // 同 key 并发提交评论：服务端留下赢家那条并回传 cid。评论没有"后续写要改键"，
     // 确认它就在这条时光轴的评论树里（内容也一致）就该当场收尾——留 conflict 等于
     // 让用户对着一条已经发出去的评论反复裁决。
+    // 路由契约：GET /v1/timeline/{mid} 由 server/app/api/v1/timeline.py 的 get_moment
+    // 提供，返回 MomentResponse（comments 是带 cid/content/replies 的评论树）；服务端
+    // 那边有 test_single_moment_get_returns_comment_tree_and_enforces_visibility 守着
+    // 同一条路径与形状，两边任一处改动都会红。桩数据刻意按该响应形状给。
     globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
     await seedOutboxItem({
       kind: "moment.comment",

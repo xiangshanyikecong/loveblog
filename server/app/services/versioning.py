@@ -184,7 +184,13 @@ def apply_article_snapshot(db: Session, article: Article, snapshot: dict[str, An
     article.published_at = datetime.fromisoformat(published_at) if published_at else None
     article.version += 1
 
-    db.query(ArticleBlock).filter(ArticleBlock.article_id == article.id).delete(synchronize_session=False)
+    # 与 update_article 的重写同一套讲究：快照里的段落带着旧 bid 重新插入，若旧行对象
+    # 还留在 Session 的 identity map 里（`synchronize_session=False` 不会把它们摘掉），
+    # flush 就会撞上同一个主键并发 SAWarning、把身份映射换成新对象。先同步摘除，
+    # 让这张表在这一刻确实只剩快照里那些行。
+    db.query(ArticleBlock).filter(
+        ArticleBlock.article_id == article.id
+    ).delete(synchronize_session="fetch")
     for block in snapshot.get("blocks") or []:
         # Older snapshots (or hand-rolled ones from import flows) may not have
         # author_id; fall back to the original article author so we never
