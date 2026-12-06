@@ -36,11 +36,28 @@ vi.mock("./listenPlayer", () => ({
 
 function memoryStorage(initial = {}) {
   const values = new Map(Object.entries(initial));
-  return {
+  const RESERVED = new Set(["getItem", "setItem", "removeItem"]);
+  const storage = {
     getItem: vi.fn((key) => values.get(key) ?? null),
-    setItem: vi.fn((key, value) => values.set(key, String(value))),
-    removeItem: vi.fn((key) => values.delete(key))
+    setItem: vi.fn((key, value) => {
+      values.set(key, String(value));
+      sync();
+    }),
+    removeItem: vi.fn((key) => {
+      values.delete(key);
+      sync();
+    })
   };
+  // 真实 localStorage 的条目本身可枚举（`clearAuthState` 用 `Object.keys(localStorage)`
+  // 扫账号草稿），所以把 Map 里的键同步到对象上，否则这个假实现扫不到任何东西。
+  function sync() {
+    for (const key of Object.keys(storage)) {
+      if (!RESERVED.has(key)) delete storage[key];
+    }
+    for (const [key, value] of values) storage[key] = value;
+  }
+  sync();
+  return storage;
 }
 
 function deferred() {
@@ -137,5 +154,61 @@ describe("auth logout lifecycle", () => {
 
     await expect(auth.prepareForLogin()).resolves.toBe(false);
     expect(localStorage.getItem("love_logout_pending")).toBe("true");
+  });
+});
+
+describe("auth epoch and passive invalidation", () => {
+  /** 取出拦截器注册的全局 401 处理（被动过期走的就是这条，wipeOffline: false）。 */
+  function unauthorizedHandler() {
+    const call = mocks.setUnauthorizedHandler.mock.calls.at(-1);
+    return call?.[0];
+  }
+
+  it("bumps the epoch when the session dies while a request is in flight", async () => {
+    // 请求发出后收到 401，晚到的旧响应必须被调用方丢弃（DashboardView 一类按
+    // `authEpoch` 比对后再落数据）。代次若是普通 `let`，`authEpoch` 这个 computed
+    // 没有响应式依赖，会永远返回首次读到的值，检查形同不存在——旧账号的内容被应用，
+    // 还会写进刚刚空出来的匿名快照作用域。
+    const { useAuth } = await loadAuth({ love_is_auth: "true", love_role: "PartnerA", love_uid: "uid-a" });
+    const auth = useAuth();
+    const before = auth.authEpoch.value;
+
+    unauthorizedHandler()();
+
+    expect(auth.authEpoch.value).not.toBe(before);
+    expect(auth.token.value).toBe("");
+    expect(localStorage.getItem("love_uid")).toBeNull();
+  });
+
+  it("leaves the epoch alone for a normal response", async () => {
+    // 正常路径不能被误伤：没有失效事件时代次保持稳定，请求方的"结果是否过期"判据
+    // 才会通过，页面照常渲染。
+    const { useAuth } = await loadAuth({ love_is_auth: "true", love_role: "PartnerA" });
+    const auth = useAuth();
+    const before = auth.authEpoch.value;
+
+    auth.setAuthToken("legacy", "PartnerA");
+
+    expect(auth.authEpoch.value).toBe(before);
+    expect(auth.token.value).toBe("legacy");
+  });
+
+  it("keeps account-scoped chat drafts on passive expiry and drops them on explicit logout", async () => {
+    // 会话过期只是"暂时没身份"，同一个人重新登录后还要接着用；聊天草稿和写队列
+    // 一样，服务端没有第二份。只有主动登出（这台电脑可能交给下一个人）才清。
+    const { useAuth } = await loadAuth({
+      love_is_auth: "true",
+      love_role: "PartnerA",
+      love_uid: "uid-a",
+      "love_cottage_chat_draft_v1:uid-a": JSON.stringify({ draft: "没发出去的话", futureAtInput: "" }),
+    });
+    const auth = useAuth();
+
+    unauthorizedHandler()();
+    expect(localStorage.getItem("love_cottage_chat_draft_v1:uid-a")).toContain("没发出去的话");
+
+    mocks.logoutApi.mockResolvedValueOnce(undefined);
+    await auth.logout();
+    expect(localStorage.getItem("love_cottage_chat_draft_v1:uid-a")).toBeNull();
   });
 });

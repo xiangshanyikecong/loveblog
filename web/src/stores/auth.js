@@ -28,7 +28,11 @@ let initPromise = null;
 let pendingLogoutPromise = null;
 let unauthorizedHandlerBound = false;
 let onlineRetryBound = false;
-let authGeneration = 0;
+// 鉴权代次必须是响应式的：`authEpoch` 是个 computed，普通 `let` 对它不是依赖，
+//  computed 会永远缓存第一次读到的值。那样一来 401 之后递增代次形同不存在，
+//  旧账号的在途响应照样通过 `authEpoch` 检查被应用，而 `love_uid` 已被删掉，
+//  那份内容就会写进匿名作用域的快照里给下一个访客读。
+const authGeneration = ref(0);
 
 function hasPendingLogout() {
   return localStorage.getItem(LOGOUT_PENDING_KEY) === "true";
@@ -88,10 +92,10 @@ export function useAuth() {
       return initPromise;
     }
 
-    const generation = authGeneration;
+    const generation = authGeneration.value;
     initPromise = fetchMe()
       .then((user) => {
-        if (generation !== authGeneration || hasPendingLogout()) {
+        if (generation !== authGeneration.value || hasPendingLogout()) {
           return false;
         }
         if (user?.uid) {
@@ -104,7 +108,7 @@ export function useAuth() {
       .catch((error) => {
         // The response interceptor clears a genuinely expired session. A
         // transient network/5xx failure must not silently log the user out.
-        if (generation === authGeneration && error?.response?.status === 401) {
+        if (generation === authGeneration.value && error?.response?.status === 401) {
           // 会话过期（被动登出）：保留离线数据。用户离线期间排队的写入
           // 不该因为会话过期而丢失——重新登录后还能继续重放。
           clearAuthState({ wipeOffline: false });
@@ -113,7 +117,7 @@ export function useAuth() {
         // 分 key，清掉会让该账号的草稿被当成匿名内容存取，恢复网络后也读不
         // 回来。换账号的清理由 LoginView.completeLogin 负责（登录成功即清），
         // 那条路径才有"确定换了人"的依据。
-        return generation === authGeneration ? isAuth.value : false;
+        return generation === authGeneration.value ? isAuth.value : false;
       })
       .finally(() => {
         initPromise = null;
@@ -129,7 +133,7 @@ export function useAuth() {
       return;
     }
     if (newSession) {
-      authGeneration += 1;
+      authGeneration.value += 1;
       disposeListenPlayer();
       completePendingLogout();
     }
@@ -153,7 +157,7 @@ export function useAuth() {
    * 默认取 false：漏传参数的调用方等同于被动清场，不该拿到删库的授权。
    */
   function clearAuthState({ disposeResources = true, wipeOffline = false } = {}) {
-    authGeneration += 1;
+    authGeneration.value += 1;
     if (disposeResources) {
       disposeListenPlayer();
     }
@@ -164,16 +168,21 @@ export function useAuth() {
     localStorage.removeItem("love_uid");
     // 离线队列的归属 key 单独维护（见 LoginView.completeLogin 的说明）。
     localStorage.removeItem("love_outbox_uid");
-    // 按账号隔离的本地草稿（聊天/编辑器）一并清除，共享电脑不留前任账号内容。
-    try {
-      const keys = Object.keys(localStorage);
-      for (const key of keys) {
-        if (key.startsWith("love_cottage_chat_draft_v1:")) {
-          localStorage.removeItem(key);
+    // 按账号隔离的本地草稿只在**主动登出**时清除（下面的 `wipeOffline` 分支）。
+    // 会话过期走的也是这个函数，那时把聊天草稿删掉等于替用户决定"这段没发出去的
+    // 话不要了"——草稿和写队列一样，服务端没有第二份。共享电脑上的换人清理由
+    // `wipeAfterAccountSwitch()` 负责，那条路才有"确定换了人"的依据。
+    if (wipeOffline) {
+      try {
+        const keys = Object.keys(localStorage);
+        for (const key of keys) {
+          if (key.startsWith("love_cottage_chat_draft_v1:")) {
+            localStorage.removeItem(key);
+          }
         }
+      } catch (_) {
+        // 存储不可用时静默跳过。
       }
-    } catch (_) {
-      // 存储不可用时静默跳过。
     }
     // 隐私边界与数据保全能给到的最大公约数（§6.2 / §7）：
     // - **主动登出**（`logout()` 传 wipeOffline: true）→ 清空本机离线数据（草稿/
@@ -241,7 +250,7 @@ export function useAuth() {
   }
 
   /** 当前鉴权代次：异步操作可用它判断结果是否已过期（例如登出后才回来的响应）。 */
-  const authEpoch = computed(() => authGeneration);
+  const authEpoch = computed(() => authGeneration.value);
 
   if (!onlineRetryBound && typeof window !== "undefined") {
     window.addEventListener("online", () => {
