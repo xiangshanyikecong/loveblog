@@ -17,8 +17,8 @@
 
 <template>
   <div class="content-section">
-    <p v-if="staleFrom" class="offline-stale-notice" role="status">
-      {{ $t('offline.staleNotice', { time: new Date(staleFrom).toLocaleString() }) }}
+    <p v-if="staleNoticeFrom" class="offline-stale-notice" role="status">
+      {{ $t('offline.staleNotice', { time: new Date(staleNoticeFrom).toLocaleString() }) }}
     </p>
     <section
       v-if="hasCouple"
@@ -255,7 +255,7 @@
 </template>
 
 <script setup>
-import { computed, inject, onMounted, reactive, ref } from "vue";
+import { computed, inject, onMounted, reactive, ref, toRaw } from "vue";
 import { useI18n } from "vue-i18n";
 import { ArrowUpRight, BookOpen, CalendarHeart, FileText, Heart, House, Image, MessageCircle } from "@lucide/vue";
 import CountdownCard from "../components/CountdownCard.vue";
@@ -309,6 +309,11 @@ const busy = ref(false);
 const memories = ref([]);
 // 离线快照回退时记录数据时间（null 表示展示的是实时数据）。
 const staleFrom = ref(null);
+// 记忆摘要与首页数据各自请求、各自回退：它需要一个独立的时间戳，否则
+// "loadMemories 先完成、dashboard 还没回来"时 staleFrom 仍是 null，
+// 离线快照明明可用却被丢掉。
+const memoriesStaleFrom = ref(null);
+const staleNoticeFrom = computed(() => staleFrom.value || memoriesStaleFrom.value);
 
 const validCountdownEvent = computed(() => {
   const now = new Date();
@@ -375,15 +380,24 @@ async function reloadDashboard() {
 async function loadMemories() {
   if (!token.value) {
     memories.value = [];
+    memoriesStaleFrom.value = null;
     return;
   }
   try {
-    memories.value = await fetchMemories();
-    await saveSnapshot("memories", memories.value);
+    const data = await fetchMemories();
+    memories.value = data;
+    // 落盘用**原始对象**：memories.value 是 Vue 的响应式代理，IndexedDB 的结构化
+    // 克隆无法复制 Proxy，直接把 .value 交给 saveSnapshot 会在 catch 里静默失败，
+    // 于是"离线可读的最近一份记忆"永远是不存在的。
+    await saveSnapshot("memories", toRaw(data));
+    memoriesStaleFrom.value = null;
   } catch {
-    // 可选的记忆摘要失败不阻塞首页；离线时读快照。
+    // 可选的记忆摘要失败不阻塞首页；离线时读快照，并用自己的时间戳标注。
     const snapshot = await loadSnapshot("memories");
-    if (snapshot && staleFrom.value) memories.value = snapshot.payload;
+    if (snapshot) {
+      memories.value = snapshot.payload;
+      memoriesStaleFrom.value = snapshot.fetchedAt;
+    }
   }
 }
 
