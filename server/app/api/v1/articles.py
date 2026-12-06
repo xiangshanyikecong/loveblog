@@ -577,12 +577,18 @@ def update_article(
 
     db.commit()
 
+    # 中间那次提交已经把行锁交出去了，重新锁一次再同步引用，才真的做到"引用与可见性
+    # 串行"：否则并发的 PATCH 可以插在"重新加载文章"与"引用落库"之间改可见性，这条
+    # 路径就会按它读到的旧状态签发公开/私有引用（回滚路径同理由）。
     article = (
         db.query(Article)
-        .options(joinedload(Article.author), joinedload(Article.blocks).joinedload(ArticleBlock.author))
         .filter(Article.id == article.id, Article.deleted_at.is_(None))
+        .with_for_update(of=Article)
         .first()
     )
+    if article is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Article not found")
+    db.refresh(article, attribute_names=["author", "blocks"])
     sync_article_upload_references(db, article)
     db.commit()
     record_article_version(db, article, current_user, "updated")
@@ -656,12 +662,17 @@ def patch_article(
     article.version += 1
 
     db.commit()
+    # 同 update_article 的尾部：中间提交已放行锁，重新加锁再同步引用，才挡住
+    # "PATCH 与回滚/PUT 并发改可见性"时引用签错密级的那个窗口。
     article = (
         db.query(Article)
-        .options(joinedload(Article.author), joinedload(Article.blocks).joinedload(ArticleBlock.author))
         .filter(Article.id == article.id, Article.deleted_at.is_(None))
+        .with_for_update(of=Article)
         .first()
     )
+    if article is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Article not found")
+    db.refresh(article, attribute_names=["author", "blocks"])
     sync_article_upload_references(db, article)
     db.commit()
     record_article_version(db, article, current_user, "patched")
@@ -704,14 +715,21 @@ def rollback_article_version(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> ArticleDetailResponse:
+    # 与 PUT/PATCH 同一套串行约定：先只锁 articles 这一行（带 joinedload 直接
+    # with_for_update 会把 JOIN 出来的 users/article_blocks 一起锁，PG 下外连接锁
+    # 直接报错），拿到锁之后再加载关联数据。回滚会把快照里的可见性写回文章，随后
+    # sync_article_upload_references 按这份可见性给配图签发 public/private 引用；
+    # 不锁行时并发的 PATCH 可以插在"读文章"与"引用落库"之间把内容改成私密，回滚
+    # 仍按它读到的旧状态签公开引用——文章私密、引用公开，媒体授权就按公开放行了。
     article = (
         db.query(Article)
-        .options(joinedload(Article.author), joinedload(Article.blocks).joinedload(ArticleBlock.author))
         .filter(Article.aid == aid, Article.deleted_at.is_(None))
+        .with_for_update(of=Article)
         .first()
     )
     if article is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Article not found")
+    db.refresh(article, attribute_names=["author", "blocks"])
     if not can_co_edit(article.author.uid, article.partner_can_edit, current_user):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No permission to rollback article")
 
@@ -726,12 +744,18 @@ def rollback_article_version(
     apply_article_snapshot(db, article, target.snapshot, current_user)
     db.commit()
 
+    # 上面那次提交把行锁一起交了，所以这里要重新锁一次再同步引用：中间提交与引用落库
+    # 之间同样是并发窗口（PATCH 在这个间隙改成私限时，不重新加锁就会按回滚时的旧状态
+    # 签发公开引用）。锁一直持有到下面的 commit，与 PUT 的尾部同步保持一致。
     article = (
         db.query(Article)
-        .options(joinedload(Article.author), joinedload(Article.blocks).joinedload(ArticleBlock.author))
         .filter(Article.id == article.id, Article.deleted_at.is_(None))
+        .with_for_update(of=Article)
         .first()
     )
+    if article is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Article not found")
+    db.refresh(article, attribute_names=["author", "blocks"])
     # 回滚同样会改可见性/密码/封面，所以配图引用必须跟 PUT 走同一条同步路径。
     # 少了这一步，从"公开"版本回滚到"私密"版本时，封面的上传引用还停在 public，
     # /uploads 的缓存判定就会给一张已经不再公开的图签上公开缓存证明。
