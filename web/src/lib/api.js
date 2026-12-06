@@ -18,7 +18,7 @@
 import axios from "axios";
 import { t } from "../locales";
 import { compressImage } from "../utils/imageCompress";
-import { OutboxQueuedError, enqueueFailedRequest, matchQueueable } from "./offline/outbox";
+import { OutboxQueuedError, captureRequestOwner, enqueueFailedRequest, matchQueueable } from "./offline/outbox";
 import { isPublicAssetPath, markPublicContent } from "./offline/snapshots";
 
 function isAbsoluteUrl(value) {
@@ -277,12 +277,23 @@ export function withSessionCacheMark(config) {
 
 api.interceptors.request.use((config) => {
   const kind = matchQueueable(config?.method, config?.url);
-  if (kind?.needsKey && !config.headers["Idempotency-Key"]) {
-    config.__outboxKey =
-      typeof crypto !== "undefined" && crypto.randomUUID
-        ? crypto.randomUUID()
-        : `outbox-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-    config.headers["Idempotency-Key"] = config.__outboxKey;
+  if (kind?.needsKey) {
+    // 调用方自带幂等键时也要接进 __outboxKey：入队只读这个字段，漏接会让重放
+    // 挂上一把新键，服务端把同一篇内容再建一遍（首次请求其实已经建好了）。
+    const callerKey = config.headers["Idempotency-Key"];
+    if (callerKey) {
+      config.__outboxKey = String(callerKey);
+    } else {
+      config.__outboxKey =
+        typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `outbox-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      config.headers["Idempotency-Key"] = config.__outboxKey;
+    }
+  }
+  if (kind) {
+    // 身份在发出的那一刻定死，不在失败入队时现读（可能已经换过账号，§4.2）。
+    config.__outboxUid = captureRequestOwner();
   }
   return withSessionCacheMark(config);
 });

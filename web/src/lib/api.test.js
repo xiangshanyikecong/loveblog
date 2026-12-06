@@ -208,3 +208,78 @@ describe("session-scoped offline reads", () => {
     }
   });
 });
+
+describe("offline write interceptor", () => {
+  // 请求拦截器（api.js 注册在 axios 上）负责两件事：给可入队的创建类请求预置
+  // Idempotency-Key（重放必须复用同一个键），以及**在发出那一刻**抄下归属账号。
+  // 直接取 handlers[0].fulfilled 跑真实拦截逻辑，不去断言 axios 内部结构以外的东西。
+  const intercept = (config) => api.interceptors.request.handlers[0].fulfilled(config);
+
+  const previousStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+
+  function withUid(uid) {
+    const data = new Map(uid === null ? [] : [["love_outbox_uid", String(uid)]]);
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (key) => (data.has(key) ? data.get(key) : null),
+        setItem: (key, value) => data.set(key, String(value)),
+        removeItem: (key) => data.delete(key),
+      },
+    });
+  }
+
+  function restoreStorage() {
+    if (previousStorage) Object.defineProperty(globalThis, "localStorage", previousStorage);
+    else delete globalThis.localStorage;
+  }
+
+  it("keeps a caller-provided Idempotency-Key so the replay reuses it", () => {
+    withUid("u1");
+    try {
+      const config = intercept({
+        method: "post",
+        url: "/v1/articles",
+        headers: { "Idempotency-Key": "caller-key-1" },
+      });
+      expect(config.headers["Idempotency-Key"]).toBe("caller-key-1");
+      expect(config.__outboxKey).toBe("caller-key-1");
+      expect(config.__outboxUid).toBe("u1");
+    } finally {
+      restoreStorage();
+    }
+  });
+
+  it("mints a key for queueable creates that have none", () => {
+    withUid("u1");
+    try {
+      const config = intercept({ method: "post", url: "/v1/checkins", headers: {} });
+      expect(typeof config.headers["Idempotency-Key"]).toBe("string");
+      expect(config.headers["Idempotency-Key"].length).toBeGreaterThan(8);
+      expect(config.__outboxKey).toBe(config.headers["Idempotency-Key"]);
+    } finally {
+      restoreStorage();
+    }
+  });
+
+  it("binds the queue owner to the account at send time", () => {
+    withUid("u1");
+    try {
+      const config = intercept({ method: "post", url: "/v1/timeline", headers: {} });
+      expect(config.__outboxUid).toBe("u1");
+    } finally {
+      restoreStorage();
+    }
+  });
+
+  it("leaves non-queueable writes without outbox bookkeeping", () => {
+    withUid("u1");
+    try {
+      const config = intercept({ method: "post", url: "/v1/albums/cover", headers: {} });
+      expect(config.__outboxKey).toBeUndefined();
+      expect(config.__outboxUid).toBeUndefined();
+    } finally {
+      restoreStorage();
+    }
+  });
+});
