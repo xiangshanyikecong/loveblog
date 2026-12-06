@@ -584,6 +584,47 @@ describe("outbox replay engine", () => {
     expect(await resolveDraftServerAid("new")).toBeNull();
   });
 
+  it("counts 409 reconciliation read failures against the retry limit", async () => {
+    // 消歧用的 GET 失败（仍离线 / 5xx）必须走普通退避记账：否则 attempts
+    // 永远不涨，队列每 2 秒空转一轮，8 次上限形同虚设，用户也看不到原因。
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
+    await seedOutboxItem({
+      kind: "article.update",
+      method: "PUT",
+      url: "/v1/articles/aa",
+      body: JSON.stringify({ title: "离线改名", blocks: [] }),
+      ownerUid: "uid-a",
+      idempotencyKey: null,
+    });
+    setOutboxSender(
+      vi.fn((config) =>
+        String(config.method).toLowerCase() === "get"
+          ? Promise.reject(networkError("still offline"))
+          : Promise.reject(httpError(409, { detail: "version_conflict" })),
+      ),
+    );
+
+    await flushOutbox();
+    const first = (await listOutboxItems())[0];
+    expect(first.status).toBe("pending");
+    expect(first.attempts).toBe(1);
+    expect(first.nextAttemptAt).toBeGreaterThan(Date.now());
+    expect(first.lastError).toBe("still offline");
+
+    for (let round = 0; round < 12; round += 1) {
+      const item = (await listOutboxItems())[0];
+      if (!item || item.status !== "pending") break;
+      // idb 的 store 对象绑定单次事务，每轮重新取一个句柄。
+      const roundStore = await offlineStore("outbox");
+      await roundStore.put({ ...item, nextAttemptAt: 0 }); // 模拟退避时间已到
+      await flushOutbox();
+    }
+
+    const last = (await listOutboxItems())[0];
+    expect(last.status).toBe("dead");
+    expect(last.attempts).toBeGreaterThanOrEqual(8);
+  });
+
   it("retargets a later queued creation to the resolved article instead of duplicating", async () => {
     // 第一条创建已经落到 aa；用户继续离线编辑又排了一条创建。第二条必须改打
     // 那篇既有文章，否则重放会在服务端多出一篇同源的重复内容。
@@ -604,6 +645,54 @@ describe("outbox replay engine", () => {
     expect(config.url).toBe("/v1/articles/aa");
     expect(config.headers["Idempotency-Key"]).toBeUndefined();
     expect(JSON.parse(config.data).title).toBe("第二版");
+    expect(await listOutboxItems()).toHaveLength(0);
+  });
+});
+
+describe("protected content never enters the queue", () => {
+  it("refuses a write that declares password protection", async () => {
+    // 判定看载荷而不是 X-Content-Password 请求头：作者/伴侣保存自己的
+    // 受保护文章时前端根本不带那个头。
+    const item = await enqueueFailedRequest(matchQueueable("post", "/v1/articles"), {
+      method: "post",
+      url: "/v1/articles",
+      data: JSON.stringify({ title: "锁起来", visibility: "password_protected", blocks: [] }),
+      headers: {},
+    });
+    expect(item).toBeNull();
+    expect(await listOutboxItems()).toHaveLength(0);
+  });
+
+  it("refuses a write that carries the access password", async () => {
+    const item = await enqueueFailedRequest(matchQueueable("put", "/v1/articles/aa"), {
+      method: "put",
+      url: "/v1/articles/aa",
+      data: JSON.stringify({ title: "锁起来", password: "hunter2" }),
+      headers: {},
+    });
+    expect(item).toBeNull();
+    expect(await listOutboxItems()).toHaveLength(0);
+  });
+
+  it("still queues a write that clears protection", async () => {
+    const item = await enqueueFailedRequest(matchQueueable("put", "/v1/articles/aa"), {
+      method: "put",
+      url: "/v1/articles/aa",
+      data: JSON.stringify({ title: "公开了", visibility: "public", password: "" }),
+      headers: {},
+    });
+    expect(item).not.toBeNull();
+    expect(await listOutboxItems()).toHaveLength(1);
+  });
+
+  it("refuses a protected payload handed over as an object", async () => {
+    const item = await enqueueFailedRequest(matchQueueable("post", "/v1/articles"), {
+      method: "post",
+      url: "/v1/articles",
+      data: { title: "标记需要密码", requires_password: true },
+      headers: {},
+    });
+    expect(item).toBeNull();
     expect(await listOutboxItems()).toHaveLength(0);
   });
 });
