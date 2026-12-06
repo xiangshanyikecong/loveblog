@@ -39,6 +39,9 @@
         <span v-if="lastLocalSaved" class="local-draft-indicator" :title="t('articleEditor.localDraftHint')">
           {{ t('articleEditor.localSaved', { time: lastLocalSaved }) }}
         </span>
+        <span v-if="draftSuppressed" class="draft-suppressed-indicator" role="status" :title="t('articleEditor.draftNotStoredHint')">
+          {{ t('articleEditor.draftNotStored') }}
+        </span>
         <span v-if="saveError" class="save-error" role="alert">{{ saveError }}</span>
         
         <button class="btn-secondary" @click="showSettingsModal = true">
@@ -267,10 +270,13 @@ const editorMode = ref('wysiwyg'); // wysiwyg, ir, sv
 // concurrent partner edits with a 409 instead of silently overwriting them.
 const baseVersion = ref(null);
 
-// 本地草稿（IndexedDB）：保存时记录的服务端 updated_at，供恢复判定使用。
+// 本地草稿（IndexedDB）：打开时记录的服务端 updated_at，仅作诊断/文案参考，
+// 恢复判定不再使用它（跨时钟不可比，见设计文档 §5.2）。
 const serverUpdatedAt = ref(null);
 // 工具栏「已本地保存」指示的时间戳。
 const lastLocalSaved = ref('');
+// 密码保护/加密内容一律不落盘（§5.1）：此时不能让用户以为"本机有草稿兜底"。
+const draftSuppressed = ref(false);
 let draftSaveTimer = null;
 
 function emptyArticle() {
@@ -346,6 +352,9 @@ async function loadArticle() {
       serverVersion: baseVersion.value,
       savedTitle: article.value.title,
       savedContent: article.value.content,
+      // 只改可见性（公开→仅自己）也是一次未同步编辑：正文与服务端版本都没动，
+      // 不比这一项就会把草稿静默删掉（设计文档 §5.2）。
+      serverVisibility: data.visibility || null,
     }, generation);
   } catch (_error) {
     if (generation !== loadGeneration) return;
@@ -382,6 +391,10 @@ function captureLocalDraft() {
     requiresPassword: Boolean(article.value.password),
   }).then((saved) => {
     if (saved && !blank) lastLocalSaved.value = new Date().toLocaleTimeString();
+    // 没写成功 = 本机不留这份草稿（§5.1 的密级判据命中，或存储不可用）。诚实告诉
+    // 用户"关页就没了"，而不是让工具栏继续显示上一次成功保存的时间戳。
+    if (!saved && !blank) draftSuppressed.value = true;
+    else draftSuppressed.value = false;
   });
 }
 
@@ -392,9 +405,9 @@ function scheduleLocalDraft() {
 }
 
 /**
- * 加载完成后检查本地草稿：草稿的基版本与服务端当前版本不同、或版本相同但
- * 内容确实不同时才提示恢复。恢复会把标题/正文/封面回填进编辑器并标记未保存，
- * 后续保存走既有 If-Match 冲突流程。
+ * 加载完成后检查本地草稿：草稿的基版本与服务端当前版本不同、版本相同但可见性
+ * 或正文确实不同时才提示恢复。恢复会把标题/正文/封面/可见性回填进编辑器并标记
+ * 未保存，后续保存按设计文档 §5.2 带可验证的 If-Match，撞 409 走冲突流程。
  */
 async function maybeRestoreLocalDraft(aid, serverState, generation) {
   const draft = await loadArticleDraft(aid);
@@ -416,6 +429,10 @@ async function maybeRestoreLocalDraft(aid, serverState, generation) {
   // 草稿存的是 coverUrl=null。只判真值会跳过这次删除，恢复出来的还是服务端
   // 那张封面，下一次保存又把用户已经删掉的封面写回服务器。
   if ('coverUrl' in draft) article.value.cover_url = draft.coverUrl ?? null;
+  // 可见性也是编辑态的一部分：判据既然把"只改可见性"算作未同步改动，恢复就必须
+  // 把它一起交还，否则用户恢复了正文却拿不回那次"改成仅自己可见"。受保护取值本来
+  // 就不会落盘（§5.1），这里能读到的只有 public/private/partners_only。
+  if (draft.visibility) article.value.visibility = draft.visibility;
   // 草稿基于旧版本时保留其 baseVersion：保存遇到 409 会走既有冲突弹窗。
   if (draft.baseVersion != null) baseVersion.value = draft.baseVersion;
   markAsModified();
@@ -983,6 +1000,13 @@ watch(() => route.params.aid, () => {
 .local-draft-indicator {
   color: #64748b;
   font-size: 0.78rem;
+}
+
+/* 密码保护内容不落盘：这是一条"没有兜底"的警告，不能长得像保存成功提示。 */
+.draft-suppressed-indicator {
+  color: #b45309;
+  font-size: 0.78rem;
+  font-weight: 600;
 }
 
 .editor-container {
