@@ -519,7 +519,7 @@
           v-model="draft"
           class="chat-textarea"
           rows="1"
-          maxlength="4000"
+          :maxlength="MAX_TEXT_LENGTH"
           :disabled="!!voiceDraft"
           :aria-label="t('cottageChat.messageContentAria')"
           :placeholder="voiceDraft ? t('cottageChat.voiceReadyPlaceholder') : t('cottageChat.whisperPlaceholder')"
@@ -671,6 +671,10 @@ const CHAT_DRAFT_STORAGE_KEY = () =>
 // 账号隔离改造之前的全局草稿 key（无 uid 后缀）。归属无法自动确认，
 // 只能通过显式对话框让用户决定恢复或丢弃，见 migrateLegacyDraft。
 const LEGACY_CHAT_DRAFT_STORAGE_KEY = "love_cottage_chat_draft_v1";
+// 纯文本正文上限，与服务端 `ChatSendRequest.content` 的 `max_length` 同值（模板里的
+// `maxlength` 也用它）。`maxlength` 只挡用户输入，挡不住程序赋值——草稿接管与旧草稿
+// 迁移都是把两份正文拼起来直接写进 `draft`，拼完完全可能超长，所以提交前还要再判一次。
+const MAX_TEXT_LENGTH = 4000;
 const RECALL_WINDOW_MS = 2 * 60 * 1000;
 const TYPING_IDLE_MS = 1800;
 
@@ -1291,8 +1295,13 @@ function replyToMessage(message) {
   nextTick(() => inputEl.value?.focus());
 }
 
+/**
+ * 把输入框内容落盘。返回**是否写成功**：调用方里"写完就删另一份副本"的路径
+ * （账号接管、旧草稿迁移）必须先确认写成功，否则配额满时两份副本一起没了——
+ * 这份内容服务端没有第二份。
+ */
 function saveDraftToStorage() {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined") return false;
   // 账号 uid 只有在 fetchMe() 成功后才写入 localStorage（见 onMounted）。
   // 未登录/未取到时退回匿名 key，避免把前一个账号的草稿覆盖到新账号下。
   try {
@@ -1303,8 +1312,10 @@ function saveDraftToStorage() {
         futureAtInput: futureAtInput.value
       })
     );
+    return true;
   } catch (_) {
-    /* ignore */
+    /* 配额不足/隐私模式：调用方按"没写进去"处理。 */
+    return false;
   }
 }
 
@@ -1365,21 +1376,27 @@ function adoptAccountDraft(uid) {
   const account = raw ? parseDraftRecord(raw) : null;
   const accountDraft = String(account?.draft || "");
   const current = String(draft.value || "");
-  if (accountDraft.trim()) {
-    if (accountDraft.trim() !== current.trim()) {
-      draft.value = current.trim() ? `${current}\n${accountDraft}` : accountDraft;
-    }
-    if (!futureAtInput.value && account?.futureAtInput) {
-      futureAtInput.value = String(account.futureAtInput);
-    }
+  if (accountDraft.trim() && accountDraft.trim() !== current.trim()) {
+    draft.value = current.trim() ? `${current}\n${accountDraft}` : accountDraft;
   }
+  // 计划时间的恢复**不能**挂在"账号键有正文"这个条件里：用户完全可以先选时间、还没
+  // 打字（监听器会存下空正文 + 非空 `futureAtInput`）。那种情况下跳过恢复，紧接着
+  // 下面的落盘就会把空时间写回账号键，等于把他排好的定时发送清掉了。
+  // 规则只有一条：输入框里已有时间时不覆盖。
+  if (!futureAtInput.value && account?.futureAtInput) {
+    futureAtInput.value = String(account.futureAtInput);
+  }
+  if (!account && !current.trim() && !futureAtInput.value) return;
   // 落盘到账号键（此时 love_uid 已经写上了），并把匿名键里那份已合并的副本摘掉：
   // 留着它，下次 `/me` 失败时又会拿它冒充草稿。
-  saveDraftToStorage();
-  try {
-    window.localStorage.removeItem(chatDraftKeyFor(""));
-  } catch (_) {
-    /* ignore */
+  // 顺序要求：先确认账号键真的写进去了，再删匿名键。写失败（配额不足、隐私模式）时
+  // 两份都留着——合并后的正文此刻只在内存里，删掉唯一的服务端外副本就彻底没了。
+  if (saveDraftToStorage()) {
+    try {
+      window.localStorage.removeItem(chatDraftKeyFor(""));
+    } catch (_) {
+      /* ignore */
+    }
   }
 }
 
@@ -1443,8 +1460,9 @@ async function migrateLegacyDraft() {
     if (!futureAtInput.value && legacy?.futureAtInput) {
       futureAtInput.value = String(legacy.futureAtInput);
     }
-    saveDraftToStorage();
-    removeLegacyDraftKey();
+    // 先确认合并结果落到了账号键，再摘掉旧的全局 key。写失败（配额、隐私模式）时
+    // 两边都留着：旧 key 还在，下次进入会重新问一次，而不是把唯一的副本删掉。
+    if (saveDraftToStorage()) removeLegacyDraftKey();
   } else if (choice === "discard") {
     removeLegacyDraftKey();
   }
@@ -1745,6 +1763,13 @@ async function sendVoiceMessage(visibleAt) {
 async function send() {
   const text = draft.value.trim();
   if (sendDisabled.value) return;
+  // 接管/迁移是"两份正文拼起来直接赋值"，`maxlength` 拦不住这种程序写入，拼完可能
+  // 超过服务端上限。这里先自己判一次并说清楚，而不是发一个必定被 422 拒绝的请求：
+  // 草稿原地保留，用户删减后还能发。端到端加密走密文、`content` 为 null，不受该上限约束。
+  if (!voiceDraft.value && !chatE2EEnabled.value && text.length > MAX_TEXT_LENGTH) {
+    showMessage(t("cottageChat.textTooLong", { limit: MAX_TEXT_LENGTH }), "error");
+    return;
+  }
   const visibleAt = getVisibleAtPayload();
   if (visibleAt === null) return;
   sending.value = true;
