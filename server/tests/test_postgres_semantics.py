@@ -41,7 +41,12 @@ from sqlalchemy import create_engine, exc as sqlalchemy_exc, make_url, text
 from sqlalchemy.orm import Session, sessionmaker
 
 import app.api.v1.articles as articles_module
-from app.api.v1.articles import create_article, rollback_article_version, update_article
+from app.api.v1.articles import (
+    create_article,
+    delete_article,
+    rollback_article_version,
+    update_article,
+)
 from app.core.security import get_password_hash
 from app.db.base import Base
 from app.models.article import Article
@@ -348,6 +353,52 @@ class RowLockTests(PostgreSQLTestCase):
             probe.close()
 
         self.assertEqual(observed, ["blocked"], "引用同步期间文章行没有被锁住：并发改可见性可以给私密内容签发公开引用")
+
+    def test_delete_holds_the_article_lock_through_reference_delete(self) -> None:
+        # 删除路径的锁序必须和编辑路径一致：先锁文章，再动引用。编辑路径在引用同步前
+        # 重新 `FOR UPDATE` 文章；删除若先删引用、再把 `deleted_at` 留到 commit 才写，
+        # 两个请求就会反着拿这两把锁而成环（数据库中止其中一个，接口 500）。SQLite 上
+        # FOR UPDATE 是空操作，环只能在这条 job 里验。
+        user = self.make_user(username="lock_delete")
+        created = create_article(
+            payload=ArticleCreateRequest(
+                title="删除用例的标题",
+                blocks=[ArticleBlockCreateRequest(content="第一段", sort_order=0)],
+            ),
+            db=self.db,
+            current_user=user,
+        )
+
+        probe = self.SessionLocal()
+        observed = []
+        real_delete = articles_module.delete_upload_references_for
+
+        def spy(db, content_kind, content_id):
+            self.lock_timeout(probe)
+            try:
+                (
+                    probe.query(Article)
+                    .filter(Article.aid == created.aid)
+                    .with_for_update(of=Article)
+                    .first()
+                )
+                observed.append("acquired")
+            except sqlalchemy_exc.DBAPIError:
+                # 拿不到锁 = 删除这条事务已握着文章行，锁序与编辑路径一致。
+                observed.append("blocked")
+            finally:
+                # 立刻放掉探针自己的锁：它要是留着，会把删除事务随后的外键检查一起挡住，
+                # 那是"探针挡路"而不是"删除握锁"。
+                probe.rollback()
+            return real_delete(db, content_kind, content_id)
+
+        try:
+            with mock.patch.object(articles_module, "delete_upload_references_for", spy):
+                delete_article(aid=created.aid, db=self.db, current_user=user)
+        finally:
+            probe.close()
+
+        self.assertEqual(observed, ["blocked"], "删除引用时文章行没有被锁住：与并发编辑的锁序相反，会成环")
 
 
 class IdempotencyRaceTests(PostgreSQLTestCase):

@@ -333,9 +333,21 @@ function fenceProtectedResource(rawUrl) {
   protectedFences.set(fenceKeyOf(rawUrl), Date.now() + PROTECTED_FENCE_MS);
 }
 
+/**
+ * 这条 URL 的栅栏是不是在 `sinceMs` 之后才立起来的。用来认出"检查通过之后、写入提交之前"
+ * 才生效的撤权：那种栅栏 `isFenced` 在写入前根本看不见，只能在提交后按**设立时间**补判。
+ * 只看是否过期不够——栅栏可能已经到期，但它代表的那次撤权判定仍然有效。
+ */
+function fenceRaisedSince(rawUrl, sinceMs) {
+  const raised = (until) => typeof until === "number" && until - PROTECTED_FENCE_MS >= sinceMs;
+  if (String(rawUrl).includes("/uploads/") && raised(protectedFences.get(ALL_MEDIA_FENCE))) return true;
+  return raised(protectedFences.get(fenceKeyOf(rawUrl)));
+}
+
 async function putRuntimeCache(req, res, epoch = cacheEpoch) {
   if (epoch !== cacheEpoch) return;
   if (isFenced(req.url)) return; // 该资源刚被判为受保护：在途旧响应不许写回
+  const checkedAt = Date.now(); // 上面这次栅栏判定的生效时刻，提交后要按它复核
   let isMedia = false;
   try {
     isMedia = new URL(req.url).pathname.startsWith("/uploads/");
@@ -347,7 +359,21 @@ async function putRuntimeCache(req, res, epoch = cacheEpoch) {
   const cache = await caches.open(RUNTIME_CACHE_NAME);
   // caches.open 期间可能刚好登出：再核对一次，避免把缓存重新建回来。
   if (epoch !== cacheEpoch) return;
+  // 最后一次 await 之后再确认一次栅栏：`caches.open` 期间同路径可能刚好收到撤权判定。
+  if (isFenced(req.url)) return;
   await cache.put(req, res.clone());
+  // `cache.put` 本身也是一个提交点：它把副本写回去的这一刻，可能正好晚于 `deleteMediaCopies`
+  // 的快照（它只删调用时已存在的条目），于是这次写入逃过了那次清理。按栅栏的设立时间复核，
+  // 命中就把刚写进去的这一条删掉——保证"撤权删除"不可能被一次已在途的写入重新填满。
+  // JSON 那一侧同理：`jsonFenceUntil` 是整批暂停落盘的窗口，窗口在本次写入期间才抬起来的话，
+  // 这份旧正文同样是在撤权清理之后落回缓存的。
+  const fenceLanded =
+    fenceRaisedSince(req.url, checkedAt) ||
+    (!isMedia && jsonFenceUntil > 0 && jsonFenceUntil - PROTECTED_FENCE_MS >= checkedAt);
+  if (fenceLanded) {
+    await cache.delete(req);
+    return;
+  }
   const keys = await cache.keys();
   while (keys.length > RUNTIME_CACHE_MAX_ENTRIES) {
     const oldest = keys.shift();
@@ -542,7 +568,13 @@ async function servePublicMedia(request, event, epoch) {
   try {
     probe = await revalidateMedia(request, cached);
   } catch {
-    // 断网/请求本身失败：交缓存，这正是它存在的意义。
+    // 断网/请求本身失败：交缓存，这正是它存在的意义。但"这条路径刚被判为受保护"是例外：
+    // 栅栏来自同一路径上另一条请求刚刚收到的撤权判定，那份副本已经被证明不可信，此刻哪怕
+    // 复验没做成也不能再交出去（离线时看到一张破图，比重新看到一张已经收紧权限的图好）。
+    if (isFenced(request.url)) {
+      event.waitUntil(deleteMediaCopies(request).catch(() => {}));
+      return Response.error();
+    }
     return cached;
   }
   if (probe.status === 304) {
@@ -575,6 +607,12 @@ async function servePublicMedia(request, event, epoch) {
     return probe;
   }
   // 服务端暂时出错（5xx 等）：既不删副本，也不谎称这是刚验过的公开图。
+  // 例外是这条路径刚被同路径的另一个请求判为受保护（栅栏有效期内）：那次撤权才是
+  // 有效判定，这次的 5xx 只是它之后的抖动，不能拿它当"离线兜底"把已撤权的副本交出去。
+  if (isFenced(request.url)) {
+    event.waitUntil(deleteMediaCopies(request).catch(() => {}));
+    return probe;
+  }
   return cached;
 }
 

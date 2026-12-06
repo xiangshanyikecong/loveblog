@@ -390,6 +390,119 @@ describe("expired-session notice rule", () => {
   });
 });
 
+describe("identity-change refresh policy", () => {
+  /** 拦截器注册的全局 401 处理（被动过期的真实入口，wipeOffline: false）。 */
+  const unauthorizedHandler = () => mocks.setUnauthorizedHandler.mock.calls.at(-1)?.[0];
+
+  it("refuses a refetch that is not owed to an identity change", async () => {
+    const { shouldRefreshForNewIdentity } = await loadAuth({});
+    // 待登出窗口里补看会带着旧 Cookie 把上一个账号的首页读回已经清空的视图。
+    expect(shouldRefreshForNewIdentity({ epochReason: "expired", logoutPending: true })).toBe(false);
+    expect(shouldRefreshForNewIdentity({ epochReason: "logout", logoutPending: true })).toBe(false);
+    // 没变过身份（初始化）与刚建立会话（登录后本来是一次全新挂载）都不该由这条路补看。
+    expect(shouldRefreshForNewIdentity({ epochReason: "" })).toBe(false);
+    expect(shouldRefreshForNewIdentity({ epochReason: "login" })).toBe(false);
+    expect(shouldRefreshForNewIdentity()).toBe(false);
+  });
+
+  it("bounds the refetch so a 401 cannot loop with it", async () => {
+    const { shouldRefreshForNewIdentity } = await loadAuth({});
+    const expired = { epochReason: "expired" };
+    expect(shouldRefreshForNewIdentity({ ...expired, refreshesDone: 0 })).toBe(true);
+    expect(shouldRefreshForNewIdentity({ ...expired, refreshesDone: 1 })).toBe(true);
+    // 默认额度 2：被动过期每来一个 401 都会抬代次，不封顶就会和后端互相触发。
+    expect(shouldRefreshForNewIdentity({ ...expired, refreshesDone: 2 })).toBe(false);
+    expect(shouldRefreshForNewIdentity({ ...expired, refreshesDone: 9 })).toBe(false);
+    expect(shouldRefreshForNewIdentity({ ...expired, refreshesDone: 0, maxRefreshes: 1 })).toBe(true);
+    expect(shouldRefreshForNewIdentity({ ...expired, refreshesDone: 1, maxRefreshes: 1 })).toBe(false);
+    // 额度本身不可用（0、负数、NaN）时一律不补看，不能因为比较失败就变成无限次。
+    expect(shouldRefreshForNewIdentity({ ...expired, maxRefreshes: 0 })).toBe(false);
+    expect(shouldRefreshForNewIdentity({ ...expired, maxRefreshes: -1 })).toBe(false);
+    expect(shouldRefreshForNewIdentity({ ...expired, maxRefreshes: NaN })).toBe(false);
+    // 已补看次数缺失/不是数字按"还没补过"处理，而不是永久放行。
+    expect(shouldRefreshForNewIdentity({ ...expired, refreshesDone: undefined })).toBe(true);
+    expect(shouldRefreshForNewIdentity({ ...expired, refreshesDone: NaN })).toBe(true);
+  });
+
+  it("refetches for the ordering the report describes: dashboard first, memories 401 later", async () => {
+    // 视图喂进判据的是 store 的真实取值，不是手写的字符串常量：两边一旦漂开（例如有人把
+    // 原因写成 "logged_out"），真值表就只是在测一个没人在用的函数。
+    mocks.logoutApi.mockResolvedValue(undefined);
+    const { isLogoutPending, shouldRefreshForNewIdentity, useAuth } = await loadAuth({
+      love_is_auth: "true",
+      love_role: "PartnerA",
+    });
+    const auth = useAuth();
+    const owed = () =>
+      shouldRefreshForNewIdentity({
+        epochReason: auth.epochReason.value,
+        logoutPending: isLogoutPending(),
+      });
+
+    // 挂载时那批请求还在路上：身份没变过，这个监听器不该抢着补看。
+    expect(owed()).toBe(false);
+
+    // memories 随后回 401 → 被动过期：代次抬起、没有墓碑，公开首页必须被重新拉回来。
+    unauthorizedHandler()();
+    expect(auth.epochReason.value).toBe("expired");
+    expect(owed()).toBe(true);
+  });
+
+  it("stops refetching once the budget is spent during a run of 401s", async () => {
+    // 被动过期没有"只报一次"：首页、memories、下一次心跳…每个还没落地的请求都会把代次
+    // 再抬一次。补看若跟着每次都发出去，就变成"补看 → 又一个 401 → 再补看"的死循环，
+    // 共享电脑上还会持续给一个已经不属于他的会话发请求。
+    mocks.logoutApi.mockResolvedValue(undefined);
+    const { isLogoutPending, shouldRefreshForNewIdentity, useAuth } = await loadAuth({
+      love_is_auth: "true",
+      love_role: "PartnerA",
+    });
+    const auth = useAuth();
+    let refreshesDone = 0;
+    const decisions = [];
+
+    for (let round = 0; round < 4; round += 1) {
+      unauthorizedHandler()();
+      const allowed = shouldRefreshForNewIdentity({
+        epochReason: auth.epochReason.value,
+        logoutPending: isLogoutPending(),
+        refreshesDone,
+        maxRefreshes: 2,
+      });
+      decisions.push(allowed);
+      if (allowed) refreshesDone += 1;
+    }
+
+    expect(decisions).toEqual([true, true, false, false]);
+    expect(refreshesDone).toBe(2);
+  });
+
+  it("unlocks the refetch at the moment a confirmed logout settles", async () => {
+    // 主动登出停在首页上时，代次抬起的那一刻还不能补看（服务端会话往往仍活着）；
+    // 服务端确认之后才解锁。视图 watch 的就是 `logoutSettled`，它必须真的在那一刻变化。
+    const { isLogoutPending, shouldRefreshForNewIdentity, useAuth } = await loadAuth({
+      love_is_auth: "true",
+      love_role: "PartnerA",
+    });
+    const auth = useAuth();
+
+    mocks.logoutApi.mockRejectedValueOnce(new Error("offline"));
+    await expect(auth.logout()).resolves.toBe(false);
+    expect(auth.epochReason.value).toBe("logout");
+    expect(auth.logoutSettled.value).toBe(0);
+    expect(
+      shouldRefreshForNewIdentity({ epochReason: auth.epochReason.value, logoutPending: isLogoutPending() })
+    ).toBe(false);
+
+    mocks.logoutApi.mockResolvedValueOnce(undefined);
+    await expect(auth.prepareForLogin()).resolves.toBe(true);
+    expect(auth.logoutSettled.value).toBe(1);
+    expect(
+      shouldRefreshForNewIdentity({ epochReason: auth.epochReason.value, logoutPending: isLogoutPending() })
+    ).toBe(true);
+  });
+});
+
 describe("global 401 handler against the unsynced write queue", () => {
   /** 队列条数：直接读 IndexedDB 的 outbox 仓库，而不是在源码里找关键字。 */
   async function queuedWrites() {

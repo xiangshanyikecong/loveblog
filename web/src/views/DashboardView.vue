@@ -212,12 +212,12 @@ import LoveClockDisplay from "../components/LoveClockDisplay.vue";
 import MessageBoard from "../components/MessageBoard.vue";
 import { fetchDashboard, fetchMemories, resolveAssetUrl } from "../lib/api";
 import { loadSnapshot, saveSnapshot } from "../lib/offline/snapshots";
-import { isLogoutPending, shouldNotifyExpiredSession, useAuth } from "../stores/auth";
+import { isLogoutPending, shouldNotifyExpiredSession, shouldRefreshForNewIdentity, useAuth } from "../stores/auth";
 import { eventStatusText, parseError } from "../utils/helpers";
 
 const { t } = useI18n();
 const showMessage = inject("showMessage");
-const { token, canManageContent, currentUserRole, authEpoch, epochReason } = useAuth();
+const { token, canManageContent, currentUserRole, authEpoch, epochReason, logoutSettled } = useAuth();
 
 const dashboard = reactive({
   love_clock: { days: 0, hours: 0, minutes: 0, seconds: 0 },
@@ -285,8 +285,42 @@ function clearIdentityBoundView() {
   memoriesStaleFrom.value = null;
 }
 
-watch(authEpoch, () => {
-  clearIdentityBoundView();
+// 清场之后最多为当前身份补看几次。上限存在的理由不是省流量：被动过期每来一个 401 都会
+// 抬一次代次（拦截器不看状态），补看请求自己也可能再撞一个 401，不设上限就会和后端互相
+// 触发。两次足够把"过期后首页空着"这个真实场景救回来，再多就该交给用户手动刷新了。
+const MAX_IDENTITY_REFRESHES = 2;
+let identityRefreshes = 0;
+
+/**
+ * 身份已经换定、且这一刻补看是安全的时候，为**当前**身份重拉一次首页。
+ *
+ * `reloadDashboard()` 内部的代次检查与重试只覆盖"请求还在途时代次变了"；等挂载时那一批
+ * 请求全都跑完，就没有人再管这份被清空的数据了。真实顺序是并行发出 dashboard 与
+ * memories：公开首页已经显示并落盘，memories 随后才回 401，于是代次被抬起来、视图被清空，
+ * 页面停在空状态直到用户手动刷新。判据收在 store 的 `shouldRefreshForNewIdentity` 里，
+ * 和 `reloadDashboard` 用同一份来源，避免两边规则漂开。
+ */
+function refreshForCurrentIdentity() {
+  if (!shouldRefreshForNewIdentity({
+    epochReason: epochReason.value,
+    logoutPending: isLogoutPending(),
+    refreshesDone: identityRefreshes,
+    maxRefreshes: MAX_IDENTITY_REFRESHES,
+  })) {
+    return false;
+  }
+  identityRefreshes += 1;
+  // 这次补看自己不再走 `reloadDashboard` 的内部重试：代次再变会回到这个监听器，由同一个
+  // 上限接着管，免得两条重试链叠起来把次数算花。
+  void reloadDashboard({ retryAfterEpochChange: false });
+  return true;
+}
+
+watch([authEpoch, logoutSettled], ([epoch], [prevEpoch] = []) => {
+  if (epoch !== prevEpoch) clearIdentityBoundView();
+  // 待登出窗口里这一步会被判掉（服务端会话往往还活着），墓碑清掉时 `logoutSettled` 还会
+  // 再进来一次，那时才补——主动登出停在首页上的用户因此也能重新看到公开首页。
+  refreshForCurrentIdentity();
 });
 
 const validCountdownEvent = computed(() => {

@@ -308,6 +308,87 @@ describe("service worker cache policy", () => {
     expect(await runtimeEntries()).not.toContain(`${ORIGIN}${path}`);
   });
 
+  it("will not use the offline fallback for a copy another request just lost", async () => {
+    // 栅栏期内的那次复验失败不等于"服务端还没给判定"：同路径另一条请求已经收到 403，
+    // 副本已经被判死。此时交缓存等于把刚收紧权限的图再显示一次。
+    const path = await seedPublicMediaCopy();
+    let abandonProbe;
+    const slowProbe = new Promise((_resolve, reject) => {
+      abandonProbe = reject;
+    });
+    fetchImpl.mockImplementationOnce(() => slowProbe);
+    const first = dispatch(path);
+    await settle();
+
+    fetchImpl.mockResolvedValueOnce(fakeResponse({ status: 403 }));
+    const second = await dispatch(path);
+    expect((await second.response).status).toBe(403);
+    await settle();
+
+    abandonProbe(new Error("NetworkError"));
+    const result = await first;
+    expect(result.response.type).toBe("error"); // 不是那张 cached 旧图（它的状态是 200）
+    expect(result.response.status).not.toBe(200);
+    await Promise.all(result.waited);
+  });
+
+  it("will not use the 5xx fallback for a copy another request just lost", async () => {
+    // 5xx 本身不删副本，这点没错；但同路径刚立过栅栏时，它也不该被当成离线兜底。
+    // 交出去的是服务端此刻的错误，而不是那张已撤权的旧图。
+    const path = await seedPublicMediaCopy();
+    let releaseSlow;
+    const slowProbe = new Promise((resolve) => {
+      releaseSlow = resolve;
+    });
+    fetchImpl.mockImplementationOnce(() => slowProbe);
+    const first = dispatch(path);
+    await settle();
+
+    fetchImpl.mockResolvedValueOnce(fakeResponse({ status: 403 }));
+    const second = await dispatch(path);
+    expect((await second.response).status).toBe(403);
+    await settle();
+
+    releaseSlow(fakeResponse({ status: 503 }));
+    const result = await first;
+    expect(result.response.status).toBe(503);
+    await Promise.all(result.waited);
+  });
+
+  it("removes a copy whose write lands after the revocation sweep already ran", async () => {
+    // `deleteMediaCopies` 只删它调用那一刻快照里已有的条目。一条已通过入口栅栏检查的公开
+    // 响应如果在清理之后才提交，副本就会复活，而那次检查早就过去了——只能按栅栏的设立
+    // 时间在提交之后补判，并把自己刚写进去的这条删掉。
+    const path = await seedPublicMediaCopy();
+    const store = caches.stores.get(RUNTIME_CACHE);
+    const realPut = store.put.bind(store);
+    let releasePut;
+    store.put = async (req, res) => {
+      await new Promise((resolve) => {
+        releasePut = resolve;
+      });
+      return realPut(req, res);
+    };
+
+    fetchImpl.mockResolvedValue(
+      fakeResponse({ contentType: "image/jpeg", headers: { "x-love-media-cache": "public", etag: '"1-10"' } }),
+    );
+    const writer = dispatch(path);
+    await settle(); // 让这条写入走到"卡在提交上"
+
+    fetchImpl.mockResolvedValueOnce(fakeResponse({ status: 403 }));
+    const revoked = await dispatch(path);
+    expect((await revoked.response).status).toBe(403);
+    await settle();
+    expect(await runtimeEntries()).not.toContain(`${ORIGIN}${path}`);
+
+    releasePut();
+    const done = await writer;
+    await Promise.all(done.waited);
+    await settle();
+    expect(await runtimeEntries()).not.toContain(`${ORIGIN}${path}`);
+  });
+
   it("drops the cached copy when revalidation says the image is no longer reachable", async () => {
     const path = await seedPublicMediaCopy();
     fetchImpl.mockResolvedValue(fakeResponse({ status: 403 }));
