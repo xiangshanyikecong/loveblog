@@ -658,6 +658,7 @@ import {
   setupChatKey,
 } from "../../../lib/api";
 import { parseError } from "../../../utils/helpers";
+import { confirmDialog } from "../../../lib/dialog";
 
 const showMessage = inject("showMessage", () => {});
 const { t } = useI18n();
@@ -667,6 +668,8 @@ const CHAT_DRAFT_STORAGE_KEY = () => {
   const uid = window?.localStorage?.getItem("love_uid") || "";
   return `love_cottage_chat_draft_v1:${uid || "anonymous"}`;
 };
+// 按账号分 key 之前用的老键名，只做一次性恢复/清理（见 recoverLegacyDraft）。
+const LEGACY_CHAT_DRAFT_KEY = "love_cottage_chat_draft_v1";
 const RECALL_WINDOW_MS = 2 * 60 * 1000;
 const TYPING_IDLE_MS = 1800;
 
@@ -1304,17 +1307,64 @@ function saveDraftToStorage() {
   }
 }
 
-function restoreDraftFromStorage() {
+function parseDraftRecord(raw) {
+  try {
+    const data = JSON.parse(raw);
+    return {
+      draft: String(data?.draft || ""),
+      futureAtInput: String(data?.futureAtInput || "")
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+function applyDraftRecord(record) {
+  draft.value = record.draft;
+  futureAtInput.value = record.futureAtInput;
+}
+
+async function restoreDraftFromStorage() {
   if (typeof window === "undefined") return;
   try {
     const raw = window.localStorage.getItem(CHAT_DRAFT_STORAGE_KEY());
-    if (!raw) return;
-    const data = JSON.parse(raw);
-    draft.value = String(data?.draft || "");
-    futureAtInput.value = String(data?.futureAtInput || "");
+    if (raw) {
+      const record = parseDraftRecord(raw);
+      if (record) applyDraftRecord(record);
+      return;
+    }
+    await recoverLegacyDraft();
   } catch (_) {
     /* ignore */
   }
+}
+
+/**
+ * 升级到「按账号分 key」之前，草稿存在无后缀的 love_cottage_chat_draft_v1 里。
+ * 那份记录不能静默并入下一个登录者的输入框——那是别人没发出去的私密消息，
+ * 归属无从验证；也不能装看不见，用户会以为草稿被升级弄丢了。所以只在当前
+ * 账号自己确实没有草稿、并且 uid 已确定时问一次，由用户拍板；无论选什么都
+ * 清理遗留记录，共享电脑上不留幽灵数据。
+ */
+async function recoverLegacyDraft() {
+  const uid = window?.localStorage?.getItem("love_uid") || "";
+  if (!uid) return; // 账号还没确定：既不恢复也不删除，等下次进入聊天页再说
+  const legacyRaw = window.localStorage.getItem(LEGACY_CHAT_DRAFT_KEY);
+  if (legacyRaw === null) return;
+  const record = parseDraftRecord(legacyRaw);
+  const hasContent = Boolean(record && (record.draft.trim() || record.futureAtInput.trim()));
+  if (!hasContent) {
+    window.localStorage.removeItem(LEGACY_CHAT_DRAFT_KEY);
+    return;
+  }
+  const keep = await confirmDialog(t("cottageChat.legacyDraftFound"), {
+    confirmText: t("cottageChat.legacyDraftRestore"),
+    cancelText: t("cottageChat.legacyDraftDiscard")
+  });
+  window.localStorage.removeItem(LEGACY_CHAT_DRAFT_KEY);
+  if (!keep) return;
+  applyDraftRecord(record);
+  saveDraftToStorage(); // 落到当前账号自己的 key 下
 }
 
 function autoGrow() {
