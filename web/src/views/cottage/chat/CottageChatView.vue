@@ -657,7 +657,7 @@ import {
   rekeyChatKey,
   setupChatKey,
 } from "../../../lib/api";
-import { parseError } from "../../../utils/helpers";
+import { countCodePoints, parseError } from "../../../utils/helpers";
 import { choiceDialog } from "../../../lib/dialog";
 import { rememberLastUid } from "../../../stores/auth";
 
@@ -1766,7 +1766,9 @@ async function send() {
   // 接管/迁移是"两份正文拼起来直接赋值"，`maxlength` 拦不住这种程序写入，拼完可能
   // 超过服务端上限。这里先自己判一次并说清楚，而不是发一个必定被 422 拒绝的请求：
   // 草稿原地保留，用户删减后还能发。端到端加密走密文、`content` 为 null，不受该上限约束。
-  if (!voiceDraft.value && !chatE2EEnabled.value && text.length > MAX_TEXT_LENGTH) {
+  // 计数必须按码点：服务端的 `max_length` 数码点，`text.length` 数 UTF-16 码元，一份全是
+  // emoji 的正文会被放大一倍，把服务端本来接受的内容误拦下。
+  if (!voiceDraft.value && !chatE2EEnabled.value && countCodePoints(text) > MAX_TEXT_LENGTH) {
     showMessage(t("cottageChat.textTooLong", { limit: MAX_TEXT_LENGTH }), "error");
     return;
   }
