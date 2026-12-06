@@ -138,6 +138,31 @@ class RestoreUploadsAtomicityTests(unittest.TestCase):
         self.assertEqual(result["rejected_uploads"], 0)
         self.assertEqual(self._leftover_tmp_files(), [])
 
+    def test_posix_not_a_directory_also_skips_subtree(self) -> None:
+        # 同名文件阻塞目录时，Windows 抛 FileExistsError，POSIX 递归创建父目录抛
+        # NotADirectoryError（errno 20）。这里强制模拟 Linux 行为，保证跳过分支
+        # 在生产运行的平台上同样生效，而不是只在开发机上通过。
+        zip_bytes = _build_zip({
+            "uploads/articles/photo.jpg": b"nested",
+            "uploads/survivor.jpg": b"ok",
+        })
+        real_mkdir = Path.mkdir
+        blocked = self.uploads_root / "articles"
+
+        def posix_mkdir(target, *args, **kwargs):
+            if target == blocked:
+                raise NotADirectoryError(20, "Not a directory", str(target))
+            return real_mkdir(target, *args, **kwargs)
+
+        with patch.object(Path, "mkdir", posix_mkdir):
+            result = self._restore(zip_bytes)
+
+        self.assertTrue(result["ok"])
+        self.assertFalse((self.uploads_root / "articles" / "photo.jpg").exists())
+        self.assertEqual((self.uploads_root / "survivor.jpg").read_bytes(), b"ok")
+        self.assertEqual(result["skipped_uploads"], 1)
+        self.assertEqual(self._leftover_tmp_files(), [])
+
 
 if __name__ == "__main__":
     unittest.main()

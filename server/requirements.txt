@@ -12,14 +12,35 @@ bcrypt==4.0.1
 python-multipart==0.0.32
 pydantic-settings==2.6.1
 redis==5.2.0
-Pillow==12.3.0
+# Pillow 13.0.0：12.x 线上没有任何一个版本修复 GHSA 披露（29 条 HIGH/CRITICAL
+# 的 fixed 版本都是 13.0.0），因此无法退回 12.x。服务端只用 Image.open /
+# ImageOps.exif_transpose / convert / save(quality,optimize,progressive) /
+# copy / thumbnail(Image.LANCZOS)，且格式白名单仅 JPEG·PNG·WEBP·GIF，
+# 未触及 13.0.0 移除的 I-mode PNG、fromarray(mode=)、get_child_images()、
+# Image._show、ImageCms.product_name、ExifTags.IFD.Makernote。
+Pillow==13.0.0
 psutil==6.1.0
 httpx>=0.27
 cryptography==50.0.1
 slowapi>=0.1.9
 pywebpush>=2.0.3
-# 传递依赖（pywebpush -> py-vapid）。2.13.x 命中 CVE-2026-102266~102273
-# （含 CRITICAL 9.1 的算法混淆伪造），trivy 门禁会拦截镜像；显式下限强制
-# 解析到修复版。应用自身 JWT 用 python-jose，不直接 import jwt。
-PyJWT>=2.14.0
 firebase-admin>=6.5.0
+
+# 以下均为传递依赖。CI 的 production-images 任务用 trivy 扫描后端镜像，
+# HIGH/CRITICAL 且上游已发布修复版本即判失败，因此在这里显式钉到已修复版本，
+# 避免解析回落到受影响的旧版；升级时需与 server/requirements.lock、
+# THIRD_PARTY_LICENSES.md 一并刷新（流程见 README「第三方软件与版权」）。
+aiohttp==3.14.5  # pywebpush -> aiohttp：11 条 HIGH，3.14.4 起修复
+yarl==1.25.1  # aiohttp>=3.14.4 要求 yarl>=1.25.1
+certifi==2026.11.20  # requests/httpx -> certifi：CRITICAL（捆绑的 emSign 根证书私钥泄露）
+msgpack==1.2.4  # CacheControl -> msgpack：strict_map_key C 扩展内存泄漏 HIGH，1.2.3 起修复
+pyasn1==0.6.5  # rsa/python-jose -> pyasn1：4 条二次方复杂度 DoS HIGH，0.6.5 修复
+urllib3==2.8.0  # requests -> urllib3：HTTPS 代理 TLS 配置被忽略 + 无界缓冲 HIGH，2.8.0 修复
+# PyJWT 为传递依赖，两条链都要覆盖：pywebpush -> py-vapid 的 2.13.x 命中
+# CVE-2026-102266~102273（含 CRITICAL 9.1 的算法混淆伪造），firebase-admin ->
+# pyjwt[crypto] 另有 7 条 HIGH/CRITICAL，2.14.0 起修复。应用自身 JWT 用
+# python-jose，不直接 import jwt。
+PyJWT==2.15.1
+# 注：python-jose 的 GHSA-3qf3-8w2g-rqmx（CRITICAL）与 ecdsa 的
+# GHSA-wj6h-64fc-37mp（HIGH）上游至今未发布修复版本，trivy 以
+# --ignore-unfixed 放行，属于已知残留风险，不要在此处假装已解决。
