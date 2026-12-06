@@ -20,6 +20,7 @@ package com.lovejournal.app.ui.timeline
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.lovejournal.app.data.remote.ServerConfig
 import com.lovejournal.app.data.remote.dto.MomentResponse
 import com.lovejournal.app.data.repository.TimelineRepository
 import com.lovejournal.app.data.repository.UploadRepository
@@ -52,6 +53,7 @@ data class TimelineUiState(
 class TimelineViewModel @Inject constructor(
     private val repository: TimelineRepository,
     private val uploadRepository: UploadRepository,
+    private val serverConfig: ServerConfig,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(TimelineUiState())
@@ -63,6 +65,9 @@ class TimelineViewModel @Inject constructor(
     init {
         refresh()
     }
+
+    /** 服务端相对媒体路径 → 绝对 URL（跟随用户配置的服务器地址，与相册/打卡一致）。 */
+    fun mediaUrl(path: String?): String? = serverConfig.mediaUrl(path)
 
     /** 刷新当前分栏的数据。 */
     fun refresh() {

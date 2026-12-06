@@ -638,6 +638,103 @@ describe("outbox replay engine", () => {
     expect(await resolveDraftServerAid("new")).toBeNull();
   });
 
+  it("completes a comment idempotency conflict once the winner comment is confirmed", async () => {
+    // 同 key 并发提交评论：服务端留下赢家那条并回传 cid。评论没有"后续写要改键"，
+    // 确认它就在这条时光轴的评论树里（内容也一致）就该当场收尾——留 conflict 等于
+    // 让用户对着一条已经发出去的评论反复裁决。
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
+    await seedOutboxItem({
+      kind: "moment.comment",
+      method: "POST",
+      url: "/v1/timeline/m1/comments",
+      body: JSON.stringify({ content: "离线补的评论" }),
+      ownerUid: "uid-a",
+      idempotencyKey: "k-comment-race",
+      resourceKey: "moment:m1",
+    });
+    const send = vi.fn((config) => {
+      if (config.method === "GET") {
+        return Promise.resolve({
+          data: { id: "m1", comments: [{ cid: "other", content: "别人的", replies: [{ cid: "cc", content: "离线补的评论" }] }] },
+        });
+      }
+      return Promise.reject(
+        httpError(409, {
+          detail: { code: "idempotency_conflict", resource_type: "comment", resource_id: "cc" },
+        }),
+      );
+    });
+    setOutboxSender(send);
+
+    await flushOutbox();
+
+    expect(await listOutboxItems()).toHaveLength(0);
+    const probe = send.mock.calls.find(([config]) => config.method === "GET");
+    expect(probe[0].url).toBe("/v1/timeline/m1");
+    expect(probe[0].skipAuthInvalidation).toBe(true);
+  });
+
+  it("keeps the reviewable conflict when the winner comment cannot be read", async () => {
+    // 仍离线 / 那条评论读不到：不认定同步完成，保留 conflict 让用户看到，
+    // 绝不静默删掉唯一一份正文。
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
+    await seedOutboxItem({
+      kind: "moment.comment",
+      method: "POST",
+      url: "/v1/timeline/m1/comments",
+      body: JSON.stringify({ content: "离线补的评论" }),
+      ownerUid: "uid-a",
+      idempotencyKey: "k-comment-404",
+      resourceKey: "moment:m1",
+    });
+    setOutboxSender(
+      vi.fn((config) =>
+        config.method === "GET"
+          ? Promise.reject(httpError(404, { detail: "gone" }))
+          : Promise.reject(
+              httpError(409, { detail: { code: "idempotency_conflict", resource_type: "comment", resource_id: "cc" } }),
+            ),
+      ),
+    );
+
+    await flushOutbox();
+
+    const items = await listOutboxItems();
+    expect(items).toHaveLength(1);
+    expect(items[0].status).toBe("conflict");
+    expect(items[0].duplicateOf).toBe("cc");
+  });
+
+  it("keeps the conflict when the winner comment is a different text", async () => {
+    // 服务端那条评论内容与本机这份不一致：说明这把 key 对应的不是同一次创作
+    // （外部自带 key 复用了），收尾会抹掉用户真正没发出去的那段话。
+    globalThis.localStorage.setItem("love_outbox_uid", "uid-a");
+    await seedOutboxItem({
+      kind: "moment.comment",
+      method: "POST",
+      url: "/v1/timeline/m1/comments",
+      body: JSON.stringify({ content: "离线补的评论" }),
+      ownerUid: "uid-a",
+      idempotencyKey: "k-comment-drift",
+      resourceKey: "moment:m1",
+    });
+    setOutboxSender(
+      vi.fn((config) =>
+        config.method === "GET"
+          ? Promise.resolve({ data: { comments: [{ cid: "cc", content: "别的内容", replies: [] }] } })
+          : Promise.reject(
+              httpError(409, { detail: { code: "idempotency_conflict", resource_type: "comment", resource_id: "cc" } }),
+            ),
+      ),
+    );
+
+    await flushOutbox();
+
+    const items = await listOutboxItems();
+    expect(items).toHaveLength(1);
+    expect(items[0].status).toBe("conflict");
+  });
+
   it("counts 409 reconciliation read failures against the retry limit", async () => {
     // 消歧用的 GET 失败（仍离线 / 5xx）必须走普通退避记账：否则 attempts
     // 永远不涨，队列每 2 秒空转一轮，8 次上限形同虚设，用户也看不到原因。

@@ -52,6 +52,8 @@ router = APIRouter(prefix="/cottage/watch", tags=["cottage-watch-ws"])
 
 WS_CLOSE_UNAUTHORIZED = 4401
 WS_CLOSE_FORBIDDEN = 4403
+# 标准码 1003（unsupported data）：收到无法解析的帧后显式关闭已接受的连接。
+WS_CLOSE_BAD_PAYLOAD = 1003
 
 _PARTNER_ROLES = {UserRole.partner_a, UserRole.partner_b}
 
@@ -182,7 +184,16 @@ async def watch_together_ws(ws: WebSocket) -> None:
             except WebSocketDisconnect:
                 break
             except Exception:
-                continue
+                # receive() 在连接关闭路径上会同步抛异常：这里绝不能 continue，
+                # 否则循环不再挂起、事件循环被烧死（整台服务器假死，冒烟实测）。
+                # 任何非 Disconnect 的接收异常都按连接结束处理，并显式关闭已
+                # 接受的 socket，不让连接在 handler 返回后继续悬挂。
+                try:
+                    await ws.close(code=WS_CLOSE_BAD_PAYLOAD, reason="malformed message")
+                except Exception:
+                    # 传输可能已断开，忽略 close 失败，finally 清理照常执行。
+                    pass
+                break
             if not isinstance(msg, dict):
                 continue
             if time.monotonic() >= next_auth_check:

@@ -153,7 +153,7 @@ fun PushStatusCardContent(
 }
 
 /**
- * FCM 配置向导：S1 服务端（.env + 重启命令）→ S2 本应用（应用内导入
+ * FCM 配置向导：S1 服务端（.env.production + 重启命令）→ S2 本应用（应用内导入
  * google-services.json，免重打包）→ S3 验证（权限 / token / 已注册设备）。
  * 各步骤按探测结果自动显示完成态，可中断后随时续做。
  */
@@ -195,7 +195,7 @@ fun PushSetupScreen(viewModel: PushSetupViewModel = hiltViewModel()) {
                         StepDoneRow("服务端推送已启用")
                     } else {
                         Text(
-                            "在 Firebase 控制台 → 项目设置 → 服务账号 → 生成新的私钥，下载得到 serviceAccountKey.json。把它压成单行填入服务端 .env：",
+                            "在 Firebase 控制台 → 项目设置 → 服务账号 → 生成新的私钥，下载得到 serviceAccountKey.json。把它压成单行填入服务端 .env.production：",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -210,7 +210,7 @@ fun PushSetupScreen(viewModel: PushSetupViewModel = hiltViewModel()) {
                             onCopy = { clipboard.setText(AnnotatedString(it)) },
                         )
                         CopyableCommand(
-                            label = "写入 .env（与 docker-compose.prod.yml 同目录）",
+                            label = "追加到 .env.production（与 docker-compose.prod.yml 同目录）",
                             command = ENV_LINES,
                             onCopy = { clipboard.setText(AnnotatedString(it)) },
                         )

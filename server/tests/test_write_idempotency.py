@@ -178,6 +178,187 @@ class WriteIdempotencyTests(unittest.TestCase):
         self.assertEqual(second.status_code, 201, msg=second.text)
         self.assertNotEqual(first.json()["aid"], second.json()["aid"])
 
+    def test_concurrent_create_same_key_conflicts_instead_of_repointing(self) -> None:
+        """并发创建同一 key：后来者必须 409，而不是把映射改写成自己的资源。
+
+        这里直接驱动建路由的幂等登记路径：先注册 key → aid_A，再模拟第二个
+        请求带着自己的新资源来登记同一 key。旧实现会静默把 resource_id 改成
+        B，导致 A、B 两条文章都留在库里而映射只剩一条。
+        """
+        from app.services.idempotency import (
+            IdempotencyConflict,
+            find_created_resource_id,
+            remember_created_resource,
+        )
+
+        db = self.SessionLocal()
+        try:
+            user = db.query(User).first()
+            remember_created_resource(db, user, "article", "race-key", "aid-winner")
+            db.commit()
+
+            with self.assertRaises(IdempotencyConflict) as ctx:
+                remember_created_resource(db, user, "article", "race-key", "aid-loser")
+            db.rollback()
+
+            self.assertEqual(ctx.exception.winner_resource_id, "aid-winner")
+            self.assertEqual(ctx.exception.status_code, 409)
+
+            # 映射仍然指向赢家，没有被改写。
+            self.assertEqual(
+                find_created_resource_id(db, user, "article", "race-key"), "aid-winner"
+            )
+        finally:
+            db.close()
+
+    def test_replay_after_delete_still_repoints_mapping(self) -> None:
+        """原资源已删除时，同一 key 重建应当改写映射（不是并发冲突）。"""
+        from app.services.idempotency import (
+            find_created_resource_id,
+            remember_created_resource,
+        )
+
+        db = self.SessionLocal()
+        try:
+            user = db.query(User).first()
+            remember_created_resource(db, user, "article", "redo-key", "aid-old")
+            db.commit()
+
+            # 路由发现旧文章已删，于是重建并传入 replaced_resource_id。
+            remember_created_resource(
+                db, user, "article", "redo-key", "aid-new", replaced_resource_id="aid-old"
+            )
+            db.commit()
+
+            self.assertEqual(
+                find_created_resource_id(db, user, "article", "redo-key"), "aid-new"
+            )
+        finally:
+            db.close()
+
+    def test_stale_replacement_of_idempotency_mapping_conflicts(self) -> None:
+        """陈旧重放不得覆盖已被先行重放改写过的映射。
+
+        SQLite 忽略 FOR UPDATE，本用例断言的是条件 UPDATE 守卫：映射一旦
+        离开被删除的旧资源，仍带着旧 replaced_resource_id 的落后请求匹配不到
+        行，必须 409 并回传胜者 id，映射保持不变、输家新建资源随事务回滚。
+        """
+        from app.models.article import Article
+        from app.services.idempotency import (
+            IdempotencyConflict,
+            find_created_resource_id,
+            remember_created_resource,
+        )
+
+        db = self.SessionLocal()
+        try:
+            user = db.query(User).first()
+            remember_created_resource(db, user, "article", "stale-key", "aid-deleted")
+            db.commit()
+
+            # 第一次重放：映射仍指向被删资源，替换合法。
+            winner_article = Article(author_id=user.id, aid="aid-winner", title="赢家的文章")
+            db.add(winner_article)
+            remember_created_resource(
+                db, user, "article", "stale-key", "aid-winner",
+                replaced_resource_id="aid-deleted",
+            )
+            db.commit()
+
+            # 第二个仍在途的陈旧重放仍以为映射指向 aid-deleted。它已经把自己的
+            # 文章 flush 进库（真实路由就是这个时序：先建资源再登记映射），所以
+            # 必须确认这一行**没有**留下——映射正确但库里多出重复资源，正是这个
+            # 守卫要挡住的回归。
+            loser_article = Article(author_id=user.id, aid="aid-loser", title="输家的重复文章")
+            db.add(loser_article)
+            db.flush()
+            with self.assertRaises(IdempotencyConflict) as ctx:
+                remember_created_resource(
+                    db, user, "article", "stale-key", "aid-loser",
+                    replaced_resource_id="aid-deleted",
+                )
+            db.rollback()
+
+            self.assertEqual(ctx.exception.status_code, 409)
+            self.assertEqual(ctx.exception.winner_resource_id, "aid-winner")
+
+            # 映射没有被陈旧请求改写。
+            self.assertEqual(
+                find_created_resource_id(db, user, "article", "stale-key"), "aid-winner"
+            )
+            rows = db.execute(
+                text("SELECT resource_id FROM idempotency_records WHERE idempotency_key = 'stale-key'")
+            ).scalars().all()
+            self.assertEqual(rows, ["aid-winner"])
+        finally:
+            db.close()
+
+        # 换一个新 Session 读库（缓存里的那条永远看不到未提交的行）：输家的文章
+        # 必须随事务一起丢弃，只剩赢家那一篇。
+        verify = self.SessionLocal()
+        try:
+            aids = verify.execute(
+                text("SELECT aid FROM articles WHERE aid IN ('aid-winner', 'aid-loser')")
+            ).scalars().all()
+            self.assertEqual(sorted(aids), ["aid-winner"])
+        finally:
+            verify.close()
+
+    def test_concurrent_registration_of_same_key_is_not_a_500(self) -> None:
+        """两个请求同时查空时，后落库者必须拿到 409 而不是唯一约束 500。
+
+        SELECT ... FOR UPDATE 锁不住尚不存在的行，竞态最终落在
+        uq_idempotency_records_user_key（user_id + idempotency_key）上。服务层要在
+        SAVEPOINT 里提前 flush，把 IntegrityError 翻译成 IdempotencyConflict 并回传
+        赢家 id，同时回滚输家这笔事务——它刚创建的资源必须一起丢弃。
+        这里用「映射已提交，但输家的首次探测查空」复现该时序。
+        """
+        from app.models.idempotency_record import IdempotencyRecord
+        from app.services.idempotency import (
+            IdempotencyConflict,
+            find_created_resource_id,
+            remember_created_resource,
+        )
+
+        winner = self.SessionLocal()
+        loser = self.SessionLocal()
+        try:
+            user = winner.query(User).first()
+            remember_created_resource(winner, user, "article", "race-key", "aid-winner")
+            winner.commit()
+
+            loser_user = loser.query(User).first()
+            real_query = loser.query
+            state = {"intercepted": False}
+
+            def stale_query(model):
+                query = real_query(model)
+                if model is IdempotencyRecord and not state["intercepted"]:
+                    # 只让 remember_created_resource 的首次探测查空，
+                    # 之后读赢家映射时回到真实视图。
+                    state["intercepted"] = True
+                    return query.filter(text("1 = 0"))
+                return query
+
+            with patch.object(loser, "query", side_effect=stale_query):
+                with self.assertRaises(IdempotencyConflict) as ctx:
+                    remember_created_resource(loser, loser_user, "article", "race-key", "aid-loser")
+            loser.rollback()
+
+            self.assertTrue(state["intercepted"], "未走到「查空后插入」的竞态路径")
+            self.assertEqual(ctx.exception.status_code, 409)
+            self.assertEqual(ctx.exception.winner_resource_id, "aid-winner")
+            self.assertEqual(
+                find_created_resource_id(loser, loser_user, "article", "race-key"), "aid-winner"
+            )
+            rows = loser.execute(
+                text("SELECT resource_id FROM idempotency_records WHERE idempotency_key = 'race-key'")
+            ).scalars().all()
+            self.assertEqual(rows, ["aid-winner"])
+        finally:
+            winner.close()
+            loser.close()
+
     def test_invalid_idempotency_key_is_rejected(self) -> None:
         resp = self.client.post(
             "/v1/articles",

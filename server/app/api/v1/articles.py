@@ -96,12 +96,23 @@ def _block_to_response(block: ArticleBlock, article: Article, user: User | None)
 
 
 def _collect_collaborator_uids(article: Article) -> list[str]:
-    """Return unique uids of all users who ever saved a block on this article.
+    """Return unique uids of everyone credited on this article *as it stands now*.
 
-    The original author is always included so the UI can render their avatar
-    even if they never edited after the first publish. Partner edits will
-    automatically extend this list, which is what powers the "共同创作" badge
-    and the collaborators row in the detail view.
+    Membership is defined by **current state**, not by history:
+
+    * the article's author is always included so the UI can render their
+      avatar even if they never edited after the first publish;
+    * a block belongs to the user who last wrote its text — ``update_article``
+      only keeps the previous author when the content and type are unchanged
+      (see the ``unchanged`` check there), so a partner who rewrites a block
+      takes that block's authorship.
+
+    Consequence, and it is intended: if a partner rewrites *every* block, the
+    original author still appears (as the article author), but a third party
+    whose only contribution was a block that has since been rewritten drops
+    off the list. This list answers "who is credited now", not "who ever
+    touched this". The durable per-block audit trail lives in ``article_versions``
+    snapshots, which keep each block's ``author_id`` at the time of saving.
     """
     uids: set[str] = set()
     if article.author is not None:
@@ -213,14 +224,27 @@ def create_article(
     if idempotency_key is not None:
         existing_aid = find_created_resource_id(db, current_user, "article", idempotency_key)
         if existing_aid is not None:
-            existing = (
+            # with_for_update：重放会重建上传引用，而引用行带有 visibility /
+            # status / is_encrypted 快照（媒体端点按它鉴权）。若这里读到旧值、
+            # 期间并发的 PATCH 已把文章改成私密并写入私密引用，本次重建会用
+            # 公开的陈旧快照覆盖回去，造成越权可读。锁住文章行让两者串行。
+            existing_locked = (
                 db.query(Article)
-                .options(joinedload(Article.author), joinedload(Article.blocks).joinedload(ArticleBlock.author))
                 .filter(Article.aid == existing_aid, Article.deleted_at.is_(None))
+                .with_for_update()
                 .first()
             )
-            if existing is not None:
-                return _article_to_detail(existing, current_user, db)
+            if existing_locked is not None:
+                # 关联数据在锁内加载：引用重建要读取 blocks 的内容来推导文件
+                # 路径，必须在持有行锁时读到最新版本。
+                db.refresh(existing_locked, attribute_names=["author", "blocks"])
+                # 首次创建时引用同步发生在第二个事务里：若它或第二次 commit
+                # 失败，文章已落库但 UploadReference 仍停留在 pending。客户端
+                # 用同一个 key 重放时会走到这里，若直接返回就再也不会补同步，
+                # 宽限期后孤儿清理会删掉这些媒体。这里幂等地重建一次引用。
+                sync_article_upload_references(db, existing_locked)
+                db.commit()
+                return _article_to_detail(existing_locked, current_user, db)
 
     password_hash = _password_hash_for_visibility(
         visibility=payload.visibility,
@@ -246,7 +270,17 @@ def create_article(
     if idempotency_key is not None:
         # Same transaction as the article row: the record only exists if the
         # creation does, so replays can never observe a dangling reference.
-        remember_created_resource(db, current_user, "article", idempotency_key, article.aid)
+        # replaced_resource_id is set only when the lookup above found a
+        # mapping whose article had been deleted (existing_aid but no row);
+        # without it a mapping appearing now means a concurrent create won.
+        remember_created_resource(
+            db,
+            current_user,
+            "article",
+            idempotency_key,
+            article.aid,
+            replaced_resource_id=existing_aid,
+        )
 
     blocks: list[ArticleBlock] = []
     for item in payload.blocks:
@@ -410,14 +444,25 @@ def update_article(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> ArticleDetailResponse:
+    # with_for_update：修改正文会改写 visibility / status 等字段，而上传引用的
+    # 可见性快照随后由 sync_article_upload_references 写入。幂等重放路径也会
+    # 重建引用，两边需要串行，否则会用陈旧的可见性覆盖对方的结果（例如把已
+    # 改为私密的文章引用写回公开）。
+    #
+    # 锁只加在 articles 这一张表上：带 joinedload 时 SQLAlchemy 的
+    # with_for_update() 会对所有被 JOIN 的表（users / article_blocks）一起
+    # 加锁，PostgreSQL 下会因外连接锁而报错，也把无关行拖进锁等待。因此先
+    # 裸查加锁，再单独取关联数据。
     article = (
         db.query(Article)
-        .options(joinedload(Article.author), joinedload(Article.blocks).joinedload(ArticleBlock.author))
         .filter(Article.aid == aid, Article.deleted_at.is_(None))
+        .with_for_update(of=Article)
         .first()
     )
     if article is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Article not found")
+    # 关联数据在拿到行锁之后再加载，供后续权限判断与响应构建使用。
+    db.refresh(article, attribute_names=["author", "blocks"])
 
     if not can_co_edit(article.author.uid, article.partner_can_edit, current_user):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No permission to edit article")
@@ -442,25 +487,69 @@ def update_article(
         article.published_at = datetime.now(timezone.utc)
     article.version += 1
 
+    # 删之前先把旧段落抄下来。全量重写走的是"整表删除 + 重新插入"，删完之后
+    # `article.blocks` 只是还没刷新的旧集合，靠它认段落等于依赖 Session 的缓存时机；
+    # 显式快照一份，后面的 bid 复用与作者归属都读这份副本。
+    previous_blocks = [
+        {
+            "bid": block.bid,
+            "author_id": block.author_id,
+            "block_type": block.block_type,
+            "content": block.content,
+        }
+        for block in article.blocks
+    ]
     db.query(ArticleBlock).filter(ArticleBlock.article_id == article.id).delete(synchronize_session=False)
     is_partner_edit = article.author_id != current_user.id
+    reused_bids: set[str] = set()
     for item in payload.blocks:
-        # Preserve the original block's author when the partner didn't touch
-        # the line: comparing by `bid` keeps a stable authorship trail across
-        # full-document rewrites so collaborator_uids stays accurate.
+        # Preserve the original block's author only when the text is unchanged:
+        # comparing by `bid` keeps a stable authorship trail across full-document
+        # rewrites, but a matched bid whose content actually changed was written
+        # by the current user, so the edit must be attributed to them — otherwise
+        # a partner editing the other's paragraph stays invisible in
+        # collaborator_uids.
         existing = next(
-            (b for b in article.blocks if b.bid == item.bid), None
+            (b for b in previous_blocks if b["bid"] == item.bid), None
         ) if item.bid else None
-        block_author_id = existing.author_id if existing else current_user.id
-        db.add(
-            ArticleBlock(
-                article_id=article.id,
-                author_id=block_author_id,
-                block_type=item.block_type,
-                content=item.content,
-                sort_order=item.sort_order,
+        if existing is None:
+            # 不带 bid 的客户端（Web 编辑器把段落拍平成 markdown 再提交，手里根本没有
+            # bid）也要保住作者署名：按"内容 + 类型"在本篇旧段落里找一条还没被认领过
+            # 的，命中即视为未改动，沿用原作者与 bid。只有逐字相同才算——改过内容的段落
+            # 无从与旧行对应，宁可归给当前编辑者，也不能把别人的署名猜出来。
+            existing = next(
+                (
+                    b
+                    for b in previous_blocks
+                    if b["bid"] not in reused_bids
+                    and b["content"] == item.content
+                    and b["block_type"] == item.block_type
+                ),
+                None,
             )
+        unchanged = (
+            existing is not None
+            and existing["content"] == item.content
+            and existing["block_type"] == item.block_type
         )
+        block_author_id = existing["author_id"] if unchanged else current_user.id
+        block = ArticleBlock(
+            article_id=article.id,
+            author_id=block_author_id,
+            block_type=item.block_type,
+            content=item.content,
+            sort_order=item.sort_order,
+        )
+        # bid 也认回来（§5.2 的客户端段落对齐）：每保存一次就换一批新 bid，
+        # 客户端手里那份"哪一段是谁的、锚点在哪"每写一次就全废——离线草稿对齐、
+        # 协作高亮都会错位，段落的历史标识根本不存在。只有**属于本篇且此前没被
+        # 复用过的** bid 才保留：payload 里重复的 bid 会撞 unique 约束，而别篇
+        # 文章的 bid（客户端缓存错了、或伪造）在本篇没有对应行，认回去等于把
+        # 全局唯一的标识搬到另一篇上。
+        if existing is not None and existing["bid"] not in reused_bids:
+            block.bid = existing["bid"]
+            reused_bids.add(existing["bid"])
+        db.add(block)
 
     # A partner actually writing content turns the article into a co-creation
     # regardless of the payload flag, so we don't silently lose the audit
@@ -494,14 +583,17 @@ def patch_article(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> ArticleDetailResponse:
+    # 同 update_article：PATCH 也可能改 visibility / status，需与引用重建串行。
+    # 锁同样只落在 articles 表上（理由见 update_article）。
     article = (
         db.query(Article)
-        .options(joinedload(Article.author), joinedload(Article.blocks).joinedload(ArticleBlock.author))
         .filter(Article.aid == aid, Article.deleted_at.is_(None))
+        .with_for_update(of=Article)
         .first()
     )
     if article is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Article not found")
+    db.refresh(article, attribute_names=["author", "blocks"])
 
     if not can_co_edit(article.author.uid, article.partner_can_edit, current_user):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No permission to edit article")

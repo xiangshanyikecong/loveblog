@@ -13,13 +13,18 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import asyncio
 import inspect
+import io
 import json
+import tempfile
 import unittest
+import zipfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
-from fastapi import HTTPException, Response
+from fastapi import HTTPException, Response, UploadFile
 from pydantic import ValidationError
 from sqlalchemy import create_engine, event as sqlalchemy_event
 from sqlalchemy.orm import Session, sessionmaker
@@ -65,7 +70,11 @@ from app.models.site_setting import SiteSetting
 from app.models.upload_reference import UploadReference
 from app.models.user import User, UserRole
 from app.schemas.album import AlbumCreateRequest, AlbumPatchRequest
-from app.schemas.article import ArticleCreateRequest, ArticlePatchRequest
+from app.schemas.article import (
+    ArticleBlockCreateRequest,
+    ArticleCreateRequest,
+    ArticlePatchRequest,
+)
 from app.schemas.comment import CommentCreateRequest
 from app.schemas.cottage_plan import CottagePlanCreateRequest, PlanChecklistItem
 from app.schemas.cottage_reminder import CottageReminderCreateRequest
@@ -91,6 +100,8 @@ from app.services.visibility_policy import VisibilityLevel, VisibilityPolicy
 from starlette.requests import Request
 
 from app.api.v1 import auth as _auth_module
+from app.api.v1 import export as _export_module
+from app.api.v1.export import restore_backup
 
 # Rate limiting is an integration concern wired to the live app; disable it so
 # the login endpoint can be exercised as a plain function in these unit tests
@@ -446,7 +457,9 @@ class AuthFlowRegressionTests(DatabaseTestCase):
 
         token = create_access_token(visitor.uid, session_version=visitor.session_version)
         with self.assertRaises(HTTPException) as auth_ctx:
-            get_current_user(db=self.db, token=token)
+            # get_current_user 现在先过一遍离线队列归属校验，需要真实 Request。
+            # 这里不带 X-Offline-Owner 头，校验直通，断言的仍是封号账号返回 401。
+            get_current_user(request=_make_request(), db=self.db, token=token)
         self.assertEqual(auth_ctx.exception.status_code, 401)
 
     def test_update_visitor_keeps_ban_flags_in_sync(self) -> None:
@@ -600,6 +613,29 @@ class AuditLogRegressionTests(DatabaseTestCase):
 
 
 class DashboardVisibilityRegressionTests(DatabaseTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self._clear_dashboard_cache()
+
+    def tearDown(self) -> None:
+        # 防止本类写入的缓存泄漏给后续测试（缓存后端是真 Redis 时）。
+        self._clear_dashboard_cache()
+        super().tearDown()
+
+    @staticmethod
+    def _clear_dashboard_cache() -> None:
+        try:
+            from app.db.redis import get_redis
+
+            client = get_redis()
+            # 覆盖所有版本命名空间：缓存键升版后只清 v1 会让本测试读到上一轮
+            # 运行留下的 v2 快照（空 dashboard），断言随之失败。
+            keys = list(client.scan_iter("dashboard:*"))
+            if keys:
+                client.delete(*keys)
+        except Exception:
+            pass  # 无 Redis 的测试环境本来就不缓存
+
     def test_public_dashboard_filters_before_limit(self) -> None:
         creator = self.create_user(username="owner_user", role=UserRole.partner_a, nickname="Owner")
 
@@ -677,6 +713,249 @@ class DashboardVisibilityRegressionTests(DatabaseTestCase):
         self.assertEqual(dashboard.stats.album_count, 1)
         self.assertEqual(len(dashboard.latest_albums), 1)
         self.assertEqual(dashboard.latest_albums[0].title, "public-album")
+
+    def test_visitor_dashboard_is_never_cached_as_anon(self) -> None:
+        # 回归：dashboard 缓存键只有 partner/anon 两档时，登录访客的响应
+        # （多出 guest_viewable 内容与本人私密文章）会被写进 anon 键，
+        # 匿名用户在 TTL 内直接读到越权内容。访客响应必须完全不走缓存。
+        owner = self.create_user(username="dash_owner", role=UserRole.partner_a, nickname="Owner")
+        visitor = self.create_user(username="dash_visitor", role=UserRole.visitor, nickname="Visitor")
+
+        base_time = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        self.db.add(
+            Article(
+                author_id=owner.id,
+                title="world-public",
+                status=ArticleStatus.published,
+                is_encrypted=False,
+                visibility=ContentVisibility.public,
+                created_at=base_time,
+            )
+        )
+        self.db.add(
+            Article(
+                author_id=owner.id,
+                title="guest-viewable",
+                status=ArticleStatus.published,
+                is_encrypted=False,
+                visibility=ContentVisibility.guest_viewable,
+                created_at=base_time,
+            )
+        )
+        self.db.add(
+            Article(
+                author_id=visitor.id,
+                title="visitor-private",
+                status=ArticleStatus.published,
+                is_encrypted=False,
+                visibility=ContentVisibility.private,
+                created_at=base_time + timedelta(days=1),
+            )
+        )
+        self.db.commit()
+
+        cache_store: dict = {}
+        with mock.patch(
+            "app.api.v1.dashboard.cache_get_json",
+            side_effect=lambda key: cache_store.get(key),
+        ), mock.patch(
+            "app.api.v1.dashboard.cache_set_json",
+            side_effect=lambda key, value, ttl_seconds: cache_store.setdefault(key, value),
+        ):
+            # 访客先请求——旧实现会在这里污染 anon 缓存键。
+            visitor_dashboard = get_dashboard(db=self.db, current_user=visitor)
+            visitor_titles = {article.title for article in visitor_dashboard.latest_articles}
+            self.assertIn("guest-viewable", visitor_titles)
+            self.assertIn("visitor-private", visitor_titles)
+
+            # 匿名紧随其后：只能看到公开内容，访客档内容不得经缓存泄漏。
+            anon_dashboard = get_dashboard(db=self.db, current_user=None)
+            anon_titles = {article.title for article in anon_dashboard.latest_articles}
+            self.assertEqual(anon_titles, {"world-public"})
+
+            # 只有匿名响应允许进缓存；任何登录态（访客/伴侣）都不得写入，
+            # 否则会把该账号的私密条目发给同一 key 的其他人。
+            self.assertIn("dashboard:v2:anon", cache_store)
+            self.assertEqual(
+                [k for k in cache_store if "partner" in k],
+                [],
+                msg="partner 响应按账号私有，绝不能共享缓存键",
+            )
+            self.assertFalse(
+                any(k.startswith("dashboard:v1") for k in cache_store),
+                msg="v1 旧键可能存有历史访客数据，不得再写入",
+            )
+
+    def test_partner_dashboards_are_not_shared_through_cache(self) -> None:
+        """两个伴侣各自有私密草稿，dashboard 响应绝不能经共享缓存键互串。
+
+        `article_query_filter` 的 draft_filters 允许 partner 看到
+        `partner_can_edit` 的对方草稿，且各人还能看到自己的 private 文章，
+        所以 partner A 与 partner B 的响应内容不同。旧实现把两者都写进
+        `dashboard:v1:partner`，B 会读到 A 的私密标题。
+        """
+        partner_a = self.create_user(username="dash_pa", role=UserRole.partner_a, nickname="A")
+        partner_b = self.create_user(username="dash_pb", role=UserRole.partner_b, nickname="B")
+
+        base_time = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        self.db.add(
+            Article(
+                author_id=partner_a.id,
+                title="a-private",
+                status=ArticleStatus.published,
+                is_encrypted=False,
+                visibility=ContentVisibility.private,
+                created_at=base_time,
+            )
+        )
+        self.db.add(
+            Article(
+                author_id=partner_b.id,
+                title="b-private",
+                status=ArticleStatus.published,
+                is_encrypted=False,
+                visibility=ContentVisibility.private,
+                created_at=base_time + timedelta(days=1),
+            )
+        )
+        self.db.commit()
+
+        cache_store: dict = {}
+        with mock.patch(
+            "app.api.v1.dashboard.cache_get_json",
+            side_effect=lambda key: cache_store.get(key),
+        ), mock.patch(
+            "app.api.v1.dashboard.cache_set_json",
+            side_effect=lambda key, value, ttl_seconds: cache_store.setdefault(key, value),
+        ):
+            a_titles = {a.title for a in get_dashboard(db=self.db, current_user=partner_a).latest_articles}
+            b_titles = {b.title for b in get_dashboard(db=self.db, current_user=partner_b).latest_articles}
+
+        self.assertIn("a-private", a_titles)
+        self.assertNotIn("b-private", a_titles, msg="A 不得看到 B 的私密文章")
+        self.assertIn("b-private", b_titles)
+        self.assertNotIn("a-private", b_titles, msg="B 不得看到 A 的私密文章")
+        # 两个伴侣的响应都不该写入任何共享键。
+        self.assertEqual([k for k in cache_store if "partner" in k], [])
+
+    def test_dashboard_survives_existing_messages(self) -> None:
+        # 回归：MessageResponse 增加 required updated_at（离线同步游标）时，
+        # dashboard 的最近留言构建器漏传该字段——只要存在一条留言，
+        # GET /v1/dashboard 就 500。此处复刻该场景。
+        owner = self.create_user(username="dash_msg_owner", role=UserRole.partner_a, nickname="Owner")
+        self.db.add(
+            Message(
+                content="存在即可触发的留言",
+                is_public=True,
+                author_id=owner.id,
+            )
+        )
+        self.db.commit()
+
+        # 直连真实缓存会读到其他测试/冒烟留下的 dashboard:v1:anon 快照，
+        # 这里把缓存旁路掉，只验证构建逻辑本身。
+        with mock.patch("app.api.v1.dashboard.cache_get_json", side_effect=lambda key: None), mock.patch(
+            "app.api.v1.dashboard.cache_set_json", side_effect=lambda key, value, ttl_seconds: None
+        ):
+            dashboard = get_dashboard(db=self.db, current_user=None)
+        self.assertEqual(dashboard.latest_messages[0].content, "存在即可触发的留言")
+
+
+class RestoreUploadsWhitelistTests(DatabaseTestCase):
+    def test_allowlist_covers_every_upload_produced_extension(self) -> None:
+        """白名单必须覆盖所有上传端点可能产出的扩展名，否则恢复会丢媒体。
+
+        回归：白名单最初漏了 .aac（音频，audio/x-aac）与 .mkv（一起看，
+        video/x-matroska）。备份里含这两类文件时恢复端拒绝落盘，但数据导入
+        仍保留其数据库引用，恢复后媒体 URL 一律 404。
+        """
+        from app.api.v1.cottage_watch import VIDEO_CONTENT_TYPE_MAP as WATCH_VIDEO_MAP
+        from app.api.v1.export import RESTORABLE_UPLOAD_EXTENSIONS
+        from app.api.v1.uploads import AUDIO_CONTENT_TYPE_MAP, VIDEO_CONTENT_TYPE_MAP
+        from app.core.media import _EXT_MAP
+
+        produced: set[str] = set(_EXT_MAP.values())
+        for mapping in (VIDEO_CONTENT_TYPE_MAP, AUDIO_CONTENT_TYPE_MAP, WATCH_VIDEO_MAP):
+            produced.update(mapping.values())
+        produced.add(".enc")  # E2EE 聊天密文
+
+        missing = produced - set(RESTORABLE_UPLOAD_EXTENSIONS)
+        self.assertEqual(
+            sorted(missing), [], msg=f"恢复白名单缺少上传端会产出的扩展名：{sorted(missing)}"
+        )
+
+    def test_article_ref_rows_dedupe_repeated_upload(self) -> None:
+        """同一张图被多个 block 引用时，引用行必须去重。
+
+        `uq_upload_reference_target` 约束 (file_path, content_kind, content_id,
+        slot)，两个 block 用同一个 /uploads 路径会生成两条完全相同的行，
+        整批同步抛 IntegrityError。首次创建时只是同步失败；幂等重放也走
+        这条路径后，每次重放都会失败，离线队列重试 8 次后判死信。
+        """
+        from app.models.article import Article, ArticleBlock
+        from app.models.upload_reference import UploadReference
+        from app.services.upload_references import sync_article_upload_references
+
+        author = self.create_user(username="dedupe_author", role=UserRole.partner_a, nickname="A")
+        article = Article(
+            author_id=author.id,
+            title="同一张图出现两次",
+            status=ArticleStatus.published,
+            is_encrypted=False,
+            visibility=ContentVisibility.public,
+        )
+        self.db.add(article)
+        self.db.flush()
+        same = '<img src="/uploads/same.jpg">'
+        self.db.add_all([
+            ArticleBlock(article_id=article.id, author_id=author.id, block_type="Paragraph",
+                         content=same, sort_order=0),
+            ArticleBlock(article_id=article.id, author_id=author.id, block_type="Paragraph",
+                         content=same, sort_order=1),
+        ])
+        self.db.commit()
+        self.db.refresh(article)
+
+        # 不应抛 IntegrityError。
+        sync_article_upload_references(self.db, article)
+        self.db.commit()
+
+        rows = (
+            self.db.query(UploadReference)
+            .filter(UploadReference.content_kind == "article", UploadReference.content_id == article.id)
+            .all()
+        )
+        self.assertEqual(len(rows), 1, msg="重复的同一文件应只保留一条引用")
+
+    def test_restore_skips_disallowed_upload_extensions(self) -> None:
+        # 回归：恢复路径曾把 ZIP 内 uploads/ 树原样拷贝，零扩展名校验——
+        # 被篡改的备份可以植入 /uploads/x.html，借 FileResponse 的
+        # Content-Type 猜测与全局 CSP 形成 same-origin 存储型 XSS。
+        partner = self.create_user(username="restore_partner", role=UserRole.partner_a, nickname="Partner")
+
+        zip_buffer = io.BytesIO()
+        with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("data.json", json.dumps({"meta": {"schema_version": "v6"}}))
+            zf.writestr("uploads/ok.jpg", b"\xff\xd8\xff\xe0fake-jpeg-bytes")
+            zf.writestr("uploads/evil.html", b"<script>alert('xss')</script>")
+            zf.writestr("uploads/plain.txt", b"boring")
+
+        upload = UploadFile(file=io.BytesIO(zip_buffer.getvalue()), filename="backup.zip")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            uploads_root = Path(tmp) / "uploads"
+            with mock.patch.object(_export_module, "UPLOADS_ROOT", uploads_root), mock.patch.object(
+                _export_module, "_append_history", lambda record: None
+            ):
+                response = asyncio.run(restore_backup(file=upload, db=self.db, current_user=partner))
+
+            self.assertTrue((uploads_root / "ok.jpg").is_file())
+            self.assertFalse((uploads_root / "evil.html").exists())
+            self.assertFalse((uploads_root / "plain.txt").exists())
+            self.assertTrue(response["restored_uploads"])
+            # 被拒数量必须回传给运维：否则界面只说"完成"，用户不知道媒体缺失。
+            self.assertEqual(response["rejected_uploads"], 2, msg="evil.html 与 plain.txt 都应计入")
+            self.assertIn("2 个文件", response["message"])
 
 
 class MessagePolicyRegressionTests(DatabaseTestCase):
@@ -862,6 +1141,176 @@ class ContentProtectionRegressionTests(DatabaseTestCase):
         )
         self.assertEqual(updated.visibility, ContentVisibility.password_protected)
         self.assertTrue(updated.requires_password)
+
+    def test_article_update_with_blocks_preserves_and_extends_blocks(self) -> None:
+        # 回归：ArticleBlockCreateRequest 一度没有 bid 字段，update_article 的
+        # `item.bid` 取值直接 AttributeError —— 任何带 blocks 的 PUT 都 500。
+        # 现有测试只喂过 blocks=[]，该路径从未被覆盖。
+        partner = self.create_user(username="article_blocks", role=UserRole.partner_a, nickname="Blocks")
+        created = create_article(
+            payload=ArticleCreateRequest(
+                title="Blocky article",
+                blocks=[
+                    ArticleBlockCreateRequest(content="第一段"),
+                    ArticleBlockCreateRequest(content="第二段"),
+                ],
+            ),
+            db=self.db,
+            current_user=partner,
+        )
+        self.assertEqual(len(created.blocks), 2)
+
+        updated = update_article(
+            aid=created.aid,
+            payload=ArticleCreateRequest(
+                title="Blocky article v2",
+                # 第一个 block 回传服务端签发的 bid：作者归属重算到当前用户，
+                # bid 认回原值；第二个不带 bid：按新块处理，服务端签发新标识。
+                blocks=[
+                    ArticleBlockCreateRequest(bid=created.blocks[0].bid, content="第一段改", sort_order=0),
+                    ArticleBlockCreateRequest(content="新增段", sort_order=1),
+                ],
+            ),
+            db=self.db,
+            current_user=partner,
+            response=Response(),
+            if_match=str(created.version),
+        )
+        self.assertEqual(updated.title, "Blocky article v2")
+        self.assertEqual([b.content for b in updated.blocks], ["第一段改", "新增段"])
+        # 设计语义：bid 是段落的稳定标识。PUT 虽然全文重写，匹配上的段落必须保留
+        # 原 bid，否则客户端每保存一次就找不到"哪一段是哪一段"（协作高亮、离线
+        # 草稿对齐、评论锚点都按 bid 记账）。没匹配上的才签发新值。
+        self.assertEqual(updated.blocks[0].bid, created.blocks[0].bid)
+        self.assertNotEqual(updated.blocks[1].bid, created.blocks[1].bid)
+
+    def test_article_update_without_bid_keeps_each_block_author(self) -> None:
+        # Web 编辑器提交的是拍平后的 markdown，段落里没有 bid。若 PUT 一律把每个块归给
+        # 当前保存者，作者一次普通保存就会抹掉伴侣那一段的署名，协作标记也跟着失真。
+        # 服务端得能为"不带 bid 的现有客户端"保住作者：逐字相同的段落沿用原行。
+        author = self.create_user(username="bidless_author", role=UserRole.partner_a, nickname="Author")
+        partner = self.create_user(username="bidless_partner", role=UserRole.partner_b, nickname="Partner")
+        created = create_article(
+            payload=ArticleCreateRequest(
+                title="Shared draft",
+                partner_can_edit=True,
+                blocks=[ArticleBlockCreateRequest(content="作者写的段落", sort_order=0)],
+            ),
+            db=self.db,
+            current_user=author,
+        )
+
+        # 伴侣追加一段（回传时同样不带 bid）：旧段落仍是作者的，新段落归伴侣。
+        partner_saved = update_article(
+            aid=created.aid,
+            payload=ArticleCreateRequest(
+                title="Shared draft",
+                blocks=[
+                    ArticleBlockCreateRequest(content="作者写的段落", sort_order=0),
+                    ArticleBlockCreateRequest(content="伴侣写的段落", sort_order=1),
+                ],
+            ),
+            db=self.db,
+            current_user=partner,
+            response=Response(),
+            if_match=str(created.version),
+        )
+        self.assertEqual(
+            [b.author_uid for b in partner_saved.blocks], [author.uid, partner.uid]
+        )
+        partner_bids = [b.bid for b in partner_saved.blocks]
+
+        # 作者随后保存，把新段落改成自己的话：伴侣那段没动，署名必须留着，
+        # bid 也必须是同一批（客户端拿它做锚点）。
+        author_saved = update_article(
+            aid=created.aid,
+            payload=ArticleCreateRequest(
+                title="Shared draft v3",
+                blocks=[
+                    ArticleBlockCreateRequest(content="作者写的段落", sort_order=0),
+                    ArticleBlockCreateRequest(content="伴侣写的段落", sort_order=1),
+                    ArticleBlockCreateRequest(content="作者新增段", sort_order=2),
+                ],
+            ),
+            db=self.db,
+            current_user=author,
+            response=Response(),
+            if_match=str(partner_saved.version),
+        )
+        self.assertEqual(
+            [b.author_uid for b in author_saved.blocks], [author.uid, partner.uid, author.uid]
+        )
+        self.assertEqual([b.bid for b in author_saved.blocks][:2], partner_bids)
+
+        # 真正改写伴侣那一段时，署名要落到当前用户（不能靠"内容相似"替别人保留）。
+        rewritten = update_article(
+            aid=created.aid,
+            payload=ArticleCreateRequest(
+                title="Shared draft v4",
+                blocks=[
+                    ArticleBlockCreateRequest(content="作者写的段落", sort_order=0),
+                    ArticleBlockCreateRequest(content="作者替伴侣改了这一段", sort_order=1),
+                    ArticleBlockCreateRequest(content="作者新增段", sort_order=2),
+                ],
+            ),
+            db=self.db,
+            current_user=author,
+            response=Response(),
+            if_match=str(author_saved.version),
+        )
+        self.assertEqual(
+            [b.author_uid for b in rewritten.blocks], [author.uid, author.uid, author.uid]
+        )
+
+    def test_article_update_reuses_each_bid_at_most_once(self) -> None:
+        # bid 在全表唯一。payload 里重复回传同一个 bid、或回传别篇文章的 bid 时，
+        # 一律认回去会直接撞 unique 约束（500），或把别篇段落的标识搬到本篇来。
+        partner = self.create_user(username="bid_reuse", role=UserRole.partner_a, nickname="Bid Reuse")
+        created = create_article(
+            payload=ArticleCreateRequest(
+                title="Bid reuse",
+                blocks=[ArticleBlockCreateRequest(content="唯一段", sort_order=0)],
+            ),
+            db=self.db,
+            current_user=partner,
+        )
+        other = create_article(
+            payload=ArticleCreateRequest(
+                title="Other article",
+                blocks=[ArticleBlockCreateRequest(content="别篇段落", sort_order=0)],
+            ),
+            db=self.db,
+            current_user=partner,
+        )
+        original_bid = created.blocks[0].bid
+        foreign_bid = other.blocks[0].bid
+
+        updated = update_article(
+            aid=created.aid,
+            payload=ArticleCreateRequest(
+                title="Bid reuse v2",
+                blocks=[
+                    ArticleBlockCreateRequest(bid=original_bid, content="第一段", sort_order=0),
+                    ArticleBlockCreateRequest(bid=original_bid, content="同一 bid 重复提交", sort_order=1),
+                    ArticleBlockCreateRequest(bid=foreign_bid, content="别篇的标识", sort_order=2),
+                ],
+            ),
+            db=self.db,
+            current_user=partner,
+            response=Response(),
+            if_match=str(created.version),
+        )
+        self.assertEqual([b.sort_order for b in updated.blocks], [0, 1, 2])
+        bids = [b.bid for b in updated.blocks]
+        self.assertEqual(len(set(bids)), 3, "同一个 bid 最多复用一次")
+        self.assertEqual(bids[0], original_bid)
+        self.assertNotIn(foreign_bid, bids, "别篇文章的 bid 不能被本篇认走")
+        # 别篇那一行原封不动：全局唯一标识不会因为一次 PUT 就搬家。
+        # create_article 返回的是响应对象（只有 aid），行主键要从库里查回去比对。
+        foreign_block = self.db.query(ArticleBlock).filter(ArticleBlock.bid == foreign_bid).first()
+        self.assertIsNotNone(foreign_block, "别篇段落的行不能被本篇的 PUT 删掉")
+        foreign_owner = self.db.query(Article).filter(Article.id == foreign_block.article_id).first()
+        self.assertEqual(foreign_owner.aid, other.aid)
 
     def test_article_versions_keep_password_protection_data_but_hide_hash_in_response(self) -> None:
         partner = self.create_user(username="article_history", role=UserRole.partner_a, nickname="Article History")
@@ -1473,10 +1922,19 @@ class FrontendRegressionTests(unittest.TestCase):
 
     def test_auth_store_clears_state_on_logout_and_unauthorized(self) -> None:
         auth_store = (self.PROJECT_ROOT / "web" / "src" / "stores" / "auth.js").read_text(encoding="utf-8")
-        self.assertIn("setUnauthorizedHandler(clearAuthState)", auth_store)
-        # 显式登出的那次清场必须带上 `wipeOffline: true`（会话过期走默认 `false` 保数据），
-        # 所以这里比的是完整调用文本，而不是 `disposeResources` 那一小截——自 a118f6a 起
-        # 源码里已经没有只带 `disposeResources` 的写法了。
+        self.assertIn(
+            "setUnauthorizedHandler(() => clearAuthState({ wipeOffline: false }))",
+            auth_store,
+        )
+        # 全局 401 属于被动过期：直接传 clearAuthState 会按默认参数把离线写队列和
+        # 草稿一起清掉，而这些正是用户重新登录后最想保住的内容。默认参数本身也要
+        # 站在保数据这一侧——漏传 wipeOffline 的调用方等同于被动清场，不该删库。
+        self.assertNotIn("setUnauthorizedHandler(clearAuthState)", auth_store)
+        self.assertIn("wipeOffline = false } = {}", auth_store)
+        self.assertIn("if (wipeOffline) {", auth_store)
+        # 下面比的是完整调用文本而不是 `disposeResources` 那一小截：显式登出那次
+        # 必须带上 `wipeOffline: true`，自 a118f6a 起源码里已没有只带 disposeResources
+        # 的写法。
         self.assertIn("clearAuthState({ disposeResources: true, wipeOffline: true })", auth_store)
         self.assertIn('localStorage.setItem(LOGOUT_PENDING_KEY, "true")', auth_store)
         self.assertIn("pendingLogoutPromise = logoutApi()", auth_store)

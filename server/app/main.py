@@ -21,7 +21,7 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response as PlainResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from slowapi import _rate_limit_exceeded_handler
@@ -751,6 +751,73 @@ async def _app_lifespan(_app: FastAPI):
         await asyncio.gather(*background_tasks, return_exceptions=True)
 
 
+def _upload_access_state(db, refs, request, user):
+    """返回 (可否访问, 是否可进共享缓存)。
+
+    第二项只有在**匿名身份同样读得到**、且该内容没有设置访问密码时才为真：
+    `?access=` 口令会话证明的是"知道密码"，不是"公共内容"，这类文件仍然只属于
+    当前浏览器会话。公开配图由此拿到可缓存的响应头，Service Worker 才敢在断网时
+    把它交给用户；私有、被封禁、时间胶囊等一律 no-store。
+    """
+    authorized = False
+    publicly_cacheable = False
+    for ref in refs:
+        content_access_granted = False
+        capsule_open = None
+        password_protected = False
+        if ref.content_kind == "article":
+            article = db.query(Article).filter(Article.id == ref.content_id).first()
+            if article is not None:
+                password_protected = bool(article.password_hash)
+                content_access_granted = has_content_access(
+                    request,
+                    content_kind="article",
+                    content_id=article.id,
+                    password_hash=article.password_hash,
+                )
+        elif ref.content_kind == "album":
+            album = db.query(Album).filter(Album.id == ref.content_id).first()
+            if album is not None:
+                password_protected = bool(album.password_hash)
+                content_access_granted = has_content_access(
+                    request,
+                    content_kind="album",
+                    content_id=album.id,
+                    password_hash=album.password_hash,
+                )
+        elif ref.content_kind == "capsule":
+            capsule = db.query(Capsule).filter(
+                Capsule.id == ref.content_id,
+                Capsule.deleted_at.is_(None),
+            ).first()
+            if capsule is not None:
+                open_at = capsule.open_at
+                if open_at.tzinfo is None:
+                    open_at = open_at.replace(tzinfo=timezone.utc)
+                capsule_open = open_at <= datetime.now(timezone.utc)
+
+        if not can_access_upload_reference(
+            ref,
+            user,
+            content_access_granted=content_access_granted,
+            capsule_open=capsule_open,
+        ):
+            continue
+        authorized = True
+        if password_protected:
+            continue
+        if user is not None:
+            # 换匿名身份再走一遍同一判据：读得到才说明这是"公共内容"，而不是
+            # "当前这位用户恰好可读"。可见性由 ref 自带字段判定，content_access_granted
+            # 只在密码保护那条分支起作用，而那种内容上面已经排除。
+            if not can_access_upload_reference(ref, None, capsule_open=capsule_open):
+                continue
+        publicly_cacheable = True
+        if publicly_cacheable:
+            break
+    return authorized, publicly_cacheable
+
+
 def create_app() -> FastAPI:
     # Hide the interactive API schema (Swagger / ReDoc / openapi.json) in
     # production so the full API surface isn't published to anonymous callers.
@@ -829,54 +896,47 @@ def create_app() -> FastAPI:
             .filter(UploadReference.file_path == f"/uploads/{file_path.lstrip('/')}")
             .all()
         )
-        authorized = False
-        for ref in refs:
-            content_access_granted = False
-            capsule_open = None
-            if ref.content_kind == "article":
-                article = db.query(Article).filter(Article.id == ref.content_id).first()
-                if article is not None:
-                    content_access_granted = has_content_access(
-                        request,
-                        content_kind="article",
-                        content_id=article.id,
-                        password_hash=article.password_hash,
-                    )
-            elif ref.content_kind == "album":
-                album = db.query(Album).filter(Album.id == ref.content_id).first()
-                if album is not None:
-                    content_access_granted = has_content_access(
-                        request,
-                        content_kind="album",
-                        content_id=album.id,
-                        password_hash=album.password_hash,
-                    )
-            elif ref.content_kind == "capsule":
-                capsule = db.query(Capsule).filter(
-                    Capsule.id == ref.content_id,
-                    Capsule.deleted_at.is_(None),
-                ).first()
-                if capsule is not None:
-                    open_at = capsule.open_at
-                    if open_at.tzinfo is None:
-                        open_at = open_at.replace(tzinfo=timezone.utc)
-                    capsule_open = open_at <= datetime.now(timezone.utc)
-
-            if can_access_upload_reference(
-                ref,
-                user,
-                content_access_granted=content_access_granted,
-                capsule_open=capsule_open,
-            ):
-                authorized = True
-                break
+        authorized, publicly_cacheable = _upload_access_state(db, refs, request, user)
 
         if not refs or not authorized:
             if user is None:
                 raise HTTPException(status_code=401, detail="Authentication required to access media")
             raise HTTPException(status_code=403, detail="No permission to access media")
 
-        return FileResponse(path=target_path)
+        # 缓存判定由服务端作出并签名在响应头里：客户端自证的 love_cache=public
+        # 只是"想缓存"，服务端这条头才是"确实公开"。
+        #
+        # public 用 `max-age=0, must-revalidate` 而不是 `max-age=3600`：一张图今天
+        # 公开，作者明天就可能把文章改成私密或直接删掉。强缓存期间浏览器根本不回源，
+        # 上面这套逐文件鉴权被完全跳过——共享电脑上等于把私密配图留在本机一小时。
+        # 交验策略下每次使用都要问一次后端，仍然公开时靠 ETag 回 304（只回头不回
+        # 正文，流量代价很小），不再公开时走 401/403 并让该 URL 的本地缓存失效。
+        stat_result = target_path.stat()
+        validator = f'"{int(stat_result.st_mtime)}-{stat_result.st_size}"'
+        if publicly_cacheable:
+            media_headers = {
+                "Cache-Control": "public, max-age=0, must-revalidate",
+                "X-Love-Media-Cache": "public",
+            }
+        else:
+            media_headers = {
+                "Cache-Control": "private, no-store",
+                "X-Love-Media-Cache": "private",
+            }
+
+        # 条件请求排在鉴权**之后**：命中 304 也必须先确认这个人现在还读得到它，
+        # 否则「ETag 还在」就成了绕过可见性变更的通行证。
+        if request.headers.get("if-none-match") == validator:
+            return PlainResponse(
+                status_code=304,
+                headers={**media_headers, "ETag": validator},
+            )
+
+        response = FileResponse(path=target_path, headers=media_headers)
+        # 显式覆盖：Starlette 自己算的 ETag 口径在不同版本里不一致，这里用与条件请求
+        # 完全相同的那一个，避免出现"发出去的标识认不回来"。
+        response.headers["ETag"] = validator
+        return response
 
     app.add_middleware(
         CORSMiddleware,

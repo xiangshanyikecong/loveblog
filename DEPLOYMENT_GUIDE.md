@@ -406,6 +406,26 @@ git pull origin main
 
 更新默认只拉取新镜像并重启，无需在服务器上重新构建，通常一分钟内完成。
 
+#### 只改配置、不升级版本
+
+改完 `.env.production`（开关、密钥、限额等运行期变量）后，若不想顺带把应用升到
+新版本，用 `--no-pull`：脚本跳过 `pull`/`build`，用本地已有镜像重建容器（环境变量
+在建容器时注入，所以必须重建，`restart` 不生效）。
+
+```bash
+# 取出当前正在运行的镜像标签（不是完整引用，只取最后一个冒号之后的部分）
+IMAGE="$(docker inspect --format '{{.Config.Image}}' love-backend-prod)"
+echo "IMAGE_TAG=${IMAGE##*:}"     # 确认取值，必要时写进 .env.production
+
+./deploy.sh --no-pull
+```
+
+`IMAGE_TAG` 为 `latest` 时，`--no-pull` 依赖"本地 `latest` 就是正在跑的那份"这一前提，
+只对当次有效；需要长期停留在一版，就把 `IMAGE_TAG` 固定成不可变标签：推送 `v*`
+版本标签后镜像带语义化版本（`IMAGE_TAG=1.0.2`），或手动触发 Docker Publish 取
+`sha-<提交短 SHA>`（见 `.github/workflows/docker-publish.yml`）。本地缺该标签的镜像时
+`--no-pull` 会直接退出，不会退化成隐式拉取。
+
 ### 数据库维护
 
 ```bash
@@ -454,7 +474,7 @@ docker-compose -f docker-compose.prod.yml exec postgres psql -U love love_node -
    FCM_PUSH_ENABLED=true
    FCM_SERVICE_ACCOUNT_JSON=<上一步得到的单行 JSON>
    ```
-4. 重启：直接执行部署脚本，不要手敲 compose 命令。**用哪条命令取决于本站首次部署用的是哪条**：
+4. 重新部署（注意：这一步不只是重启）：直接执行部署脚本，不要手敲 compose 命令。**用哪条命令取决于本站首次部署用的是哪条**：
 
    ```bash
    # 预构建镜像版（默认，未自定义 VITE_API_BASE_URL）
@@ -472,18 +492,62 @@ docker-compose -f docker-compose.prod.yml exec postgres psql -U love love_node -
    > 写法不会碰 Web 容器，现在仅启用 FCM 也会连带把 Web 换掉——因此这里显式保留
    > `--build`。只想重启而不改镜像时，带 `--build` 同样安全，代价是一次本地构建。
    >
-   > `deploy.sh` 逐行解析 `.env.production` 并 `export`，值按字面处理；而
-   > `docker compose --env-file` 会对**未加引号**的值做 `$NAME` 展开——密码里含
-   > `$` 时两者结果不同（例如 `longpassword$FOO` 在 `$FOO` 未定义时会被 Compose
-   > 截成 `longpassword`），backend 重启后就连不上数据库了。脚本还校验必需变量与
-   > 变量名合法性，并固定 `-f docker-compose.prod.yml --env-file .env.production`
-   > （`deploy.sh:192`、`:194`），既不会误打到开发栈，也不会让
-   > `${FCM_PUSH_ENABLED:-false}` 退回默认值 `false` 把推送静默关掉。
+   > `deploy.sh` 逐行解析 `.env.production` 并 `export`（`deploy.sh:210-225`），值按字面处理；
+   > 而 `docker compose --env-file` 会对**未加引号**的值做 `$NAME` 展开——
+   > 密码里含 `$` 时两者结果不同（例如 `longpassword$FOO` 在 `$FOO` 未定义时
+   > 会被 Compose 截成 `longpassword`），backend 重启后就连不上数据库了。脚本还校验了必需变量与变量名合法性，
+   > 并锁定 `-f docker-compose.prod.yml`，避免误打到开发栈；`$COMPOSE` 也固定带上
+   > `--env-file .env.production`（`deploy.sh:197`、`:199`），少了这个参数
+   > `${FCM_PUSH_ENABLED:-false}` 取默认值 `false`，推送会静默关闭。
    >
-   > 与 `docs/design/FCM_IN_APP_SETUP_DESIGN.md` 的要求一致：生产栈一律走
-   > `./deploy.sh`。若确实必须手敲，命令要显式带上
-   > `--env-file .env.production -f docker-compose.prod.yml`，并把含 `$` 的值在
-   > `.env.production` 里用单引号包住，两种入口才会读到同一个值。
+   > **两者的环境优先级是反的。** 脚本是"文件覆盖 shell"，而
+   > `docker compose --env-file` 是"**进程环境里已存在的变量覆盖 env 文件**"。
+   > 只要当前 shell 残留过 `export FCM_PUSH_ENABLED=false`（或先前 source 过旧配置），
+   > 手敲那条带 `--env-file` 的命令时 `.env.production` 里的 `true` 会被无声盖掉，
+   > 推送继续关闭。所以手敲前先清干净：
+   >
+   > ```bash
+   > unset FCM_PUSH_ENABLED FCM_SERVICE_ACCOUNT_JSON
+   > docker compose --env-file .env.production -f docker-compose.prod.yml up -d backend
+   > ```
+   >
+   > 跑 `./deploy.sh` 不存在这个问题，这也是推荐它的原因之一。
+   >
+   > **`./deploy.sh` 的语义是部署，不是重启。** 默认分支会先拉镜像
+   > （`deploy.sh:529` `$COMPOSE -f docker-compose.prod.yml pull`），再
+   > `up -d --remove-orphans` 重建容器（`deploy.sh:625`），镜像标签取自
+   > `IMAGE_TAG`（`docker-compose.prod.yml` 里 backend/web/netease 均为
+   > `ghcr.io/xiangshanyikecong/loveblog-*:${IMAGE_TAG:-latest}`）；`.env.production`
+   > 默认是 `IMAGE_TAG=latest`，所以"只是打开 FCM"会顺带把应用升到 ghcr 上的最新构建，
+   > 脚本也正是因此才在 `up -d` 之前做一次部署前数据库备份。
+   >
+   > 只想把新的环境变量应用到**当前正在运行的版本**、不想升级，需要同时做到
+   > "不拉新镜像"和"引用的是在跑的那个版本"，因此分两步。注意
+   > `docker inspect --format '{{.Config.Image}}'` 输出的是**完整镜像引用**
+   > （`ghcr.io/…/loveblog-backend:latest`），而 `IMAGE_TAG` 只是标签段，
+   > 整段写回会拼成 `…loveblog-backend:ghcr.io/…:latest` 这种不存在的引用：
+   >
+   > ```bash
+   > # 1) 取出正在运行的镜像标签（只取最后一个冒号之后的部分）
+   > IMAGE="$(docker inspect --format '{{.Config.Image}}' love-backend-prod)"
+   > TAG="${IMAGE##*:}"
+   > echo "IMAGE_TAG=$TAG"          # 确认取值后写进 .env.production 的 IMAGE_TAG=
+   >
+   > # 2) 跳过 pull/build 部署：用本地已有镜像重建容器，只应用环境变量变化
+   > ./deploy.sh --no-pull
+   > ```
+   >
+   > `--no-pull`（`deploy.sh:497-517`）会跳过镜像拉取与构建，并在本地找不到
+   > `IMAGE_TAG` 对应镜像时直接退出——否则紧随其后的 `up -d` 会隐式拉取，
+   > "不升级"就成了空话。**它只对当次执行有效**：`latest` 是可变标签，
+   > 下次正常部署仍会指向新构建。要长期固定版本，把 `IMAGE_TAG` 写成
+   > `.github/workflows/docker-publish.yml` 产出的不可变标签——推送 `v*`
+   > 版本标签会得到语义化版本标签（`1.0.2`、`1.0`，该文件 78-79 行），手动
+   > `workflow_dispatch` 会得到 `sha-<提交短 SHA>`（83 行），两者都不会被后续构建覆盖。
+   > 详见"更新应用"一节。
+   >
+   > 不要用 `docker compose ... restart backend` 代替：环境变量是在建容器时注入的，
+   > `restart` 只重启进程、不会重读 `.env.production`，FCM 依旧不会生效。
 5. 验证：登录后访问 `GET /v1/push/status`（**需登录**，匿名返回 401），
    `fcm.runtime_ready` 应为 `true`。
 

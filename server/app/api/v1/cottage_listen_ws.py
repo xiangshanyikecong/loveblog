@@ -57,6 +57,7 @@ router = APIRouter(prefix="/cottage/listen", tags=["cottage-listen-ws"])
 # ---------------------------------------------------------------------------
 WS_CLOSE_UNAUTHORIZED = 4401  # token invalid / missing
 WS_CLOSE_FORBIDDEN = 4403    # token valid but role != partner_a / partner_b
+WS_CLOSE_BAD_PAYLOAD = 1003  # standard code: unparseable frame, close explicitly
 
 _PARTNER_ROLES = {UserRole.partner_a, UserRole.partner_b}
 
@@ -203,8 +204,15 @@ async def listen_together_ws(ws: WebSocket) -> None:  # noqa: PLR0912 — contro
             except WebSocketDisconnect:
                 break
             except Exception:
-                # Bad JSON or other transport error — drop frame, continue.
-                continue
+                # receive() 在连接关闭路径上会同步抛异常：这里绝不能 continue
+                # （坏帧或传输错误都不行），否则循环不再挂起、事件循环被烧死
+                # （整台服务器假死，冒烟实测）。按连接结束处理，并显式关闭已
+                # 接受的 socket；传输已断开时 close 会抛，忽略即可。
+                try:
+                    await ws.close(code=WS_CLOSE_BAD_PAYLOAD, reason="malformed message")
+                except Exception:
+                    pass
+                break
             if not isinstance(msg, dict):
                 continue
             if time.monotonic() >= next_auth_check:

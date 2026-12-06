@@ -840,6 +840,54 @@ async function completeResolvedCreate(item, resourceId) {
 }
 
 /**
+ * 评论的幂等冲突：同一把 key 的并发提交服务端只留了一条，并把赢家的 `cid` 直接
+ * 带回。这条队列项和赢家是**同一次创作**——幂等键在入队时生成并随记录保存，重放
+ * 用的就是它，正文不可能变成另一段话。所以确认赢家评论确实挂在这条时光轴上（含
+ * 嵌套回复），且内容与本条载荷一致，就按已完成收尾；留在 `conflict` 只会让用户
+ * 对着一条已经发出去的评论反复裁决。确认不下来（仍离线、那条评论读不到、内容对
+ * 不上）返回 null，退回原有的保留式 conflict，绝不静默删内容。
+ */
+async function completeResolvedComment(item, resourceId) {
+  if (!resourceId) return null;
+  // 队列里的 url 形如 `/v1/timeline/<mid>/comments`，段序是 ""/v1/timeline/<mid>/…
+  const mid = String(item.url || "").split("/")[3] || "";
+  if (!mid) return null;
+  let data = null;
+  try {
+    const response = await sender({
+      method: "GET",
+      url: `/v1/timeline/${mid}`,
+      skipAuthInvalidation: true, // 同 replayItem：401 交给暂停逻辑，不清离线数据
+    });
+    data = response?.data ?? null;
+  } catch (error) {
+    if (error?.response?.status === 401) return "auth";
+    return null;
+  }
+  const winner = findCommentByCid(data?.comments, resourceId);
+  if (!winner) return null;
+  const expected = safeParse(item.body)?.content;
+  if (typeof expected === "string" && String(winner.content ?? "").trim() !== expected.trim()) {
+    return null;
+  }
+  await markDone(item);
+  return "done";
+}
+
+/** 在评论树里按 `cid` 找那条评论（顶层 + 有限层回复，防御环与超深嵌套）。 */
+function findCommentByCid(nodes, cid, depth = 0, seen = new Set()) {
+  if (!Array.isArray(nodes) || depth > 8) return null;
+  for (const node of nodes) {
+    if (!node || typeof node !== "object" || seen.has(node)) continue;
+    seen.add(node);
+    if (String(node.cid ?? "") === String(cid)) return node;
+    const hit = findCommentByCid(node.replies, cid, depth + 1, seen);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/**
  * 统一的退避重试记账：累加 attempts、写下一次尝试时间，累计超过上限转死信。
  * 所有"这次没成、下次再试"的分支都必须走这里——否则队列每 2 秒空转一轮，
  * 永远到不了死信，用户也看不到失败原因（409 消歧的 GET 失败就是这种情形）。
@@ -889,10 +937,15 @@ async function handleReplayFailure(item, error) {
       const outcome = await completeResolvedCreate(item, resourceId);
       if (outcome) return outcome;
     }
+    if (item.kind === "moment.comment" && resourceId && resourceType === "comment") {
+      const outcome = await completeResolvedComment(item, resourceId);
+      if (outcome) return outcome;
+    }
     // 同一 key 的并发创建竞争：服务端已创建胜出的那条资源，本条是重复品。
     // 不能直接丢弃：胜出请求的文章已提交，但它的上传引用同步在另一个事务
     // 里，可能还没跑或失败。保留一次补同步机会——服务端的重放路径会幂等地
-    // 重建引用。这里改标 conflict，让用户可见而不是静默删掉。
+    // 重建引用。这里改标 conflict，让用户可见而不是静默删掉。文章按赢家 id
+    // 补认领（后面还有更新要改键），评论没有后续写，确认过就当场收尾。
     const fresh = await s.get(item.id);
     if (fresh) {
       await s.put({

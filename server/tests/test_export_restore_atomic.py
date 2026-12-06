@@ -107,16 +107,18 @@ class RestoreUploadsAtomicityTests(unittest.TestCase):
         self.assertEqual(published.read_bytes(), b"full-content-0123456789")
 
     def test_existing_file_is_never_overwritten(self) -> None:
-        (self.uploads_root / "keep.txt").write_bytes(b"server-original")
+        # 恢复走上传同款扩展名白名单，用例里的媒体用 .jpg/.png 才不会被拒绝。
+        (self.uploads_root / "keep.jpg").write_bytes(b"server-original")
         zip_bytes = _build_zip({
-            "uploads/keep.txt": b"archive-version",
-            "uploads/new.txt": b"fresh",
+            "uploads/keep.jpg": b"archive-version",
+            "uploads/new.jpg": b"fresh",
         })
         result = self._restore(zip_bytes)
         self.assertTrue(result["ok"])
-        self.assertEqual((self.uploads_root / "keep.txt").read_bytes(), b"server-original")
-        self.assertEqual((self.uploads_root / "new.txt").read_bytes(), b"fresh")
+        self.assertEqual((self.uploads_root / "keep.jpg").read_bytes(), b"server-original")
+        self.assertEqual((self.uploads_root / "new.jpg").read_bytes(), b"fresh")
         self.assertEqual(result["skipped_uploads"], 1)
+        self.assertEqual(result["rejected_uploads"], 0)
 
     def test_destination_file_blocking_archive_dir_skips_subtree(self) -> None:
         # 服务器上 uploads/articles 是个文件，归档里却是目录：跳过子树而非崩溃。
@@ -124,15 +126,16 @@ class RestoreUploadsAtomicityTests(unittest.TestCase):
         zip_bytes = _build_zip({
             "uploads/articles/photo.jpg": b"nested",
             "uploads/articles/deep/more.bin": b"deeper",
-            "uploads/survivor.txt": b"ok",
+            "uploads/survivor.png": b"ok",
         })
         result = self._restore(zip_bytes)
         self.assertTrue(result["ok"])
         self.assertEqual((self.uploads_root / "articles").read_bytes(), b"an unrelated file")
         self.assertFalse((self.uploads_root / "articles" / "photo.jpg").exists())
-        self.assertEqual((self.uploads_root / "survivor.txt").read_bytes(), b"ok")
-        # 两个被阻塞子树内的文件都计入 skipped，正常目录继续合并。
+        self.assertEqual((self.uploads_root / "survivor.png").read_bytes(), b"ok")
+        # 两个被阻塞子树内的文件都计入 skipped（在扩展名判定之前），正常目录继续合并。
         self.assertEqual(result["skipped_uploads"], 2)
+        self.assertEqual(result["rejected_uploads"], 0)
         self.assertEqual(self._leftover_tmp_files(), [])
 
     def test_posix_not_a_directory_also_skips_subtree(self) -> None:

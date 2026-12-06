@@ -269,7 +269,7 @@ import { eventGradient, eventStatusText, parseError } from "../utils/helpers";
 
 const { t } = useI18n();
 const showMessage = inject("showMessage");
-const { token, canManageContent, currentUserRole } = useAuth();
+const { token, canManageContent, currentUserRole, authEpoch } = useAuth();
 
 const dashboard = reactive({
   love_clock: { days: 0, hours: 0, minutes: 0, seconds: 0 },
@@ -352,17 +352,25 @@ async function applyDashboardData(data) {
 
 async function reloadDashboard() {
   busy.value = true;
+  // 记录发起时的鉴权代次：若请求在登出（或换账号）之后才返回，结果属于上一个
+  // 会话，既不能渲染也不能写快照——否则会把前任账号/伴侣的首页数据以共享的
+  // "dashboard" key 存下来，被下一个用户看到。
+  const epoch = authEpoch.value;
   try {
     // 封口判据要用它（§7.1）：这份响应的密级只代表「请求发出那一刻」的状态，
     // 之后用户把内容改成密码保护时，还在途的旧响应必须写不进快照。
     const requestedAt = Date.now();
     const data = await fetchDashboard();
+    if (authEpoch.value !== epoch) return;
     await applyDashboardData(data);
+    if (authEpoch.value !== epoch) return;
     await saveSnapshot("dashboard", data, { issuedAt: requestedAt });
     staleFrom.value = null;
   } catch (error) {
+    if (authEpoch.value !== epoch) return;
     // 离线/请求失败时退回最近一份快照，明确标注数据时间。
     const snapshot = await loadSnapshot("dashboard");
+    if (authEpoch.value !== epoch) return;
     if (snapshot) {
       await applyDashboardData(snapshot.payload);
       staleFrom.value = snapshot.fetchedAt;

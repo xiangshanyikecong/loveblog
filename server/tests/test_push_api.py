@@ -136,8 +136,37 @@ class PushApiTests(unittest.TestCase):
         self.assertTrue(body["enabled"])
         self.assertEqual(body["public_key"], "public")
 
+    def test_push_status_requires_authentication(self) -> None:
+        """匿名不得读取部署推送配置（fcm/web_push 开关与依赖就绪状态）。
+
+        这里显式摘掉 setUp 注入的登录 override，并一并摘掉 setUpClass 注入的
+        get_token override，走真实依赖链验证 401。若只摘 get_current_user，
+        请求仍带着伪造 "test-token" 进入 jwt.decode，401 会来自「坏凭据」
+        分支（deps.py 的 JWTError 捕获）而非「缺凭据」分支，测试便失去了
+        对缺失凭据路径的约束。
+        """
+        app.dependency_overrides.pop(get_current_user, None)
+        app.dependency_overrides.pop(get_token, None)
+        try:
+            with patch("app.api.deps.jwt.decode") as decode_mock:
+                resp = self.client.get("/v1/push/status")
+        finally:
+            app.dependency_overrides[get_current_user] = self._make_user_override(self.user_id)
+            app.dependency_overrides[get_token] = lambda: "test-token"
+
+        self.assertEqual(resp.status_code, 401, msg=resp.text)
+        # 两个 401 分支的 detail 相同，用「未触及 jwt.decode」钉死这里走的是
+        # get_token 的缺凭据分支（deps.py:43），防止 get_token override 再被漏摘。
+        decode_mock.assert_not_called()
+        self.assertEqual(resp.json()["detail"], "Could not validate credentials")
+
     def test_push_status_defaults_to_disabled(self) -> None:
-        resp = self.client.get("/v1/push/status")
+        # 与 unconfigured 用例同理：两个凭据来源都要清空，否则测试环境中
+        # 若配置了 file，这里读到的 configured 会是 true。
+        with patch.object(settings, "fcm_service_account_json", ""), patch.object(
+            settings, "fcm_service_account_file", ""
+        ):
+            resp = self.client.get("/v1/push/status")
 
         self.assertEqual(resp.status_code, 200, msg=resp.text)
         body = resp.json()
@@ -166,8 +195,12 @@ class PushApiTests(unittest.TestCase):
         self.assertTrue(body["fcm"]["runtime_ready"])
 
     def test_push_status_skips_runtime_probe_when_unconfigured(self) -> None:
+        # fcm_configured 检查 file 与 json 两个来源；只清 json 时若测试环境
+        # 恰好配置了 file，会走「已配置」分支去探测运行时，与本用例意图相反。
         with patch.object(settings, "fcm_push_enabled", True), patch.object(
             settings, "fcm_service_account_json", ""
+        ), patch.object(
+            settings, "fcm_service_account_file", ""
         ), patch(
             "app.api.v1.push.fcm_runtime_ready",
             side_effect=AssertionError("runtime probe must be skipped"),
