@@ -8,7 +8,8 @@
 4. [SSL/HTTPS 配置](#sslhttps-配置)
 5. [备份与恢复](#备份与恢复)
 6. [监控与维护](#监控与维护)
-7. [常见问题](#常见问题)
+7. [推送通知（可选）](#推送通知可选)
+8. [常见问题](#常见问题)
 
 ---
 
@@ -430,6 +431,73 @@ du -sh server/uploads/*
 # 查看数据库连接数
 docker-compose -f docker-compose.prod.yml exec postgres psql -U love love_node -c "SELECT count(*) FROM pg_stat_activity;"
 ```
+
+---
+
+## 推送通知（可选）
+
+站点支持两种推送通道：浏览器 Web Push（网页端）与 FCM（Android 客户端）。两者相互独立，都不配置时站内通知仍然可用。
+
+### 服务端配置（FCM / Android）
+
+1. 在 [Firebase 控制台](https://console.firebase.google.com/) 创建项目 → 项目设置 → 服务账号 → 生成新的私钥，得到 `serviceAccountKey.json`。
+2. 把私钥 JSON 压成单行：
+   ```bash
+   # Linux / macOS
+   python3 -c "import json,sys;print(json.dumps(json.load(open(sys.argv[1])),separators=(',',':')))" serviceAccountKey.json
+
+   # Windows PowerShell
+   (Get-Content serviceAccountKey.json -Raw | ConvertFrom-Json | ConvertTo-Json -Compress -Depth 100)
+   ```
+3. 追加到 `.env.production`（与 `docker-compose.prod.yml` 同目录，即生产栈实际读取的那个文件；仓库里另有本地开发用的 `.env`，改它不会生效，缺失时先 `cp .env.production.example .env.production`）：
+   ```env
+   FCM_PUSH_ENABLED=true
+   FCM_SERVICE_ACCOUNT_JSON=<上一步得到的单行 JSON>
+   ```
+4. 重启：直接执行部署脚本，不要手敲 compose 命令。**用哪条命令取决于本站首次部署用的是哪条**：
+
+   ```bash
+   # 预构建镜像版（默认，未自定义 VITE_API_BASE_URL）
+   ./deploy.sh
+
+   # 源码版，或自定义过 VITE_API_BASE_URL / 无法访问 ghcr.io —— 必须保留 --build
+   ./deploy.sh --build
+   ```
+
+   > 省略 `--build` 对这类站点不是"少构建一次"，而是**换掉 Web 镜像**：脚本的拉取一步会
+   > `$COMPOSE -f docker-compose.prod.yml pull` 全部服务，末尾再 `up -d --remove-orphans`
+   > 一起重建，而预构建的 Web 镜像在 Actions 里已把 API 地址固化成 `/api`
+   > （`docker-compose.prod.yml` 中 `VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}` 那段注释就是这条），
+   > 于是自定义的后端地址被静默丢弃，页面开始请求错误的接口。此前"只更新 backend"的
+   > 写法不会碰 Web 容器，现在仅启用 FCM 也会连带把 Web 换掉——因此这里显式保留
+   > `--build`。只想重启而不改镜像时，带 `--build` 同样安全，代价是一次本地构建。
+   >
+   > `deploy.sh` 逐行解析 `.env.production` 并 `export`，值按字面处理；而
+   > `docker compose --env-file` 会对**未加引号**的值做 `$NAME` 展开——密码里含
+   > `$` 时两者结果不同（例如 `longpassword$FOO` 在 `$FOO` 未定义时会被 Compose
+   > 截成 `longpassword`），backend 重启后就连不上数据库了。脚本还校验必需变量与
+   > 变量名合法性，并固定 `-f docker-compose.prod.yml --env-file .env.production`
+   > （`deploy.sh:192`、`:194`），既不会误打到开发栈，也不会让
+   > `${FCM_PUSH_ENABLED:-false}` 退回默认值 `false` 把推送静默关掉。
+   >
+   > 与 `docs/design/FCM_IN_APP_SETUP_DESIGN.md` 的要求一致：生产栈一律走
+   > `./deploy.sh`。若确实必须手敲，命令要显式带上
+   > `--env-file .env.production -f docker-compose.prod.yml`，并把含 `$` 的值在
+   > `.env.production` 里用单引号包住，两种入口才会读到同一个值。
+5. 验证：登录后访问 `GET /v1/push/status`（**需登录**，匿名返回 401），
+   `fcm.runtime_ready` 应为 `true`。
+
+> ⚠️ 服务账号私钥是敏感凭据，只放在服务器上；`FCM_SERVICE_ACCOUNT_FILE` 需要把文件挂载进容器，生产 compose 默认只透传 `FCM_SERVICE_ACCOUNT_JSON`。
+
+### Android 客户端配置
+
+**推荐：应用内向导（免重新构建）**——在 Android 应用「设置 → 通知与推送 → 配置推送」中按引导完成：Firebase 控制台添加 Android 应用（包名 `com.lovejournal.app`）→ 下载 `google-services.json` → 应用内导入。配置状态（服务端/客户端缺哪一端）由向导自动检测。
+
+**进阶：构建期集成**——在 Firebase 控制台下载 `google-services.json` 放入 `Android/app/`，并在构建环境启用 `com.google.gms.google-services` 插件后自行构建。该文件已在 `.gitignore`，请勿提交。
+
+### Web Push（网页端，可选）
+
+设置 `WEB_PUSH_ENABLED=true` 与 VAPID 公私钥对后，网页端「通知中心」即可开启推送。
 
 ---
 

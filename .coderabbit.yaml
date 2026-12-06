@@ -2,8 +2,9 @@
 #
 # CodeRabbit 配置 —— Love Journal
 #
-# 生效条件：本文件需位于**默认分支**（main）才会对 PR 生效。CodeRabbit 读取
-# PR 目标分支上的配置，因此在其他分支改本文件不会立刻生效。
+# 生效条件：CodeRabbit 读取 **PR 目标分支（base）** 上的配置。堆叠 PR 的每一层
+# base 都是特性分支，因此本文件必须存在于 stack 的每一条分支上（main / pr/1 /
+# pr/2 / pr/3），并配合下方 reviews.auto_review.base_branches 放行非默认分支。
 # 字段定义以官方 schema 为准：https://coderabbit.ai/integrations/schema.v2.json
 #
 # 与本仓库约定的对应关系：
@@ -39,6 +40,14 @@ reviews:
   auto_review:
     enabled: true
     drafts: false
+    # 关键：CodeRabbit 只审查目标分支为默认分支的 PR，除非在这里显式放行。
+    # 本仓库使用堆叠 PR（pr/1 → pr/2 → pr/3 → pr/4），上层 PR 的 base 是特性分支，
+    # 不加这段会得到 "Review skipped: reviews are disabled for this base branch"。
+    base_branches:
+      - "main"
+      - "master"
+      - "pr/.*"
+
     auto_incremental_review: true
     auto_pause_after_reviewed_commits: 0
     ignore_title_keywords:

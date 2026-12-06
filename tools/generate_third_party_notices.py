@@ -790,6 +790,15 @@ def find_apache_license(records: list[PackageRecord]) -> str:
     raise RuntimeError("Could not locate a local copy of the Apache License 2.0 text")
 
 
+def code_fence(content: str) -> str:
+    """Return a fenced-code delimiter longer than any backtick run inside `content`.
+
+    许可原文可能自带 ```，外层围栏必须比它更长，否则代码块会被内层提前关闭。
+    """
+    longest = max((len(run) for run in re.findall(r"`+", content)), default=0)
+    return "`" * max(3, longest + 1)
+
+
 def license_text_section(records: list[PackageRecord], extra_texts: list[tuple[str, str]] | None = None) -> str:
     collected = collect_license_texts(records)
     for label, content in extra_texts or []:
@@ -804,15 +813,19 @@ def license_text_section(records: list[PackageRecord], extra_texts: list[tuple[s
         lines.append("No license or notice text files were available from the resolved artifacts.")
         return "\n".join(lines)
     for index, (content, labels) in enumerate(ordered, start=1):
+        # 许可原文自己就带 ```（pillow 的 LICENSE 里嵌了 BDF/PCF 的代码块），
+        # 三反引号围栏会被内层提前闭合，后面的正文就被当成 Markdown 解析、
+        # 原文换行与缩进全丢。围栏长度取"正文里最长反引号串 + 1"，最短 3。
+        fence = code_fence(content)
         lines.extend(
             [
                 f"### Text {index}",
                 "",
                 "Applies to: " + "; ".join(sorted(labels, key=str.lower)),
                 "",
-                "```text",
+                f"{fence}text",
                 content,
-                "```",
+                fence,
                 "",
             ]
         )

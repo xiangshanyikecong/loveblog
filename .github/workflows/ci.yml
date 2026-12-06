@@ -48,7 +48,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"  # 与 web/Dockerfile.prod 构建阶段一致：vue-i18n 11.4 / @intlify engines 要求 node >= 22
           cache: npm
           cache-dependency-path: web/package-lock.json
 
