@@ -2665,8 +2665,11 @@ def _import_data_json(db: Session, data_json: dict) -> dict:
     # Device push credentials are never imported, even from older archives
     # that still carry them: rows here are the standing ability to wake a
     # specific browser/phone, so importing an archive's rows would hand every
-    # device channel listed in it to whoever controls the restore. Devices
-    # re-register on their next launch instead.
+    # device channel listed in it to whoever controls the restore. Clients
+    # re-register their own channel afterwards: Android sends its current FCM
+    # token on startup, and the web app PUTs the browser subscription it still
+    # holds (web/src/lib/pwa.js#ensureBrowserSubscriptionRegistered, called
+    # right after a restore and whenever the notification settings load).
     legacy_push_rows = len(data_json.get("push_subscriptions") or [])
     legacy_fcm_rows = len(data_json.get("fcm_device_tokens") or [])
     if legacy_push_rows or legacy_fcm_rows:

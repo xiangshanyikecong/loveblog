@@ -201,9 +201,15 @@ def upsert_push_subscription(
         # deliver attacker-controlled notification content to the victim's
         # device — a ready-made phishing channel.
         if item.user_id != current_user.id:
+            # 机器可读 code：切换账号后浏览器里还留着上一个账号的订阅，客户端若
+            # 只是重试会永远 409。web 端据此注销本地订阅并申请一个全新的，服务端
+            # 的归属保护不变——绝不把他人 endpoint 改绑到当前账号。
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="Push endpoint is already registered to another account",
+                detail={
+                    "code": "push_endpoint_owned_by_other_account",
+                    "message": "Push endpoint is already registered to another account",
+                },
             )
         item.p256dh = payload.keys.p256dh
         item.auth = payload.keys.auth
