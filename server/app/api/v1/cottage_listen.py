@@ -187,9 +187,18 @@ def _bind_qr_owner(redis_client, unikey: str, user_uid: str) -> None:
     redis_client.set(_qr_owner_key(unikey), user_uid, ex=_QR_OWNER_TTL_SECONDS)
 
 
-def _qr_owner_matches(redis_client, unikey: str, user_uid: str) -> bool:
+def _qr_owner_state(redis_client, unikey: str, user_uid: str) -> str:
+    """Ownership state of a QR session: ``ok`` / ``other`` / ``missing``.
+
+    ``missing`` means the owner record is gone (Redis restart or TTL expiry
+    while the NetEase key is still valid). Such a session can no longer be
+    attributed to anyone, so it must not hand its cookie to whichever partner
+    polls first.
+    """
     owner = redis_client.get(_qr_owner_key(unikey))
-    return owner is None or str(owner) == user_uid
+    if owner is None:
+        return "missing"
+    return "ok" if str(owner) == user_uid else "other"
 
 
 def _require_partner_cookie(redis_client, user_uid: str) -> str:
@@ -406,8 +415,16 @@ def check_qr_status(
     if code == 803:
         # The cookie must land with the partner who initiated this QR session;
         # a unikey from a different account cannot be claimed here.
-        if not _qr_owner_matches(redis_client, key, current_user.uid):
-            return QrStatusResponse(status="forbidden", message="该二维码不属于当前账号")
+        owner_state = _qr_owner_state(redis_client, key, current_user.uid)
+        if owner_state == "missing":
+            # Owner record lost before confirmation: refuse the claim and let
+            # the client generate a fresh QR code instead of storing the
+            # scanned account's cookie for whoever polls first.
+            return QrStatusResponse(status="expired")
+        if owner_state == "other":
+            # QrStatusResponse.status is a closed Literal; "forbidden" would
+            # raise a validation error (HTTP 500) instead of this rejection.
+            return QrStatusResponse(status="error", message="该二维码不属于当前账号")
         cookie = result.get("cookie")
         if not cookie:
             return QrStatusResponse(status="error", message="upstream missing cookie")

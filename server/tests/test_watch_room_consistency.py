@@ -87,6 +87,22 @@ class WatchRoomConsistencyTests(unittest.TestCase):
         self.assertEqual(state["current"]["event_seq"], event["event_seq"])
         self.assertEqual(state["current"]["source_wsid"], "video-a")
 
+    def test_broadcast_carries_the_normalized_position(self) -> None:
+        # CodeRabbit PR#7: 房间把非法 position_ms 归零存储，广播也必须带归一化值，
+        # 否则 web 端把 "abc" 读成 NaN，实时进度与重连快照分叉。
+        redis_client = BlockingRedis()
+        redis_client.block_next_hash_write = False
+
+        malformed = room.apply_event(
+            redis_client, "LOAD", {"source_wsid": "video-a", "position_ms": "abc"}, "uid-a"
+        )
+        self.assertEqual(malformed["payload"]["position_ms"], 0)
+        self.assertEqual(redis_client.hgetall(room.ROOM_CURRENT)["position_ms"], "0")
+
+        valid = room.apply_event(redis_client, "SEEK", {"position_ms": "45000"}, "uid-a")
+        self.assertEqual(valid["payload"]["position_ms"], 45000)
+        self.assertEqual(redis_client.hgetall(room.ROOM_CURRENT)["position_ms"], "45000")
+
 
 if __name__ == "__main__":
     unittest.main()
