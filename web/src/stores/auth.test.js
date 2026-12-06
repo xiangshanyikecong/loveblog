@@ -260,6 +260,85 @@ describe("auth epoch and passive invalidation", () => {
     await auth.logout();
     expect(localStorage.getItem("love_cottage_chat_draft_v1:uid-a")).toBeNull();
   });
+
+  it("labels why the epoch last changed so a 401 toast survives the right cases", async () => {
+    // 三种"代次变了"在调用方看起来一模一样：被动过期、主动登出、换账号登录。而该不该
+    // 弹"会话已过期"恰恰取决于此——刚按了退出的人不需要被提醒他退出了，重新登录成功的人
+    // 更不该看到过期提示。代次和原因必须成对更新：调用方是 watch(authEpoch) 之后再读
+    // epochReason 的，任何一处漏改都会让它读到**上一次**变化的原因。
+    const { useAuth } = await loadAuth({
+      love_is_auth: "true",
+      love_role: "PartnerA",
+      love_uid: "uid-a",
+    });
+    const auth = useAuth();
+    expect(auth.epochReason.value).toBe("");
+
+    unauthorizedHandler()();
+    expect(auth.epochReason.value).toBe("expired");
+
+    // 过期之后换账号登录：原因必须跟着换成 login，否则登录页/仪表盘会把新会话当过期处理。
+    const afterExpiry = auth.authEpoch.value;
+    auth.setAuthToken("legacy", "PartnerB", { newSession: true });
+    expect(auth.authEpoch.value).not.toBe(afterExpiry);
+    expect(auth.epochReason.value).toBe("login");
+
+    // 再主动登出：这次是 logout，不是 expired。
+    mocks.logoutApi.mockResolvedValueOnce(undefined);
+    await auth.logout();
+    expect(auth.epochReason.value).toBe("logout");
+
+    // 空 token 的 setAuthToken 走的是默认 wipeOffline: false 那条被动清场路径；断言它算
+    // expired，等于把"漏传参数＝不给删库授权"这个默认值钉住。
+    auth.setAuthToken("");
+    expect(auth.epochReason.value).toBe("expired");
+  });
+});
+
+describe("pending-logout visibility", () => {
+  it("reads the tombstone live, including one written after the module loaded", async () => {
+    // 调用方（DashboardView 那条"只为当前身份重试一次"）是在登出**之后**才问这件事的。
+    // auth.js 里的 logoutWasPending 是模块加载时的一次性快照，若 isLogoutPending 抄了它，
+    // 登出期间这个函数会一直返回 false，重试就带着旧 Cookie 发出去，把上一个账号的仪表盘
+    // 数据读回已经清空的视图里。
+    const { isLogoutPending } = await loadAuth({});
+    expect(isLogoutPending()).toBe(false);
+
+    localStorage.setItem("love_logout_pending", "true");
+    expect(isLogoutPending()).toBe(true);
+
+    localStorage.removeItem("love_logout_pending");
+    expect(isLogoutPending()).toBe(false);
+  });
+
+  it("sees the tombstone the real logout raises, and loses it once the server confirms", async () => {
+    // 光测读写还不够：真正要保证的是"登出到服务端确认之间"这段窗口能被认出来。
+    // 服务端失败时墓碑留着（会话可能还活着，重试依然是泄漏路径），确认成功后才消失。
+    const { useAuth, isLogoutPending } = await loadAuth({
+      love_is_auth: "true",
+      love_role: "PartnerA",
+    });
+    const auth = useAuth();
+    expect(isLogoutPending()).toBe(false);
+
+    mocks.logoutApi.mockRejectedValueOnce(new Error("offline"));
+    await expect(auth.logout()).resolves.toBe(false);
+    expect(isLogoutPending()).toBe(true);
+
+    mocks.logoutApi.mockResolvedValueOnce(undefined);
+    await expect(auth.prepareForLogin()).resolves.toBe(true);
+    expect(isLogoutPending()).toBe(false);
+  });
+
+  it("answers false instead of throwing when storage is unreadable", async () => {
+    // 无痕模式/被站点屏蔽存储时 getItem 会直接抛。isLogoutPending 在渲染与重试的判断路径上
+    // 被同步调用，异常冒出去就是整页白屏，所以它必须把故障折成"没有待登出"。
+    const { isLogoutPending } = await loadAuth({});
+    localStorage.getItem = () => {
+      throw new Error("SecurityError: storage is blocked");
+    };
+    expect(isLogoutPending()).toBe(false);
+  });
 });
 
 describe("global 401 handler against the unsynced write queue", () => {

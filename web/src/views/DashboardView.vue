@@ -255,7 +255,7 @@
 </template>
 
 <script setup>
-import { computed, inject, onMounted, reactive, ref } from "vue";
+import { computed, inject, onMounted, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { ArrowUpRight, BookOpen, CalendarHeart, FileText, Heart, House, Image, MessageCircle } from "@lucide/vue";
 import CountdownCard from "../components/CountdownCard.vue";
@@ -264,12 +264,12 @@ import LoveClockDisplay from "../components/LoveClockDisplay.vue";
 import MessageBoard from "../components/MessageBoard.vue";
 import { fetchDashboard, fetchMemories, resolveAssetUrl } from "../lib/api";
 import { loadSnapshot, saveSnapshot } from "../lib/offline/snapshots";
-import { useAuth } from "../stores/auth";
+import { isLogoutPending, useAuth } from "../stores/auth";
 import { eventGradient, eventStatusText, parseError } from "../utils/helpers";
 
 const { t } = useI18n();
 const showMessage = inject("showMessage");
-const { token, canManageContent, currentUserRole, authEpoch } = useAuth();
+const { token, canManageContent, currentUserRole, authEpoch, epochReason } = useAuth();
 
 const dashboard = reactive({
   love_clock: { days: 0, hours: 0, minutes: 0, seconds: 0 },
@@ -317,6 +317,30 @@ const staleNoticeFrom = computed(() => {
   return times.length ? Math.min(...times) : null;
 });
 
+/**
+ * 身份一变（登出、换账号、被动过期）就把已渲染的私有内容清干净。
+ *
+ * 光挡住"晚到的响应"不够：`handleLogout()` 之后 `router.push("/")` 命中的就是当前这条
+ * 首页路由，组件不会重新挂载，于是 A 的统计数字、文章标题、伴侣昵称会一直留在屏幕上，
+ * 直到下一次真实刷新——共享电脑上这正是登出要解决的那件事。代次是这里唯一的可靠信号：
+ * 三种身份变化都会抬它，而登录后的首次拉取本来就会把公开首页填回来。
+ */
+function clearIdentityBoundView() {
+  dashboard.love_clock = { days: 0, hours: 0, minutes: 0, seconds: 0 };
+  dashboard.stats = { article_count: 0, album_count: 0, event_count: 0, message_count: 0 };
+  dashboard.couple = { partner_a: null, partner_b: null };
+  dashboard.recent_events = [];
+  dashboard.latest_articles = [];
+  dashboard.latest_albums = [];
+  memories.value = [];
+  staleFrom.value = null;
+  memoriesStaleFrom.value = null;
+}
+
+watch(authEpoch, () => {
+  clearIdentityBoundView();
+});
+
 const validCountdownEvent = computed(() => {
   const now = new Date();
   now.setHours(0, 0, 0, 0);
@@ -360,8 +384,15 @@ async function reloadDashboard({ retryAfterEpochChange = true } = {}) {
   // 是刚被 401 打回匿名）本来就看得到公开首页，所以为它重看一次，而不是停在空状态
   // 等用户手动点刷新——那是加这段代次检查时引入的回归。只重试一次，防止
   // "重载 → 代次又变 → 再重载" 打转。
-  const rerunForCurrentIdentity = () =>
-    retryAfterEpochChange ? reloadDashboard({ retryAfterEpochChange: false }) : null;
+  // 待登出期间**不能**补看：`logout()` 先立墓碑再异步调服务端（5 秒超时，失败还要留到
+  // 下次初始化重试），这段时间服务端会话往往还活着，而请求拦截器不拦 GET。于是这次
+  // "为当前身份"的补看会带着旧 Cookie 拿回上一个账号的首页，并且因为代次已经是新的而
+  // 躲过后面所有封口检查——既渲染进页面，又以匿名作用域落进快照。登出后的刷新交给
+  // 登出流程自己的重新挂载，这里宁可不补。
+  const rerunForCurrentIdentity = () => {
+    if (!retryAfterEpochChange || isLogoutPending()) return null;
+    return reloadDashboard({ retryAfterEpochChange: false });
+  };
   try {
     // 封口判据要用它（§7.1）：这份响应的密级只代表「请求发出那一刻」的状态，
     // 之后用户把内容改成密码保护时，还在途的旧响应必须写不进快照。
@@ -377,11 +408,14 @@ async function reloadDashboard({ retryAfterEpochChange = true } = {}) {
     staleFrom.value = null;
   } catch (error) {
     if (authEpoch.value !== epoch) {
-      // 提示规则：只有**这次请求自己**撞上 401（会话正在本次请求里过期）才告诉用户
-      // "会话已过期"——拦截器只清状态不弹提示，parseError 对 401 给出的正是
-      // errors.authExpired 那句，不弹就是他只能看到一片空白。别处（memories）的 401
-      // 抬升代次、或用户主动登出/换账号，都不在首页弹这句：那时"退出"是他自己按的。
-      if (error?.response?.status === 401) showMessage(parseError(error), "error");
+      // 提示规则：只有**这次请求自己**撞上 401，且代次确实是"被动过期"抬起来的，才告诉
+      // 用户"会话已过期"——拦截器只清状态不弹提示，parseError 对 401 给出的正是
+      // errors.authExpired 那句，不弹就是他只能看到一片空白。
+      // 光看状态码不够：用户主动登出（或换账号）后，在途的首页请求也会回一个 401，那时
+      // "退出"是他自己按的，再弹"会话已过期"就是误导。`epochReason` 记的就是这次差别。
+      if (error?.response?.status === 401 && epochReason.value === "expired" && !isLogoutPending()) {
+        showMessage(parseError(error), "error");
+      }
       await rerunForCurrentIdentity();
       return;
     }
