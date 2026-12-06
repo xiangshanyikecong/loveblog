@@ -1907,6 +1907,7 @@
     "encryptFailed": "加密失败，消息未发送",
     "chatLocked": "加密聊天已锁定，请先输入口令解锁",
     "futureSent": "已写给未来，会在 {time} 自动出现",
+    "textTooLong": "内容超过 {limit} 字，请删减后再发送",
     "voiceFutureSent": "语音已经寄给未来，会在 {time} 自动出现",
     "imageFutureSent": "图片已经寄给未来，会在 {time} 自动出现",
     "recordingUnsupported": "当前浏览器不支持录音，请改用上传语音文件。",

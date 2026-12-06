@@ -33,9 +33,43 @@ let onlineRetryBound = false;
 // 旧账号的在途响应照样通过 `authEpoch` 检查被应用，而 `love_uid` 已被删掉，
 // 那份内容就会写进匿名作用域的快照里给下一个访客读。
 const authGeneration = ref(0);
+// 最近一次代次变化的**原因**。只比对代次能认出"这份结果属于上一个身份"，认不出
+// 上一个身份是怎么没的：主动登出、换账号、被动过期三种情况在调用方看起来一模一样，
+// 而该不该告诉用户"会话已过期"恰恰取决于此（登出的人不需要被提醒他刚登出了）。
+// 取值："" 还没变过 | "expired" 拦截器的 401 被动清场 | "logout" 用户主动登出
+// | "login" 新会话建立（换账号）。
+const authEpochReason = ref("");
 
 function hasPendingLogout() {
   return localStorage.getItem(LOGOUT_PENDING_KEY) === "true";
+}
+
+/**
+ * 这台浏览器现在还处在"登出没走完"的窗口里吗？
+ *
+ * 主动登出会先立 `love_logout_pending` 墓碑，再异步 `POST /v1/auth/logout`（5s 超时，
+ * 失败就一直留到下次初始化重试）。这段时间里**服务端会话可能还活着**，任何新发出的
+ * GET 都会带着旧 Cookie 拿到上一个账号的数据。凡是在登出之后"为当前身份重试一次"的
+ * 地方都得先看这个标记，否则重试本身就是泄漏路径（见 DashboardView.reloadDashboard）。
+ */
+export function isLogoutPending() {
+  try {
+    return hasPendingLogout();
+  } catch (_) {
+    return false;
+  }
+}
+
+/**
+ * 这次请求失败该不该对用户说"会话已过期"？
+ *
+ * 规则收在这里而不是抄在各调用点：状态码 401 不足以证明"会话是在这次请求里过期的"。
+ * 用户主动登出或换账号时代次同样会抬起来，在途请求随后回的 401 属于他自己按下的那一下，
+ * 再弹"会话已过期"就是误导；待登出窗口（墓碑还在、服务端会话往往仍活着）里回来的 401
+ * 更不该报过期。调用点见 `DashboardView.reloadDashboard` 的 catch。
+ */
+export function shouldNotifyExpiredSession({ status, epochReason: reason, logoutPending = false } = {}) {
+  return status === 401 && reason === "expired" && !logoutPending;
 }
 
 function completePendingLogout() {
@@ -190,6 +224,7 @@ export function useAuth() {
     }
     if (newSession) {
       authGeneration.value += 1;
+      authEpochReason.value = "login";
       disposeListenPlayer();
       completePendingLogout();
     }
@@ -214,6 +249,8 @@ export function useAuth() {
    */
   function clearAuthState({ disposeResources = true, wipeOffline = false } = {}) {
     authGeneration.value += 1;
+    // `wipeOffline` 就是"用户自己按了退出"的代理判据（只有 `logout()` 与待登出重试用它）。
+    authEpochReason.value = wipeOffline ? "logout" : "expired";
     if (disposeResources) {
       disposeListenPlayer();
     }
@@ -302,6 +339,8 @@ export function useAuth() {
 
   /** 当前鉴权代次：异步操作可用它判断结果是否已过期（例如登出后才回来的响应）。 */
   const authEpoch = computed(() => authGeneration.value);
+  /** 最近一次代次为何而变（`expired` / `logout` / `login`），决定要不要给用户提示。 */
+  const epochReason = computed(() => authEpochReason.value);
 
   if (!onlineRetryBound && typeof window !== "undefined") {
     window.addEventListener("online", () => {
@@ -316,6 +355,7 @@ export function useAuth() {
     isPartnerUser,
     canManageContent,
     authEpoch,
+    epochReason,
     initAuth,
     prepareForLogin,
     setAuthToken,

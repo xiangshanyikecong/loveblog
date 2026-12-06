@@ -495,7 +495,8 @@ docker-compose -f docker-compose.prod.yml exec postgres psql -U love love_node -
    > `deploy.sh` 逐行解析 `.env.production` 并 `export`（`deploy.sh:210-225`），值按字面处理；
    > 而 `docker compose --env-file` 会对**未加引号**的值做 `$NAME` 展开——
    > 密码里含 `$` 时两者结果不同（例如 `longpassword$FOO` 在 `$FOO` 未定义时
-   > 会被 Compose 截成 `longpassword`），backend 重启后就连不上数据库了。脚本还校验了必需变量与变量名合法性，
+   > 会被 Compose 截成 `longpassword`），backend 重启后就连不上数据库了。完整的判据与自检
+   > 命令见下面那条前置条件。脚本还校验了必需变量与变量名合法性，
    > 并锁定 `-f docker-compose.prod.yml`，避免误打到开发栈；`$COMPOSE` 也固定带上
    > `--env-file .env.production`（`deploy.sh:197`、`:199`），少了这个参数
    > `${FCM_PUSH_ENABLED:-false}` 取默认值 `false`，推送会静默关闭。
@@ -511,22 +512,30 @@ docker-compose -f docker-compose.prod.yml exec postgres psql -U love love_node -
    > docker compose --env-file .env.production -f docker-compose.prod.yml up -d backend
    > ```
    >
-   > **上面这条命令还有一个前置条件：`POSTGRES_PASSWORD` 的值里不能有未转义的 `$`。**
-   > `--env-file` 会对未加引号的值做 `$NAME` 变量展开（`$$` 才是转义后的字面 `$`），
-   > 于是 `longpassword$FOO` 在 `FOO` 未定义时被 Compose 截成 `longpassword`。而
-   > `up -d backend` 只重建 backend，数据库容器仍用创建时那个旧密码，
-   > 结果是"配置没改错，服务却连不上库"——而且报错出现在下一次部署之后，很难联想到
-   > 这条命令。先确认再手敲：
+   > **上面这条命令还有一个前置条件：`.env.production` 里被 Compose 用到的值不能有 `$`。**
+   > `--env-file` 会对未加引号的值做变量展开，`longpassword$FOO` 在 `FOO` 未定义时被截成
+   > `longpassword`。受影响的不只 `POSTGRES_PASSWORD`：`JWT_SECRET_KEY` 被改写会让所有已登录
+   > 会话瞬间失效（值变短时后端还会因密钥长度校验不过直接启动失败），`NETEASE_*`、
+   > `FCM_SERVICE_ACCOUNT_JSON` 这类带特殊字符的值也会以另一副面孔传进容器。而
+   > `up -d backend` 只重建 backend，数据库容器仍用创建时那个旧密码，结果是"配置没改错，
+   > 服务却连不上库"——报错还出现在下一次部署之后，很难联想到这条命令。
+   >
+   > **`$$` 在这条命令里也不算"安全的转义"。** Compose 会把 `$$` 折叠成字面 `$`，而
+   > `deploy.sh` 逐行取值直接 `export`、不折叠（`deploy.sh:224`）。由脚本建立的站点里数据库
+   > 记住的是 `longpassword$$FOO`，手敲这条命令却把 `longpassword$FOO` 交给 backend，
+   > 数据库容器又不会重建，两个值就是连不上。所以判据只有一条：**值里出现任何一个 `$`
+   >（包括成对的 `$$`），这条命令就不要用。**
+   >
+   > 手敲前先扫一遍。只打印变量名，不要把值输出到终端——那一行本身就是密码，
+   > 会顺带留在会话记录里：
    >
    > ```bash
-   > # 有输出就说明值里含未转义的 `$`，这条命令不要用，改用 ./deploy.sh
-   > awk '/^POSTGRES_PASSWORD=/{v=substr($0,19); gsub(/\$\$/,"",v); if (index(v,"$")) print FILENAME": "$0}' .env.production
+   > # 有输出 = 这些变量的值含 `$`，改用 ./deploy.sh；没有输出才可以手敲
+   > awk -F= '/^[A-Za-z_][A-Za-z0-9_]*=/ { v=$0; sub(/^[^=]*=/, "", v); if (index(v, "$")) print $1 }' .env.production
    > ```
    >
-   > （`$$` 是 Compose 的转义写法，代表字面 `$`，所以上面先把成对的 `$$` 去掉再判断。）
-   >
-   > `deploy.sh` 逐行取值并 `export`，不做变量展开，密码里带 `$` 也按字面传给容器，
-   > 因此**默认就用 `./deploy.sh`**；手敲 compose 只适合确认过值里没有 `$` 的站点。
+   > `deploy.sh` 逐行取值并 `export`，不做变量展开，值里带 `$` 或 `$$` 都按字面传给容器，
+   > 因此**默认就用 `./deploy.sh`**；手敲 compose 只适合上面那条扫描毫无输出的站点。
    >
    > 跑 `./deploy.sh` 也不存在上面那个 shell 残留覆盖的问题，这是推荐它的另一个原因。
    >

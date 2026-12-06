@@ -34,18 +34,21 @@ from __future__ import annotations
 
 import os
 import unittest
+from unittest import mock
 
 from fastapi import Response
-from sqlalchemy import create_engine, exc as sqlalchemy_exc, text
+from sqlalchemy import create_engine, exc as sqlalchemy_exc, make_url, text
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.api.v1.articles import create_article, update_article
+import app.api.v1.articles as articles_module
+from app.api.v1.articles import create_article, rollback_article_version, update_article
 from app.core.security import get_password_hash
 from app.db.base import Base
 from app.models.article import Article
 from app.models.user import User, UserRole
 from app.schemas.article import ArticleBlockCreateRequest, ArticleCreateRequest
 from app.services.idempotency import IdempotencyConflict, remember_created_resource
+from app.services.versioning import list_content_versions
 
 # 只认这一个变量名。**故意不回退到 DATABASE_URL**：这些用例每个都要
 # `TRUNCATE TABLE users RESTART IDENTITY CASCADE`，而 DATABASE_URL 在生产/本地开发里
@@ -54,9 +57,91 @@ from app.services.idempotency import IdempotencyConflict, remember_created_resou
 TEST_URL_ENV = "LOVE_TEST_DATABASE_URL"
 
 
+def database_identity(raw: str) -> tuple | None:
+    """把连接串折成"这是哪一台服务器上的哪一个库"。
+
+    只比字符串相等是不够的：同一个库可以有 `postgresql://` 与 `postgresql+psycopg2://`
+    两种驱动写法、可以多带 `?application_name=…` 之类的查询参数、主机名大小写与默认端口
+    省略也都不影响指向。而这套用例每个都要 `TRUNCATE ... CASCADE`，一旦放行了"其实是同
+    一个库"，删掉的就是应用数据。所以判据必须是解析后的 (驱动族, 主机, 端口, 库名)。
+    """
+    value = (raw or "").strip()
+    if not value:
+        return None
+    try:
+        url = make_url(value)
+    except Exception:
+        # 解析不了就退到"按字面比较"，绝不退到"认为它们不同"：认不出来时宁可拦住。
+        return ("unparseable", value)
+    host = (url.host or "localhost").lower()
+    # 回环地址的几种写法指的是同一台机器上的同一个服务，写成不同样只是配置习惯，
+    # 不能因此被当成"两个库"放行。
+    if host in {"localhost", "127.0.0.1", "0.0.0.0", "::1"}:
+        host = "localhost"
+    port = url.port or (5432 if (url.drivername or "").startswith("postgresql") else None)
+    database = (url.database or "").strip() or None
+    return ((url.drivername or "").split("+")[0].lower(), host, port, database)
+
+
+def same_database(left: str, right: str) -> bool:
+    a = database_identity(left)
+    b = database_identity(right)
+    return a is not None and a == b
+
+
 def postgres_url() -> str | None:
     value = os.environ.get(TEST_URL_ENV) or ""
     return value if value.startswith("postgresql") else None
+
+
+class DatabaseIdentityTests(unittest.TestCase):
+    """`same_database` 本身必须在**任何** job 里被验到。
+
+    放在这里（而不是 PostgreSQLTestCase 的子类里）是有意的：判据写错的表现恰好是
+    "PG job 静默地在应用库上跑起来"，而那个 job 只在设了 LOVE_REQUIRE_POSTGRES 时才
+    执行用例。这条纯函数用例在默认的 SQLite job 里就会跑，写反了立刻红。
+    """
+
+    def test_driver_spelling_and_query_args_do_not_hide_the_same_database(self) -> None:
+        app_url = "postgresql://lovejournal:pw@127.0.0.1:5432/loveblog"
+        for variant in (
+            "postgresql://lovejournal:pw@127.0.0.1:5432/loveblog",
+            "postgresql+psycopg2://lovejournal:pw@127.0.0.1:5432/loveblog",
+            "postgresql://lovejournal:pw@127.0.0.1:5432/loveblog?application_name=semantics",
+            "postgresql://lovejournal:pw@localhost:5432/loveblog",  # 见下面 localhost 那条
+        ):
+            self.assertTrue(same_database(app_url, variant), variant)
+
+    def test_omitted_default_port_is_the_same_database(self) -> None:
+        self.assertTrue(
+            same_database(
+                "postgresql://u:p@db.internal:5432/loveblog",
+                "postgresql+psycopg2://u:p@db.internal/loveblog?sslmode=require",
+            )
+        )
+
+    def test_different_database_name_is_not_the_same(self) -> None:
+        # CI 的两个库必须继续放行，否则 PG job 直接没法跑。
+        self.assertFalse(
+            same_database(
+                "postgresql://lovejournal:pw@localhost:5432/loveblog",
+                "postgresql://lovejournal:pw@localhost:5432/lovejournal_semantics",
+            )
+        )
+
+    def test_different_host_is_not_the_same(self) -> None:
+        self.assertFalse(
+            same_database(
+                "postgresql://u:p@db-one:5432/loveblog",
+                "postgresql://u:p@db-two:5432/loveblog",
+            )
+        )
+
+    def test_empty_or_unparseable_values_are_not_treated_as_a_match(self) -> None:
+        # DATABASE_URL 没设时无从比较；解析不了的串按字面判，绝不判成"同库"。
+        self.assertFalse(same_database("", "postgresql://u:p@h/loveblog"))
+        self.assertFalse(same_database("not a url", "postgresql://u:p@h/loveblog"))
+        self.assertTrue(same_database("not a url", "not a url"))
 
 
 class PostgreSQLTestCase(unittest.TestCase):
@@ -75,10 +160,10 @@ class PostgreSQLTestCase(unittest.TestCase):
                 "本模块会 TRUNCATE ... CASCADE，只允许连专用测试库，"
                 "不会退回去用 DATABASE_URL（那通常是有数据的应用库）"
             )
-        if url == (os.environ.get("DATABASE_URL") or "").strip():
+        if same_database(url, os.environ.get("DATABASE_URL") or ""):
             raise RuntimeError(
-                f"{TEST_URL_ENV} 与 DATABASE_URL 指向同一个库：清表会连应用数据一起删掉，"
-                "请为这套语义回归单独建一个数据库"
+                f"{TEST_URL_ENV} 与 DATABASE_URL 指向同一个库（驱动写法、查询参数、默认端口"
+                "的差异不影响这个判定）：清表会连应用数据一起删掉，请为这套语义回归单独建一个数据库"
             )
         cls.engine = create_engine(url, pool_pre_ping=True)
         if cls.engine.dialect.name != "postgresql":
@@ -201,6 +286,68 @@ class RowLockTests(PostgreSQLTestCase):
         self.assertEqual(updated.title, "锁下的文章 v2")
         self.assertEqual([b.bid for b in updated.blocks], [b.bid for b in created.blocks])
         self.assertEqual(updated.version, created.version + 1)
+
+    def test_rollback_holds_the_article_lock_through_reference_sync(self) -> None:
+        # 回滚在"引用同步"这一刻仍必须持有文章行锁。sync_article_upload_references 按
+        # 文章此刻的可见性给配图签发 public/private；回滚中间那次提交已经把锁交了，尾部
+        # 重新加载若不重新加锁，并发的 PATCH 就能插在"读文章"与"引用落库"之间把内容改成
+        # 私密，回滚随后按它读到的旧状态签发公开引用——文章私密、引用公开，媒体授权按
+        # 公开放行。SQLite 上 FOR UPDATE 是空操作，这把锁有没有真的握住只能在真库里证明。
+        user = self.make_user(username="lock_rollback")
+        created = create_article(
+            payload=ArticleCreateRequest(
+                title="回滚用例的标题",
+                blocks=[ArticleBlockCreateRequest(content="第一段", sort_order=0)],
+            ),
+            db=self.db,
+            current_user=user,
+        )
+        update_article(
+            aid=created.aid,
+            payload=ArticleCreateRequest(
+                title="回滚用例的标题 v2",
+                blocks=[ArticleBlockCreateRequest(content="第一段", sort_order=0)],
+            ),
+            db=self.db,
+            current_user=user,
+            response=Response(),
+            if_match=str(created.version),
+        )
+        versions = list_content_versions(self.db, content_type="article", content_id=created.aid)
+        self.assertTrue(versions, "用例前提：创建/更新之后必须留有可回滚的版本")
+
+        probe = self.SessionLocal()
+        observed = []
+        real_sync = articles_module.sync_article_upload_references
+
+        def spy(db, article):
+            self.lock_timeout(probe)
+            try:
+                (
+                    probe.query(Article)
+                    .filter(Article.aid == created.aid)
+                    .with_for_update(of=Article)
+                    .first()
+                )
+                observed.append("acquired")
+            except sqlalchemy_exc.DBAPIError:
+                # 拿不到锁 = 回滚这条事务正握着它，引用重建与并发改可见性是串行的。
+                probe.rollback()
+                observed.append("blocked")
+            return real_sync(db, article)
+
+        try:
+            with mock.patch.object(articles_module, "sync_article_upload_references", spy):
+                rollback_article_version(
+                    aid=created.aid,
+                    version=versions[0].version,
+                    db=self.db,
+                    current_user=user,
+                )
+        finally:
+            probe.close()
+
+        self.assertEqual(observed, ["blocked"], "引用同步期间文章行没有被锁住：并发改可见性可以给私密内容签发公开引用")
 
 
 class IdempotencyRaceTests(PostgreSQLTestCase):

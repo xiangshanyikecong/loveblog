@@ -1419,6 +1419,7 @@
     "encryptFailed": "Encryption failed, message not sent",
     "chatLocked": "Encrypted chat is locked, please enter the passphrase to unlock first",
     "futureSent": "Written to the future, will appear automatically at {time}",
+    "textTooLong": "Message is longer than {limit} characters, please shorten it before sending",
     "voiceFutureSent": "Voice sent to the future, will appear automatically at {time}",
     "imageFutureSent": "Image sent to the future, will appear automatically at {time}",
     "recordingUnsupported": "Your browser doesn't support recording. Please upload a voice file instead.",

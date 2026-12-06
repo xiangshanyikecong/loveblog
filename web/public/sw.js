@@ -474,9 +474,13 @@ self.addEventListener("message", (event) => {
 // 不公开了"。nginx 那段注释保证的是**浏览器 HTTP 缓存**每次回源（见
 // nginx/conf.d/love-journal.conf），对这里的副本无效。所以在线命中必须自己先问
 // 服务端一次再决定交不交缓存：
-//   304            → 仍然公开且没变，交缓存；
+//   304 + public   → 仍然公开且没变，交缓存；
+//   304 + private  → ETag 是按 `mtime-size` 算的，可见性改动不碰文件，所以"没变"
+//                    绝不等于"还公开"：同样按判定收紧处理（删副本 + 栅栏 + 重取）；
 //   200 + public   → 仍然公开但内容换了，交新响应并刷新副本；
-//   401/403/404/410 → 判定已收紧，删掉本机全部同路径副本，把服务端的错误透传出去；
+//   401/403/404/410 → 判定已收紧，先给该路径立栅栏再删本机全部同路径副本，把服务端
+//                    的错误透传出去（不立栅栏的话，同一路径上更早发出的那条公开响应
+//                    会在删除之后回来，把旧图原样写回缓存）；
 //   200 但不再 public → 同样删副本（私有图仍可正常返回给这个人）；
 //   其它（5xx、网络失败）→ 服务端没给出"不许看"的判定，保留副本并按离线回退处理。
 // 离线回退本身的隐私策略由设计文档定义，这里不改动它。
@@ -541,12 +545,26 @@ async function servePublicMedia(request, event, epoch) {
     // 断网/请求本身失败：交缓存，这正是它存在的意义。
     return cached;
   }
-  if (probe.status === 304) return cached;
+  if (probe.status === 304) {
+    // 条件命中不代表"权限没变"：ETag 由文件的 `mtime-size` 拼成，把文章从公开改成私密
+    // 既不重传文件也不改大小，于是服务端回的正是 304——但 304 上照样带着
+    // `X-Love-Media-Cache`。所以这里必须重看那个标记，否则同路径副本会一直留着，
+    // 断网时照旧交得出去，而这跟"服务端还没给判定"的离线回退是两回事。
+    if (isServerAttestedPublicMedia(probe)) return cached;
+    fenceProtectedResource(request.url);
+    event.waitUntil(deleteMediaCopies(request).catch(() => {}));
+    // 304 没有正文，交给页面等于一张坏图。补一次不带条件头的普通请求：还能读的人
+    // 看到图（私有，不会再落缓存），读不到的人拿到 401/403——都比交旧副本正确。
+    return fetch(request.url, { method: "GET", credentials: "same-origin", cache: "no-store" });
+  }
   const readable = probe.status >= 200 && probe.status < 300;
   const stillPublic = readable && isServerAttestedPublicMedia(probe);
   if (mediaAccessRevoked(probe) || (readable && !stillPublic)) {
     // 判定收紧了：要么已经读不到（401/403/404/410 原样透给页面），要么只有这个
     // 人还能读（私有图照常返回），两种情况本机都不该再留一份可离线交出的副本。
+    // 先立栅栏再删：同一路径上更早发出的那条公开响应可能此刻还在路上，删完再被它
+    // 写回来就等于什么都没做（`putRuntimeCache` 只认栅栏）。窗口是 PROTECTED_FENCE_MS。
+    fenceProtectedResource(request.url);
     event.waitUntil(deleteMediaCopies(request).catch(() => {}));
     return probe;
   }
