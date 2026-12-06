@@ -156,7 +156,6 @@ async function nextDispatchable() {
   const s = await store();
   if (!s) return null;
   const uid = currentUid();
-  await adoptOrphans(s, uid);
   const items = (await s.getAll()).filter(
     (item) => item.status === "pending" && belongsToCurrentAccount(item, uid),
   );
@@ -166,30 +165,14 @@ async function nextDispatchable() {
 }
 
 /**
- * 认领 ownerUid 为空的遗留记录。
- *
- * 两种来源：v1 没有归属字段；以及登录成功但 /v1/auth/me 失败时入队的记录。
- * 只要当前账号确定（uid 非空）就归属给它——此时会话已建立，这些写入本来
- * 就是在该会话里产生的。不做这一步，它们会永远卡在队列里无法重放。
- *
- * 前提是登录流程已经保证「换账号前先清掉旧 uid」（见 LoginView.completeLogin），
- * 所以此刻的 uid 一定是产生这些写入的那个账号。
- */
-async function adoptOrphans(s, uid) {
-  if (!uid) return;
-  const orphans = (await s.getAll()).filter(
-    (item) => item.status === "pending" && item.ownerUid == null,
-  );
-  for (const item of orphans) {
-    await s.put({ ...item, ownerUid: uid });
-  }
-}
-
-/**
  * 队列项是否属于当前登录账号。
  *
  * 队列在 401 暂停后会保留，而登录页允许不登出直接换账号。若不校验，
  * A 遗留的正文会用 B 的会话提交，服务端记在 B 名下。
+ *
+ * 没有 ownerUid 的记录（升级前写入的旧数据）在任何情况下都不派发：既不能
+ * 当作"匿名"放行（那等于跳过校验），也不能认领给当前账号（无法证明归属）。
+ * 它们会留在队列里由用户手动处理，或随登出清库消失。
  */
 function belongsToCurrentAccount(item, uid) {
   if (item.ownerUid == null) return uid == null;
@@ -230,6 +213,12 @@ export async function enqueueFailedRequest(kind, config) {
   const headers = config.headers || {};
   if (headers["X-Content-Password"] || headers["x-content-password"]) return null;
 
+  // 归属账号必须在**入队当时**就确定。没有确定 uid 的写入一律不入队：
+  // 这类记录之后无法证明属于谁，若被当成匿名放行或事后认领给某个账号，
+  // 都可能把上一个账号的内容用当前会话提交出去。
+  const ownerUid = currentUid();
+  if (!ownerUid) return null;
+
   const record = {
     kind: kind.kind,
     method: String(config.method || "post").toUpperCase(),
@@ -241,7 +230,7 @@ export async function enqueueFailedRequest(kind, config) {
     // 归属账号：队列可能在登出后保留（401 暂停），而登录页允许不登出直接
     // 换账号。重放时必须确认当前登录者就是当初写这条的人，否则 A 的正文
     // 会以 B 的身份提交。
-    ownerUid: currentUid(),
+    ownerUid,
     createdAt: Date.now(),
     attempts: 0,
     nextAttemptAt: 0,

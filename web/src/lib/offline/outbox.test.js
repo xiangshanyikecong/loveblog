@@ -46,7 +46,7 @@ beforeEach(async () => {
   await resetOfflineDbForTests();
   outboxState.authPaused.value = false;
   setOutboxSender(() => Promise.reject(new Error("sender not configured in test")));
-  // node 环境没有 localStorage；outbox 用 love_uid 判定队列归属。
+  // node 环境没有 localStorage；outbox 用 love_outbox_uid 判定队列归属。
   globalThis.localStorage = {
     _data: new Map(),
     getItem(k) {
@@ -59,6 +59,9 @@ beforeEach(async () => {
       this._data.delete(k);
     },
   };
+  // 入队要求归属账号已确定（无 uid 的写入不入队），给默认已登录账号。
+  // 需要验证跨账号行为的用例自行覆盖这个值。
+  globalThis.localStorage.setItem("love_outbox_uid", "uid-default");
 });
 
 afterEach(() => {
@@ -283,6 +286,20 @@ describe("outbox replay engine", () => {
       method: "post",
       url: "/v1/timeline",
       data: form,
+      headers: {},
+    });
+    expect(item).toBeNull();
+    expect(await listOutboxItems()).toHaveLength(0);
+  });
+
+  it("refuses to enqueue when no account is confirmed", async () => {
+    // 归属必须在入队当时确定。没有 uid 的写入一旦入队，之后既不能证明属于
+    // 谁，也无法安全派发——认领给谁都可能把上一个账号的内容提交出去。
+    globalThis.localStorage.removeItem("love_outbox_uid");
+    const item = await enqueueFailedRequest(matchQueueable("post", "/v1/timeline"), {
+      method: "post",
+      url: "/v1/timeline",
+      data: JSON.stringify({ content: "未知账号的写入" }),
       headers: {},
     });
     expect(item).toBeNull();
