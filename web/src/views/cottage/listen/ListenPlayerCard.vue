@@ -384,6 +384,18 @@ function onSeekCommit(evt) {
   cursor: pointer;
 }
 
+/* appearance: none 把 range 的原生外观连同浏览器默认焦点环一起抹掉了，键盘用户
+   Tab 进来只看见一条静止的细线，不知道自己停在进度条上。补回可见焦点：轨道套
+   一圈品牌色光环，滑块同步加重（WCAG 2.4.7）。 */
+.player-slider:focus-visible {
+  box-shadow: 0 0 0 3px rgb(var(--brand-rgb) / 0.28);
+}
+
+.player-slider:focus-visible::-webkit-slider-thumb {
+  background: var(--brand-strong);
+  box-shadow: 0 0 0 4px rgb(var(--brand-rgb) / 0.2);
+}
+
 /* Duration not yet known: keep the bar visible (not the greyed `disabled`
    look that read as "broken"), just hint that it's still resolving. */
 .player-slider--loading {
