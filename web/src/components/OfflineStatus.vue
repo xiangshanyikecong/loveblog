@@ -320,7 +320,7 @@ onMounted(() => refresh());
 }
 
 .offline-item {
-  border: 1px solid var(--border-subtle, #e2e8f0);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-control, 8px);
   padding: 0.55rem 0.7rem;
   font-size: 0.78rem;

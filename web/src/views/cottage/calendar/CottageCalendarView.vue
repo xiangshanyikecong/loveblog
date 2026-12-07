@@ -312,14 +312,14 @@ onMounted(() => {
   border-radius: 50%;
   font-size: 1.4rem;
   line-height: 1;
-  color: #6d77a8;
+  color: var(--text-soft);
   text-decoration: none;
-  background: rgba(148, 163, 184, 0.14);
+  background: var(--surface-subtle);
 }
 .cal-head h2 {
   margin: 0;
   font-size: 1.4rem;
-  color: #2f3754;
+  color: var(--text-main);
 }
 
 .cal-toolbar {
@@ -332,15 +332,15 @@ onMounted(() => {
 .cal-title {
   font-size: 1rem;
   font-weight: 700;
-  color: #2f3754;
+  color: var(--text-main);
 }
 .cal-nav {
   width: 30px;
   height: 30px;
   border-radius: 50%;
-  border: 1px solid rgba(148, 163, 184, 0.36);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.78);
-  color: #3d4665;
+  color: var(--text-main);
   font-size: 1.1rem;
   cursor: pointer;
 }
@@ -404,7 +404,7 @@ onMounted(() => {
   gap: 0.1rem;
   padding: 0.2rem 0;
   border-radius: 12px;
-  border: 1px solid rgba(148, 163, 184, 0.18);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.55);
   cursor: pointer;
   overflow: hidden;
@@ -415,12 +415,12 @@ onMounted(() => {
   cursor: default;
 }
 .cal-cell.today {
-  border-color: rgba(143, 155, 255, 0.75);
-  box-shadow: inset 0 0 0 1px rgba(143, 155, 255, 0.5);
+  border-color: rgb(var(--brand-rgb) / 0.75);
+  box-shadow: inset 0 0 0 1px rgb(var(--brand-rgb) / 0.5);
 }
 .cal-cell.selected {
-  background: rgba(167, 139, 250, 0.16);
-  border-color: rgba(143, 155, 255, 0.7);
+  background: var(--brand-soft);
+  border-color: rgb(var(--brand-rgb) / 0.7);
 }
 .cal-cell-day {
   font-size: 0.7rem;
@@ -450,7 +450,7 @@ onMounted(() => {
   margin: 0;
   font-size: 0.85rem;
   font-weight: 600;
-  color: #2f3754;
+  color: var(--text-main);
 }
 .cal-detail-list {
   display: flex;
@@ -463,7 +463,7 @@ onMounted(() => {
   gap: 0.5rem;
   padding: 0.5rem 0.6rem;
   border-radius: 10px;
-  border: 1px solid rgba(148, 163, 184, 0.18);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.5);
 }
 .cal-detail-icon {
@@ -479,7 +479,7 @@ onMounted(() => {
 .cal-detail-label {
   font-size: 0.82rem;
   font-weight: 600;
-  color: #2f3754;
+  color: var(--text-main);
   word-break: break-word;
 }
 .cal-detail-sub {

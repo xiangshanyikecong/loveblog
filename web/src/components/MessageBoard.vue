@@ -248,7 +248,7 @@ onMounted(() => {
 
 .message-meta {
   margin: 0.35rem 0 0;
-  color: #64748b;
+  color: var(--text-soft);
   font-size: 0.77rem;
 }
 

@@ -45,16 +45,17 @@
     "justNow": "たった今"
   },
   "nav": {
+    "primary": "メインナビゲーション",
     "home": "ホーム",
-    "articles": "記事",
-    "events": "思い出",
-    "messages": "交流",
+    "articles": "記録",
+    "events": "記念日",
+    "messages": "伝言",
     "albums": "アルバム",
     "timeline": "タイムライン",
     "search": "検索",
     "notifications": "通知",
     "capsules": "タイムカプセル",
-    "cottage": "私たちの小屋",
+    "cottage": "小屋",
     "privacyCenter": "プライバシーセンター",
     "admin": "管理画面",
     "login": "ログイン",
@@ -132,14 +133,10 @@
   },
   "layout": {
     "appName": "ラブジャーナル",
-    "appSubtitle": "LOVE JOURNAL",
-    "heroKicker": "二人だけの記録スペース",
-    "heroTitle": "愛する日常を、ここに残そう",
-    "heroDesc": "日記、アルバム、記念日で、振り返る価値のある毎日を大切に保管しましょう。"
+    "appSubtitle": "LOVE JOURNAL"
   },
   "dashboard": {
     "greetingSub": "二人だけの小さな世界へおかえりなさい",
-    "togetherDays": "一緒に{n}日過ごしました",
     "titlePartner": "私たちのホーム",
     "titleGuest": "ホーム概要",
     "introPartner": "二人の小さな瞬間を記録して、今起きていることにいつでも戻れる。",
@@ -158,19 +155,6 @@
     "hours": "時間",
     "minutes": "分",
     "seconds": "秒",
-    "focusTitle": "クイックアクセス",
-    "focusContentLabel": "記事",
-    "focusContentTitle": "日記とアルバム",
-    "focusContentDesc": "共有の思い出を書く、見る、整理する。",
-    "focusMemoriesLabel": "思い出",
-    "focusMemoriesTitle": "記念日とタイムライン",
-    "focusMemoriesDesc": "大切な日付を見て、未来への言葉を残す。",
-    "focusMessagesLabel": "交流",
-    "focusMessagesTitle": "メッセージと通知",
-    "focusMessagesDesc": "今起きていることに素早く戻る。",
-    "focusCottageLabel": "小屋",
-    "focusCottageTitle": "二人だけのもの",
-    "focusCottageDesc": "チェックイン、一緒に聴く、二人のプライベートスペース。",
     "recentEventsTitle": "最近の記念日",
     "eventImportant": "重要",
     "eventYearly": "毎年",
@@ -200,7 +184,6 @@
   },
   "cottage": {
     "hub": "私たちの小屋",
-    "heroDesc": "ここは二人だけのプライベートスペース。何か一つ選んで始めてみよう。",
     "noPartner": "パートナーがまだいません",
     "onlineStatus": "小屋にいる · オンライン",
     "offlineStatus": "オフライン · 交流すると相手に通知されます",
@@ -239,10 +222,6 @@
     }
   },
   "events": {
-    "tabAriaLabel": "思い出モジュールナビゲーション",
-    "tabMemories": "思い出",
-    "tabTimeline": "タイムライン",
-    "tabCapsules": "タイムカプセル",
     "timelineTitle": "記念タイムライン",
     "refresh": "更新",
     "titlePlaceholder": "イベントタイトル",
@@ -257,10 +236,8 @@
     "createSuccess": "イベントを作成しました"
   },
   "articles": {
-    "tabAriaLabel": "コンテンツモジュールナビゲーション",
     "tabArticles": "記事",
     "tabAlbums": "アルバム",
-    "tabSearch": "検索",
     "publishedTab": "公開済み",
     "draftsTab": "下書き",
     "newDraftTitle": "新規下書き",
@@ -312,10 +289,8 @@
     "articlePublished": "記事を公開しました"
   },
   "albums": {
-    "tabAriaLabel": "コンテンツモジュールナビゲーション",
     "tabArticles": "記事",
     "tabAlbums": "アルバム",
-    "tabSearch": "検索",
     "title": "アルバム",
     "refresh": "更新",
     "titlePlaceholder": "アルバムタイトル",
@@ -351,9 +326,6 @@
     "createSuccess": "アルバムを作成しました"
   },
   "messages": {
-    "tabAriaLabel": "交流モジュールナビゲーション",
-    "tabMessages": "メッセージ",
-    "tabNotifications": "通知",
     "messageBoard": "メッセージボード"
   },
   "cottageVault": {
@@ -683,7 +655,6 @@
     "deletedToast": "削除しました"
   },
   "notifications": {
-    "navLabel": "交流モジュールナビゲーション",
     "title": "通知センター",
     "desc": "コメント、メンション、記念日リマインダー、バックアップ結果がここに集まります。",
     "unreadOnly": "未読のみ",
@@ -1118,6 +1089,8 @@
     "saveSuccess": "保存成功！",
     "reloadAborted": "ローカルの変更を破棄し、最新バージョンを再読み込みしました。",
     "conflictCancelled": "保存がキャンセルされました：バージョン競合。",
+    "conflictStaleRetry": "競合ダイアログの表示中に編集状態が変更されたため、上書きは再試行されませんでした。現在の記事を確認してから再度保存してください。",
+    "reloadStaleAborted": "競合ダイアログの表示中に編集状態が変更されたため、再読み込みは実行されませんでした。現在の記事を確認してからもう一度お試しください。",
     "saveFailed": "保存に失敗しました、後で再試行してください",
     "saveFailedWithReason": "保存に失敗しました：{reason}",
     "saveQueuedNotice": "同期キューに追加しました。オンラインに戻ると順番に自動送信されます。それまでこの端末が唯一のコピーです。",
@@ -1584,9 +1557,6 @@
   },
   "capsules": {
     "tabAriaLabel": "思い出モジュールナビゲーション",
-    "tabMemories": "思い出",
-    "tabTimeline": "タイムライン",
-    "tabCapsules": "タイムカプセル",
     "buryTitle": "タイムカプセルを埋める",
     "contentPlaceholder": "未来への言葉...（音声/動画のみでもOK）",
     "unlockDateLabel": "解除日：",
@@ -1602,10 +1572,6 @@
     "buriedSuccess": "カプセルを埋めました"
   },
   "search": {
-    "tabAriaLabel": "コンテンツモジュールナビゲーション",
-    "tabArticles": "記事",
-    "tabAlbums": "アルバム",
-    "tabSearch": "検索",
     "title": "統合検索",
     "searching": "検索中...",
     "refresh": "更新",
@@ -1639,10 +1605,6 @@
     "typeMessage": "メッセージ"
   },
   "timelineView": {
-    "tabAriaLabel": "思い出モジュールナビゲーション",
-    "tabMemories": "思い出",
-    "tabTimeline": "タイムライン",
-    "tabCapsules": "タイムカプセル",
     "postTitle": "モーメントを投稿",
     "refresh": "更新",
     "contentPlaceholder": "今この瞬間を記録...（音声のみでもOK）",
@@ -2138,18 +2100,21 @@
   },
   "adminLayout": {
     "brandMain": "ラブジャーナル管理",
-    "siteSettings": "⚙️ サイト設定",
-    "articles": "📝 記事管理",
-    "albums": "🖼️ アルバム管理",
-    "messages": "💬 メッセージ管理",
-    "timeline": "⏳ タイムライン管理",
-    "capsules": "🧪 タイムカプセル管理",
-    "accounts": "👥 アカウント管理",
-    "export": "📦 データエクスポート",
-    "security": "🔐 セキュリティ管理",
-    "recycleBin": "🗑️ ゴミ箱",
-    "storage": "💾 ストレージ",
-    "backToFrontend": "⬅️ フロントエンドに戻る",
+    "siteSettings": "サイト設定",
+    "articles": "記事管理",
+    "albums": "アルバム管理",
+    "messages": "メッセージ管理",
+    "timeline": "タイムライン管理",
+    "capsules": "タイムカプセル管理",
+    "accounts": "アカウント管理",
+    "export": "データエクスポート",
+    "security": "セキュリティ管理",
+    "recycleBin": "ゴミ箱",
+    "storage": "ストレージ",
+    "backToFrontend": "フロントエンドに戻る",
+    "groupContent": "コンテンツ",
+    "groupSystem": "システム",
+    "groupData": "データ",
     "pageTitle": "システム管理",
     "loggedIn": "ログイン済み",
     "loggedOut": "未ログイン",

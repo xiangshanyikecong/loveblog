@@ -334,12 +334,12 @@ async function submit() {
 .composer-heading {
   margin: 0;
   font-size: 1rem;
-  color: #2f3754;
+  color: var(--text-main);
 }
 
 .composer-input {
   width: 100%;
-  border: 1px solid rgba(148, 163, 184, 0.4);
+  border: 1px solid var(--border-subtle);
   border-radius: 12px;
   padding: 0.7rem 0.85rem;
   font-size: 0.9rem;
@@ -360,7 +360,7 @@ async function submit() {
   height: 84px;
   border-radius: 10px;
   overflow: hidden;
-  background: rgba(148, 163, 184, 0.16);
+  background: var(--surface-subtle);
 }
 
 .composer-thumb img {
@@ -392,19 +392,19 @@ async function submit() {
   width: 84px;
   height: 84px;
   border-radius: 10px;
-  border: 1.5px dashed rgba(148, 163, 184, 0.55);
+  border: 1.5px dashed var(--border-subtle);
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 0.78rem;
-  color: #475569;
+  color: var(--text-soft);
   cursor: pointer;
   background: rgba(255, 255, 255, 0.55);
 }
 
 .composer-add:hover {
-  border-color: rgba(143, 155, 255, 0.7);
-  color: #2f3754;
+  border-color: rgb(var(--brand-rgb) / 0.7);
+  color: var(--text-main);
 }
 
 .composer-location {
@@ -413,16 +413,16 @@ async function submit() {
   align-items: center;
   gap: 0.55rem;
   font-size: 0.85rem;
-  color: #475569;
+  color: var(--text-soft);
 }
 
 .composer-location-label {
   font-weight: 600;
-  color: #2f3754;
+  color: var(--text-main);
 }
 
 .composer-location-state {
-  color: #64748b;
+  color: var(--text-soft);
   margin-right: 0.3rem;
 }
 
@@ -430,9 +430,9 @@ async function submit() {
   min-height: 44px;
   padding: 0.4rem 0.95rem;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.42);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.78);
-  color: #3d4665;
+  color: var(--text-main);
   font-size: 0.82rem;
   cursor: pointer;
 }
@@ -444,7 +444,7 @@ async function submit() {
 
 .composer-loc-btn--primary {
   border-color: transparent;
-  background: linear-gradient(120deg, #ff8ab5, #8f9bff);
+  background: var(--brand-strong);
   color: #fff;
 }
 
@@ -480,12 +480,12 @@ async function submit() {
   padding: 0.55rem 1.4rem;
   border-radius: 999px;
   border: none;
-  background: linear-gradient(120deg, #ff8ab5, #8f9bff);
+  background: var(--brand-strong);
   color: #fff;
   font-size: 0.9rem;
   font-weight: 600;
   cursor: pointer;
-  box-shadow: 0 8px 18px rgba(143, 155, 255, 0.32);
+  box-shadow: 0 8px 18px rgb(var(--brand-rgb) / 0.32);
 }
 
 .composer-submit:disabled {

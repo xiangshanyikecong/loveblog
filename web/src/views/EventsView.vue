@@ -17,7 +17,7 @@
 
 <template>
   <div class="content-section">
-    <ModuleTabs :items="memoryTabs" :label="t('events.tabAriaLabel')" />
+    <ModuleTabs :items="memoryTabs" :label="t('nav.events')" />
 
     <article class="glass-card section-block">
       <div class="section-header">
@@ -46,10 +46,9 @@
     <article class="glass-card section-block">
       <div v-if="events.length" class="events-list">
         <div
-          v-for="(item, index) in events"
+          v-for="item in events"
           :key="item.eid"
-          class="event-pill"
-          :style="eventGradient(index)"
+          class="event-pill event-pill--quiet"
         >
           <div class="event-pill-main">
             <p class="event-pill-title">{{ item.title }}</p>
@@ -76,7 +75,7 @@ import { onMounted, reactive, ref, inject } from "vue";
 import { useI18n } from "vue-i18n";
 import ModuleTabs from "../components/ModuleTabs.vue";
 import { fetchEvents, createEvent } from "../lib/api";
-import { parseError, eventGradient, eventStatusText, parseTags } from "../utils/helpers";
+import { parseError, eventStatusText, parseTags } from "../utils/helpers";
 import { useAuth } from "../stores/auth";
 
 const showMessage = inject("showMessage");
@@ -85,9 +84,8 @@ const { t } = useI18n();
 const events = ref([]);
 const busy = ref(false);
 const memoryTabs = [
-  { label: t("events.tabMemories"), to: "/events" },
-  { label: t("events.tabTimeline"), to: "/timeline" },
-  { label: t("events.tabCapsules"), to: "/capsules" }
+  { label: t("nav.events"), to: "/events" },
+  { label: t("nav.capsules"), to: "/capsules" }
 ];
 
 const eventForm = reactive({

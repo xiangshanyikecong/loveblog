@@ -81,7 +81,7 @@ onMounted(loadLatest);
 .cottage-checkin-header h2 {
   margin: 0;
   font-size: 1.4rem;
-  color: #2f3754;
+  color: var(--text-main);
 }
 
 .cottage-checkin-history {
@@ -90,15 +90,15 @@ onMounted(loadLatest);
   min-height: 36px;
   padding: 0.4rem 0.85rem;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.42);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.78);
-  color: #3d4665;
+  color: var(--text-main);
   font-size: 0.82rem;
   text-decoration: none;
 }
 
 .cottage-checkin-history:hover {
-  border-color: rgba(143, 155, 255, 0.6);
-  color: #2f3754;
+  border-color: rgb(var(--brand-rgb) / 0.6);
+  color: var(--text-main);
 }
 </style>

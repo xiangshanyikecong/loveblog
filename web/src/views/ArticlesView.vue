@@ -20,7 +20,7 @@
     <p v-if="staleFrom" class="offline-stale-notice" role="status">
       {{ $t('offline.staleNotice', { time: new Date(staleFrom).toLocaleString() }) }}
     </p>
-    <ModuleTabs :items="contentTabs" :label="t('articles.tabAriaLabel')" />
+    <ModuleTabs :items="contentTabs" :label="t('nav.articles')" />
 
     <!-- Tabs -->
     <div class="tabs-row">
@@ -201,7 +201,7 @@ const activeTab = ref("published");
 const contentTabs = [
   { label: t("articles.tabArticles"), to: "/articles" },
   { label: t("articles.tabAlbums"), to: "/albums" },
-  { label: t("articles.tabSearch"), to: "/search" }
+  { label: t("nav.timeline"), to: "/timeline" }
 ];
 
 const articleForm = reactive({
@@ -374,8 +374,8 @@ onMounted(() => {
   margin: 0.35rem 0 0;
 }
 .pill--gray {
-  background: #f1f5f9;
-  color: #64748b;
+  background: var(--surface-subtle);
+  color: var(--text-soft);
 }
 .pill--tag {
   background: #e0f2fe;

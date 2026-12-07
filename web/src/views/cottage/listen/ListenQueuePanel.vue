@@ -80,23 +80,23 @@ defineEmits(["remove", "clear"]);
 .queue-heading {
   margin: 0;
   font-size: 0.95rem;
-  color: #2f3754;
+  color: var(--text-main);
 }
 
 .queue-clear {
   min-height: 32px;
   padding: 0.32rem 0.75rem;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.42);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.7);
-  color: #3d4665;
+  color: var(--text-main);
   font-size: 0.78rem;
   cursor: pointer;
 }
 
 .queue-empty {
   margin: 0;
-  color: #94a3b8;
+  color: var(--text-soft);
   font-size: 0.9rem;
   padding: 0.6rem 0;
   text-align: center;
@@ -126,11 +126,11 @@ defineEmits(["remove", "clear"]);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: #334155;
+  color: var(--text-main);
 }
 
 .queue-artists {
-  color: #94a3b8;
+  color: var(--text-soft);
   font-size: 0.78rem;
   margin-left: 0.4rem;
 }

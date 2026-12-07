@@ -21,19 +21,6 @@ export function pad2(num) {
   return String(num).padStart(2, "0");
 }
 
-export function eventGradient(index) {
-  const palettes = [
-    ["#ff6b81", "#ff9aa2"],
-    ["#4ecdc4", "#7ee8df"],
-    ["#3b82f6", "#60a5fa"],
-    ["#fb923c", "#fdba74"],
-    ["#a855f7", "#c4b5fd"],
-    ["#14b8a6", "#5eead4"]
-  ];
-  const [start, end] = palettes[index % palettes.length];
-  return { background: `linear-gradient(135deg, ${start} 0%, ${end} 100%)` };
-}
-
 export function eventStatusText(item) {
   if (!item?.date) {
     return "";

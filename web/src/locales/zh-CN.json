@@ -45,16 +45,17 @@
     "justNow": "刚刚"
   },
   "nav": {
+    "primary": "主导航",
     "home": "首页",
-    "articles": "内容",
-    "events": "回忆",
-    "messages": "互动",
+    "articles": "记录",
+    "events": "纪念日",
+    "messages": "留言",
     "albums": "相册",
     "timeline": "时间轴",
     "search": "搜索",
     "notifications": "通知",
     "capsules": "时光胶囊",
-    "cottage": "我们的小屋",
+    "cottage": "小屋",
     "privacyCenter": "隐私中心",
     "admin": "后台配置",
     "login": "登录",
@@ -132,14 +133,10 @@
   },
   "layout": {
     "appName": "恋爱记",
-    "appSubtitle": "LOVE JOURNAL",
-    "heroKicker": "只属于两个人的记录空间",
-    "heroTitle": "把相爱的日常，留在这里",
-    "heroDesc": "用日记、相册和纪念，把值得回看的每一天好好收起来。"
+    "appSubtitle": "LOVE JOURNAL"
   },
   "dashboard": {
     "greetingSub": "欢迎回到只属于你们的小天地",
-    "togetherDays": "我们已经一起走过 {n} 天",
     "titlePartner": "我们的主页",
     "titleGuest": "首页总览",
     "introPartner": "记录属于你们的点点滴滴，随时回到正在发生的内容。",
@@ -158,19 +155,6 @@
     "hours": "小时",
     "minutes": "分钟",
     "seconds": "秒",
-    "focusTitle": "常用入口",
-    "focusContentLabel": "内容",
-    "focusContentTitle": "日记与相册",
-    "focusContentDesc": "写下、翻看、整理共同记忆。",
-    "focusMemoriesLabel": "回忆",
-    "focusMemoriesTitle": "纪念与时间轴",
-    "focusMemoriesDesc": "看重要日期，也把话留给未来。",
-    "focusMessagesLabel": "互动",
-    "focusMessagesTitle": "留言与通知",
-    "focusMessagesDesc": "快速回到正在发生的内容。",
-    "focusCottageLabel": "小屋",
-    "focusCottageTitle": "只属于你们",
-    "focusCottageDesc": "报备、一起听和两个人的小空间。",
     "recentEventsTitle": "近期纪念事件",
     "eventImportant": "重要",
     "eventYearly": "每年重复",
@@ -200,7 +184,6 @@
   },
   "cottage": {
     "hub": "我们的小屋",
-    "heroDesc": "这里是只属于我们两个人的小空间,从这里挑一件事开始吧。",
     "noPartner": "还没有另一半",
     "onlineStatus": "现在也在小屋里 · 在线",
     "offlineStatus": "暂时不在线 · 互动 Ta 会收到",
@@ -239,10 +222,6 @@
     }
   },
   "events": {
-    "tabAriaLabel": "回忆模块导航",
-    "tabMemories": "纪念",
-    "tabTimeline": "时间轴",
-    "tabCapsules": "时光胶囊",
     "timelineTitle": "纪念时间线",
     "refresh": "刷新",
     "titlePlaceholder": "事件标题",
@@ -257,10 +236,8 @@
     "createSuccess": "事件创建成功"
   },
   "articles": {
-    "tabAriaLabel": "内容模块导航",
     "tabArticles": "文章",
     "tabAlbums": "相册",
-    "tabSearch": "搜索",
     "publishedTab": "已发布",
     "draftsTab": "草稿箱",
     "newDraftTitle": "新建草稿",
@@ -312,10 +289,8 @@
     "articlePublished": "文章发布成功"
   },
   "albums": {
-    "tabAriaLabel": "内容模块导航",
     "tabArticles": "文章",
     "tabAlbums": "相册",
-    "tabSearch": "搜索",
     "title": "相册",
     "refresh": "刷新",
     "titlePlaceholder": "相册标题",
@@ -351,9 +326,6 @@
     "createSuccess": "相册创建成功"
   },
   "messages": {
-    "tabAriaLabel": "互动模块导航",
-    "tabMessages": "留言",
-    "tabNotifications": "通知",
     "messageBoard": "留言板"
   },
   "cottageVault": {
@@ -683,7 +655,6 @@
     "deletedToast": "已删除"
   },
   "notifications": {
-    "navLabel": "互动模块导航",
     "title": "通知中心",
     "desc": "评论、{'@'} 提及、纪念日提醒和备份结果都会集中在这里。",
     "unreadOnly": "只看未读",
@@ -1674,18 +1645,21 @@
   },
   "adminLayout": {
     "brandMain": "恋爱记后台",
-    "siteSettings": "⚙️ 站点设置",
-    "articles": "📝 文章管理",
-    "albums": "🖼️ 相册管理",
-    "messages": "💬 留言管理",
-    "timeline": "⏳ 时间轴管理",
-    "capsules": "🧪 时光胶囊管理",
-    "accounts": "👥 账号管理",
-    "export": "📦 数据导出",
-    "security": "🔐 安全管理",
-    "recycleBin": "🗑️ 回收站",
-    "storage": "💾 存储空间",
-    "backToFrontend": "⬅️ 返回前台",
+    "siteSettings": "站点设置",
+    "articles": "文章管理",
+    "albums": "相册管理",
+    "messages": "留言管理",
+    "timeline": "时间轴管理",
+    "capsules": "时光胶囊管理",
+    "accounts": "账号管理",
+    "export": "数据导出",
+    "security": "安全管理",
+    "recycleBin": "回收站",
+    "storage": "存储空间",
+    "backToFrontend": "返回前台",
+    "groupContent": "内容",
+    "groupSystem": "系统",
+    "groupData": "数据",
     "pageTitle": "系统管理",
     "loggedIn": "已登录",
     "loggedOut": "未登录",
@@ -1747,6 +1721,8 @@
     "saveSuccess": "保存成功！",
     "reloadAborted": "已放弃本地修改，重新载入最新版本。",
     "conflictCancelled": "保存已取消：版本冲突。",
+    "conflictStaleRetry": "编辑状态已变化，未执行覆盖重试。请确认当前文章后重新保存。",
+    "reloadStaleAborted": "编辑状态已变化，未重新载入。请确认当前文章后重试。",
     "saveFailed": "保存失败，请稍后重试",
     "saveFailedWithReason": "保存失败：{reason}",
     "saveQueuedNotice": "已加入待同步队列，网络恢复后会按顺序自动发送；在此之前本机仍是这份内容的唯一副本。",
@@ -2213,9 +2189,6 @@
   },
   "capsules": {
     "tabAriaLabel": "回忆模块导航",
-    "tabMemories": "纪念",
-    "tabTimeline": "时间轴",
-    "tabCapsules": "时光胶囊",
     "buryTitle": "埋下时光胶囊",
     "contentPlaceholder": "写给未来的话...（可只录语音/视频）",
     "unlockDateLabel": "解锁日期：",
@@ -2231,10 +2204,6 @@
     "buriedSuccess": "胶囊已埋好"
   },
   "search": {
-    "tabAriaLabel": "内容模块导航",
-    "tabArticles": "文章",
-    "tabAlbums": "相册",
-    "tabSearch": "搜索",
     "title": "统一搜索",
     "searching": "搜索中...",
     "refresh": "刷新",
@@ -2268,10 +2237,6 @@
     "typeMessage": "留言"
   },
   "timelineView": {
-    "tabAriaLabel": "回忆模块导航",
-    "tabMemories": "纪念",
-    "tabTimeline": "时间轴",
-    "tabCapsules": "时光胶囊",
     "postTitle": "发布说说 / 记录瞬间",
     "refresh": "刷新",
     "contentPlaceholder": "记录下此时此刻...（可只录语音）",

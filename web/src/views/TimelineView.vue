@@ -20,7 +20,7 @@
     <p v-if="staleFrom" class="offline-stale-notice" role="status">
       {{ $t('offline.staleNotice', { time: new Date(staleFrom).toLocaleString() }) }}
     </p>
-    <ModuleTabs :items="memoryTabs" :label="t('timelineView.tabAriaLabel')" />
+    <ModuleTabs :items="memoryTabs" :label="t('nav.articles')" />
 
     <article v-if="token" class="glass-card section-block">
       <div class="section-header">
@@ -141,9 +141,9 @@ const selectedFiles = ref([]);
 const fileInput = ref(null);
 const recorderRef = ref(null);
 const memoryTabs = [
-  { label: t('timelineView.tabMemories'), to: "/events" },
-  { label: t('timelineView.tabTimeline'), to: "/timeline" },
-  { label: t('timelineView.tabCapsules'), to: "/capsules" }
+  { label: t("articles.tabArticles"), to: "/articles" },
+  { label: t("albums.tabAlbums"), to: "/albums" },
+  { label: t("nav.timeline"), to: "/timeline" }
 ];
 
 const momentForm = reactive({
@@ -289,7 +289,7 @@ onMounted(() => {
   display: flex;
   gap: 1rem;
   padding-bottom: 1.5rem;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+  border-bottom: 1px solid var(--border-subtle);
 }
 .form-row {
   display: grid;
@@ -305,7 +305,7 @@ onMounted(() => {
   width: 40px;
   height: 40px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #a855f7, #ec4899);
+  background: var(--brand);
   color: white;
   display: flex;
   align-items: center;
@@ -319,20 +319,21 @@ onMounted(() => {
 .timeline-meta {
   margin: 0 0 0.5rem;
   font-size: 0.85rem;
-  color: #64748b;
+  color: var(--text-soft);
   display: flex;
   gap: 0.75rem;
   align-items: center;
 }
 .timeline-author {
   font-weight: 600;
-  color: #334155;
+  color: var(--text-main);
   font-size: 0.95rem;
 }
 .timeline-text {
   margin: 0;
-  line-height: 1.6;
-  color: #1e293b;
+  line-height: 1.8;
+  font-size: 1rem;
+  color: var(--text-main);
   white-space: pre-wrap;
 }
 .timeline-media {
@@ -348,11 +349,11 @@ onMounted(() => {
   margin-top: 0.55rem;
 }
 .timeline-image {
-  max-width: 200px;
-  max-height: 200px;
-  border-radius: 8px;
+  max-width: min(100%, 420px);
+  max-height: 320px;
+  border-radius: 12px;
   object-fit: cover;
-  border: 1px solid #e2e8f0;
+  border: 0;
 }
 .timeline-audio {
   margin-top: 0.75rem;
@@ -362,7 +363,7 @@ onMounted(() => {
 .voice-diary summary {
   cursor: pointer;
   font-size: 0.9rem;
-  color: #64748b;
+  color: var(--text-soft);
   margin-bottom: 0.5rem;
 }
 .image-upload-trigger {
@@ -415,17 +416,17 @@ onMounted(() => {
   flex: 1;
   padding: 0.35rem 0.75rem;
   font-size: 0.85rem;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--border-subtle);
   border-radius: 6px;
   outline: none;
 }
 .input-mini:focus {
-  border-color: #94a3b8;
+  border-color: var(--text-soft);
 }
 .text-btn-mini {
   background: none;
   border: none;
-  color: #3b82f6;
+  color: var(--brand);
   font-size: 0.85rem;
   font-weight: 600;
   cursor: pointer;

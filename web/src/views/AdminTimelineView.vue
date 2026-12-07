@@ -105,14 +105,14 @@ onMounted(load);
   gap: 1.5rem;
 }
 .admin-card {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
   border-radius: 12px;
   padding: 1.25rem;
   transition: all 0.2s;
 }
 .admin-card:hover {
-  border-color: #cbd5e1;
+  border-color: var(--border-strong);
   box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);
 }
 .card-meta {
@@ -129,23 +129,23 @@ onMounted(load);
 .user-avatar {
   width: 32px;
   height: 32px;
-  background: #e2e8f0;
+  background: var(--border-subtle);
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
   font-weight: 700;
-  color: #64748b;
+  color: var(--text-main);
   font-size: 0.8rem;
 }
 .user-name {
   font-weight: 600;
-  color: #1e293b;
+  color: var(--text-main);
   font-size: 0.9rem;
 }
 .timestamp {
   font-size: 0.8rem;
-  color: #94a3b8;
+  color: var(--text-soft);
 }
 .card-content {
   margin-bottom: 1rem;
@@ -153,7 +153,7 @@ onMounted(load);
 .content-text {
   font-size: 0.95rem;
   line-height: 1.6;
-  color: #334155;
+  color: var(--text-main);
   margin: 0 0 0.75rem;
 }
 .thumbnail-strip {
@@ -167,22 +167,22 @@ onMounted(load);
   height: 60px;
   object-fit: cover;
   border-radius: 6px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--border-subtle);
 }
 .location {
   font-size: 0.8rem;
-  color: #64748b;
+  color: var(--text-soft);
 }
 .card-footer {
   display: flex;
   justify-content: space-between;
   align-items: center;
   padding-top: 1rem;
-  border-top: 1px solid #e2e8f0;
+  border-top: 1px solid var(--border-subtle);
 }
 .stats {
   font-size: 0.85rem;
-  color: #64748b;
+  color: var(--text-soft);
 }
 .btn-danger-text {
   color: #ef4444;
@@ -195,6 +195,6 @@ onMounted(load);
 .empty-state {
   text-align: center;
   padding: 3rem;
-  color: #94a3b8;
+  color: var(--text-soft);
 }
 </style>

@@ -219,7 +219,7 @@ onMounted(load);
 .questions-header h2 {
   margin: 0;
   font-size: 1.4rem;
-  color: #2f3754;
+  color: var(--text-main);
 }
 .questions-header p {
   margin: 0.35rem 0 0;
@@ -232,9 +232,9 @@ onMounted(load);
   min-height: 36px;
   padding: 0.4rem 0.85rem;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.42);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.78);
-  color: #3d4665;
+  color: var(--text-main);
   font-size: 0.82rem;
   text-decoration: none;
   white-space: nowrap;
@@ -248,7 +248,7 @@ onMounted(load);
 .today-question h3,
 .history-title h3 {
   margin: 0;
-  color: #2f3754;
+  color: var(--text-main);
 }
 .question-form,
 .answer-form {
@@ -282,7 +282,7 @@ onMounted(load);
 .question-date {
   display: inline-block;
   margin-bottom: 0.35rem;
-  color: #7c3aed;
+  color: var(--brand-strong);
   font-size: 0.78rem;
   font-weight: 700;
 }
@@ -290,8 +290,8 @@ onMounted(load);
   flex: 0 0 auto;
   padding: 0.25rem 0.65rem;
   border-radius: 999px;
-  background: rgba(148, 163, 184, 0.18);
-  color: #64748b;
+  background: var(--surface-subtle);
+  color: var(--text-soft);
   font-size: 0.78rem;
 }
 .reveal-pill.revealed {
@@ -310,7 +310,7 @@ onMounted(load);
   min-height: 150px;
   padding: 0.9rem;
   border-radius: 14px;
-  border: 1px solid rgba(148, 163, 184, 0.26);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.55);
 }
 .answer-card.self {
@@ -320,8 +320,8 @@ onMounted(load);
 .answer-card.hidden {
   background-image: repeating-linear-gradient(
     135deg,
-    rgba(148, 163, 184, 0.08) 0,
-    rgba(148, 163, 184, 0.08) 8px,
+    var(--border-subtle) 0,
+    var(--border-subtle) 8px,
     rgba(255, 255, 255, 0.1) 8px,
     rgba(255, 255, 255, 0.1) 16px
   );
@@ -335,7 +335,7 @@ onMounted(load);
   gap: 0.8rem;
 }
 .answer-card-head strong {
-  color: #2f3754;
+  color: var(--text-main);
 }
 .answer-card-head span,
 .history-card-head span,
@@ -352,7 +352,7 @@ onMounted(load);
   font-size: 0.9rem;
 }
 .answer-content {
-  color: #3d4665;
+  color: var(--text-main);
 }
 .answer-placeholder {
   color: var(--text-soft);
@@ -366,7 +366,7 @@ onMounted(load);
 }
 .history-card h4 {
   margin: 0.55rem 0 0;
-  color: #2f3754;
+  color: var(--text-main);
 }
 .history-answers {
   display: grid;
@@ -375,7 +375,7 @@ onMounted(load);
 }
 .history-answers p {
   margin: 0;
-  color: #3d4665;
+  color: var(--text-main);
   font-size: 0.86rem;
   line-height: 1.55;
   word-break: break-word;

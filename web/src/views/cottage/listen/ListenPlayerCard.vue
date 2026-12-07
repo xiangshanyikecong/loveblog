@@ -189,7 +189,7 @@ const sliderFillStyle = computed(() => {
   const dur = durationMs.value;
   const pct = dur > 0 ? Math.min(100, Math.max(0, (clampedPositionMs.value / dur) * 100)) : 0;
   return {
-    background: `linear-gradient(to right, #ff8ab5 0%, #8f9bff ${pct}%, rgba(148, 163, 184, 0.32) ${pct}%, rgba(148, 163, 184, 0.32) 100%)`
+    background: `linear-gradient(to right, var(--brand) 0%, var(--brand) ${pct}%, var(--border-subtle) ${pct}%, var(--border-subtle) 100%)`
   };
 });
 
@@ -270,7 +270,7 @@ function onSeekCommit(evt) {
 .player-empty {
   margin: 0;
   text-align: center;
-  color: #94a3b8;
+  color: var(--text-soft);
   font-size: 0.92rem;
   padding: 1.3rem 0;
 }
@@ -286,7 +286,7 @@ function onSeekCommit(evt) {
   height: 80px;
   border-radius: 12px;
   object-fit: cover;
-  background: rgba(148, 163, 184, 0.16);
+  background: var(--surface-subtle);
 }
 
 .player-cover--placeholder {
@@ -294,7 +294,7 @@ function onSeekCommit(evt) {
   align-items: center;
   justify-content: center;
   font-size: 2rem;
-  color: rgba(148, 163, 184, 0.7);
+  color: var(--text-soft);
 }
 
 .player-text {
@@ -314,7 +314,7 @@ function onSeekCommit(evt) {
   min-width: 0;
   margin: 0 0 0.25rem;
   font-size: 1rem;
-  color: #2f3754;
+  color: var(--text-main);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -325,9 +325,9 @@ function onSeekCommit(evt) {
   width: 34px;
   height: 34px;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.42);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.85);
-  color: #94a3b8;
+  color: var(--text-soft);
   font-size: 1.05rem;
   line-height: 1;
   cursor: pointer;
@@ -335,7 +335,7 @@ function onSeekCommit(evt) {
 }
 
 .player-like--active {
-  color: #ff5c8a;
+  color: var(--brand);
   border-color: rgba(255, 92, 138, 0.45);
   background: rgba(255, 92, 138, 0.08);
 }
@@ -347,7 +347,7 @@ function onSeekCommit(evt) {
 .player-artists {
   margin: 0;
   font-size: 0.84rem;
-  color: #64748b;
+  color: var(--text-soft);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -358,7 +358,7 @@ function onSeekCommit(evt) {
   align-items: center;
   gap: 0.55rem;
   font-size: 0.78rem;
-  color: #64748b;
+  color: var(--text-soft);
 }
 
 .player-time {
@@ -371,7 +371,7 @@ function onSeekCommit(evt) {
   appearance: none;
   height: 5px;
   border-radius: 999px;
-  background: rgba(148, 163, 184, 0.32);
+  background: var(--border-subtle);
   outline: none;
 }
 
@@ -380,8 +380,20 @@ function onSeekCommit(evt) {
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: linear-gradient(120deg, #ff8ab5, #8f9bff);
+  background: var(--brand);
   cursor: pointer;
+}
+
+/* appearance: none 把 range 的原生外观连同浏览器默认焦点环一起抹掉了，键盘用户
+   Tab 进来只看见一条静止的细线，不知道自己停在进度条上。补回可见焦点：轨道套
+   一圈品牌色光环，滑块同步加重（WCAG 2.4.7）。 */
+.player-slider:focus-visible {
+  box-shadow: 0 0 0 3px rgb(var(--brand-rgb) / 0.28);
+}
+
+.player-slider:focus-visible::-webkit-slider-thumb {
+  background: var(--brand-strong);
+  box-shadow: 0 0 0 4px rgb(var(--brand-rgb) / 0.2);
 }
 
 /* Duration not yet known: keep the bar visible (not the greyed `disabled`
@@ -421,27 +433,27 @@ function onSeekCommit(evt) {
 .player-lyrics-hint {
   margin: 0;
   padding: 3.4rem 0;
-  color: #94a3b8;
+  color: var(--text-soft);
   font-size: 0.85rem;
 }
 
 .player-lyric-line {
   margin: 0;
   padding: 0.32rem 0.6rem;
-  color: #94a3b8;
+  color: var(--text-soft);
   font-size: 0.9rem;
   line-height: 1.45;
   transition: color 0.25s ease, transform 0.25s ease;
 }
 
 .player-lyric-line.is-active {
-  color: #2f3754;
+  color: var(--text-main);
   font-weight: 600;
   transform: scale(1.04);
 }
 
 .player-lyric-line.is-active .player-lyric-trans {
-  color: #64748b;
+  color: var(--text-soft);
 }
 
 .player-lyric-text {
@@ -478,16 +490,16 @@ function onSeekCommit(evt) {
   min-height: 44px;
   padding: 0 0.85rem;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.42);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.85);
-  color: #3d4665;
+  color: var(--text-main);
   font-size: 1.1rem;
   cursor: pointer;
 }
 
 .player-btn--primary {
   border-color: transparent;
-  background: linear-gradient(120deg, #ff8ab5, #8f9bff);
+  background: var(--brand);
   color: #fff;
   font-size: 1.25rem;
   min-width: 56px;

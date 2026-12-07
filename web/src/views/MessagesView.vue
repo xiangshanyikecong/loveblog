@@ -17,19 +17,13 @@
 
 <template>
   <div class="content-section">
-    <ModuleTabs :items="interactionTabs" :label="t('messages.tabAriaLabel')" />
     <MessageBoard :title="t('messages.messageBoard')" />
   </div>
 </template>
 
 <script setup>
 import { useI18n } from "vue-i18n";
-import ModuleTabs from "../components/ModuleTabs.vue";
 import MessageBoard from "../components/MessageBoard.vue";
 
 const { t } = useI18n();
-const interactionTabs = [
-  { label: t("messages.tabMessages"), to: "/messages" },
-  { label: t("messages.tabNotifications"), to: "/notifications" }
-];
 </script>

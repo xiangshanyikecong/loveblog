@@ -24,12 +24,13 @@
           <span class="top-nav-logo-sub">{{ t('layout.appSubtitle') }}</span>
         </router-link>
 
-        <nav class="top-nav-links" :aria-label="t('nav.home')">
+        <nav class="top-nav-links" :aria-label="t('nav.primary')">
           <router-link
             v-for="tab in primaryTabs"
             :key="tab.name"
             :to="tab.path"
             :class="['top-tab', isTabActive(tab) && 'top-tab--active']"
+            :aria-current="isTabActive(tab) ? 'page' : undefined"
             @click="closeMobileNav"
           >
             {{ tab.label }}
@@ -38,6 +39,23 @@
 
         <div class="top-nav-actions">
           <LanguageSwitcher />
+          <router-link
+            to="/search"
+            class="nav-icon-link"
+            :aria-label="t('nav.search')"
+            :title="t('nav.search')"
+          >
+            <Search :size="19" :stroke-width="2" aria-hidden="true" />
+          </router-link>
+          <router-link
+            v-if="token"
+            to="/notifications"
+            class="nav-icon-link"
+            :aria-label="t('nav.notifications')"
+            :title="t('nav.notifications')"
+          >
+            <Bell :size="19" :stroke-width="2" aria-hidden="true" />
+          </router-link>
           <router-link
             v-if="canManageContent"
             to="/privacy"
@@ -67,12 +85,13 @@
         </div>
       </div>
 
-      <nav v-if="mobileNavOpen" id="mobile-primary-navigation" class="mobile-nav-panel" aria-label="Mobile primary navigation">
+      <nav v-if="mobileNavOpen" id="mobile-primary-navigation" class="mobile-nav-panel" :aria-label="t('nav.primary')">
         <router-link
           v-for="tab in primaryTabs"
           :key="tab.name"
           :to="tab.path"
           :class="['mobile-nav-link', isTabActive(tab) && 'mobile-nav-link--active']"
+          :aria-current="isTabActive(tab) ? 'page' : undefined"
           @click="closeMobileNav"
         >
           {{ tab.label }}
@@ -83,16 +102,6 @@
     <OfflineStatus />
 
     <main class="page-main">
-      <section v-if="route.name === 'dashboard' && !canManageContent" class="hero-banner">
-        <div class="hero-content">
-          <p class="hero-kicker">{{ t('layout.heroKicker') }}</p>
-          <h1>{{ t('layout.heroTitle') }}</h1>
-          <p class="hero-desc">
-            {{ t('layout.heroDesc') }}
-          </p>
-        </div>
-      </section>
-
       <router-view />
 
       <p
@@ -117,7 +126,7 @@
 import { computed, provide, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
-import { Menu, ShieldCheck, X } from "@lucide/vue";
+import { Bell, Menu, Search, ShieldCheck, X } from "@lucide/vue";
 import { useAuth } from "../stores/auth";
 import ListenMiniPlayer from "../views/cottage/listen/ListenMiniPlayer.vue";
 import LanguageSwitcher from "../components/LanguageSwitcher.vue";
@@ -175,9 +184,9 @@ const primaryTabs = computed(() => {
 
 const groupedRoutes = {
   dashboard: ["dashboard"],
-  articles: ["articles", "article-detail", "article-editor", "search", "albums", "album-detail"],
-  events: ["events", "timeline", "capsules"],
-  messages: ["messages", "notifications"],
+  articles: ["articles", "article-detail", "article-editor", "albums", "album-detail", "timeline"],
+  events: ["events", "capsules"],
+  messages: ["messages"],
   cottage: [
     "cottage",
     "cottage-check-in",
@@ -219,10 +228,13 @@ async function handleLogout() {
 }
 
 .top-nav {
-  position: fixed;
+  /* fixed → sticky：固定定位的页头不占文档空间，内容只能靠一个写死的 padding-top
+     让位；页头一旦换行变高（窄屏 + 英文 + 可管理账号会到 114px），写死的 80px 就把
+     第一段内容压在页头下面。sticky 让页头保留自己的文档高度，换几行都由浏览器结算，
+     滚动时依旧吸顶，视觉上与原来的 fixed 一致。body{overflow-x:hidden} 会向视口传递，
+     body 自身的 used value 仍是 visible，不会把这里变成滚动容器把吸顶废掉。 */
+  position: sticky;
   top: 0;
-  left: 0;
-  right: 0;
   z-index: 30;
   backdrop-filter: blur(14px);
   background: rgb(255 255 255 / 0.9);
@@ -237,10 +249,17 @@ async function handleLogout() {
   display: flex;
   align-items: center;
   gap: 1rem;
+  /* 这一片把搜索/通知/隐私三个图标并进了右侧操作簇，窄屏下右侧比原来宽了约 160px。
+     旧结构是「logo 和操作区都 flex-shrink:0 + 不换行」，一放不下 flex 就把整簇顶出
+     视口右边；页头是 position:fixed，溢出部分既看不见也点不着（管理/退出直接报废）。
+     现在让 logo 成为唯一可牺牲的项（下面 min-width:0 + 省略号），并加换行兜底：
+     先截断 logo，再不行就换行，控件永远留在屏内。 */
+  flex-wrap: wrap;
 }
 
 .top-nav-logo {
-  flex-shrink: 0;
+  /* 从 flex-shrink: 0 改为允许收缩，配合 min-width: 0 才能真的缩下去 */
+  min-width: 0;
   text-decoration: none;
   display: flex;
   flex-direction: column;
@@ -251,12 +270,18 @@ async function handleLogout() {
   font-weight: 700;
   letter-spacing: 0;
   color: var(--text-main);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .top-nav-logo-sub {
   font-size: 0.58rem;
   letter-spacing: 0.08em;
   color: var(--text-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .top-nav-links {
@@ -264,6 +289,15 @@ async function handleLogout() {
   display: flex;
   gap: 0.45rem;
   min-width: 0;
+  /* 页签是 white-space: nowrap，缩不动。769–1030px 这一段（英文下五个页签约 480px）
+     会和右侧操作簇叠在一起。让它在自己的盒子里横向滚动，操作区就能始终贴右可见；
+     滚动条藏掉，避免页头多一条杠。 */
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.top-nav-links::-webkit-scrollbar {
+  display: none;
 }
 
 .top-tab {
@@ -293,9 +327,14 @@ async function handleLogout() {
 
 .top-nav-actions {
   flex-shrink: 0;
+  /* 与页头的 flex-wrap 配套：极端宽度下整簇靠右换行，而不是把最后一个按钮顶出屏幕 */
+  margin-left: auto;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 0.5rem;
+  row-gap: 0.35rem;
+  flex-wrap: wrap;
 }
 
 .top-nav-user {
@@ -360,42 +399,9 @@ async function handleLogout() {
 .page-main {
   max-width: 1260px;
   margin: 0 auto;
-  padding: 5rem 1rem 2rem;
-}
-
-.hero-banner {
-  position: relative;
-  border-radius: var(--radius-card);
-  overflow: hidden;
-  min-height: 230px;
-  padding: 2rem;
-  background: linear-gradient(130deg, #bd5a7d 0%, #d47e98 56%, #72a49b 100%);
-  box-shadow: 0 18px 36px rgb(96 64 77 / 0.18);
-}
-
-.hero-content {
-  color: #fff;
-  max-width: 620px;
-}
-
-.hero-kicker {
-  margin: 0 0 0.6rem;
-  letter-spacing: 0;
-  font-size: 0.8rem;
-  opacity: 0.9;
-}
-
-.hero-content h1 {
-  margin: 0;
-  font-size: 2.45rem;
-  line-height: 1.15;
-}
-
-.hero-desc {
-  margin: 0.9rem 0 0;
-  font-size: 0.94rem;
-  line-height: 1.65;
-  opacity: 0.94;
+  /* 页头改成 sticky 后不再需要 5rem 的避让内边距：页头自己占了文档高度，这里只留
+     正常的内容上间距（原来 5rem 减去 90px 页头，视觉间距也就 10px 左右）。 */
+  padding: 1rem 1rem 2rem;
 }
 
 .global-message {
@@ -432,13 +438,13 @@ async function handleLogout() {
 }
 
 .legal-footer a:hover {
-  color: #2f3754;
+  color: var(--text-main);
   text-decoration: underline;
 }
 
 @media (max-width: 768px) {
   .page-main {
-    padding-top: 5rem;
+    padding-top: 0.75rem;
   }
 
   .top-nav-inner {
@@ -447,21 +453,13 @@ async function handleLogout() {
     gap: 0.55rem;
   }
 
-  .hero-banner {
-    min-height: 218px;
-    padding: 1.35rem;
-  }
-
-  .hero-content h1 {
-    font-size: 1.9rem;
-  }
-
   .top-nav-links {
     display: none;
   }
 
   .top-nav-actions {
-    margin-left: auto;
+    /* margin-left: auto 已上移到基础规则，这里只收紧间距 */
+    gap: 0.45rem;
   }
 
   .top-nav-user {
@@ -519,6 +517,31 @@ async function handleLogout() {
     color: var(--brand-strong);
     border-color: #efc3d1;
     background: var(--brand-soft);
+  }
+}
+
+/* ≤560px：收缩控件而不是收缩可点区域。语言切换器收成图标（自身样式里做，按钮
+   已带 aria-label，文案隐藏不影响读屏），文字按钮减内边距，间距同步收紧。按英文
+   界面 + 可管理账号这条最宽的组合估算：语言 40 + 三个图标 120 + 菜单 44 +
+   管理/退出 ~96 + 间距 ~28 ≈ 328px，加页头内边距后在 480px 下仍留出 logo 位置，
+   七个控件全部可见可点（min-height 保持 42px，不牺牲触达面积）。 */
+@media (max-width: 560px) {
+  .top-nav-inner {
+    gap: 0.4rem;
+    padding: 0.5rem 0.6rem;
+  }
+
+  .top-nav-actions {
+    gap: 0.35rem;
+  }
+
+  .top-nav-user {
+    gap: 0.3rem;
+  }
+
+  .top-nav-link {
+    padding: 0.35rem 0.55rem;
+    font-size: 0.72rem;
   }
 }
 

@@ -149,12 +149,12 @@ function onChoice(value) {
 }
 
 .app-dialog-btn--cancel {
-  background: rgba(148, 163, 184, 0.18);
+  background: var(--surface-subtle);
   color: var(--text-main, #334155);
 }
 
 .app-dialog-btn--confirm {
-  background: linear-gradient(135deg, #60a5fa, #818cf8);
+  background: var(--brand-strong);
   color: #fff;
 }
 

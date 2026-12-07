@@ -156,8 +156,8 @@ defineExpose({ showFloat });
   justify-content: center;
 }
 .undo-bar.ask {
-  background: rgba(255, 138, 181, 0.12);
-  border: 1px solid rgba(255, 138, 181, 0.4);
+  background: rgb(var(--brand-rgb) / 0.12);
+  border: 1px solid rgb(var(--brand-rgb) / 0.4);
   border-radius: 12px;
   padding: 0.4rem 0.8rem;
 }
@@ -174,8 +174,8 @@ defineExpose({ showFloat });
 }
 .mini-btn.ghost {
   background: rgba(255, 255, 255, 0.65);
-  color: #6470c4;
-  border: 1px solid rgba(143, 155, 255, 0.5);
+  color: var(--mint-deep);
+  border: 1px solid rgb(var(--brand-rgb) / 0.5);
 }
 .mini-btn.ok { background: #34d399; color: #fff; }
 .mini-btn.no { background: rgba(255, 255, 255, 0.7); color: #d6455f; border: 1px solid rgba(214, 69, 95, 0.4); }
@@ -187,7 +187,7 @@ defineExpose({ showFloat });
   justify-content: center;
 }
 .emote-btn {
-  border: 1px solid rgba(148, 163, 184, 0.3);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.6);
   border-radius: 12px;
   width: 38px;

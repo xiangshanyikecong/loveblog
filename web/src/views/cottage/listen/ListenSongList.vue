@@ -159,7 +159,7 @@ function onAddToPlaylist(song, evt) {
 }
 
 .search-item-name {
-  color: #2f3754;
+  color: var(--text-main);
   font-size: 0.88rem;
   white-space: nowrap;
   overflow: hidden;
@@ -167,7 +167,7 @@ function onAddToPlaylist(song, evt) {
 }
 
 .search-item-artists {
-  color: #94a3b8;
+  color: var(--text-soft);
   font-size: 0.76rem;
 }
 
@@ -181,9 +181,9 @@ function onAddToPlaylist(song, evt) {
   width: 36px;
   height: 36px;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.4);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.85);
-  color: #94a3b8;
+  color: var(--text-soft);
   font-size: 1rem;
   line-height: 1;
   cursor: pointer;
@@ -192,7 +192,7 @@ function onAddToPlaylist(song, evt) {
 }
 
 .like-btn--active {
-  color: #ff5c8a;
+  color: var(--brand);
   border-color: rgba(255, 92, 138, 0.45);
   background: rgba(255, 92, 138, 0.08);
 }
@@ -205,16 +205,16 @@ function onAddToPlaylist(song, evt) {
   min-height: 36px;
   padding: 0.32rem 0.65rem;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.4);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.85);
-  color: #3d4665;
+  color: var(--text-main);
   font-size: 0.78rem;
   cursor: pointer;
 }
 
 .action-btn--primary {
   border-color: transparent;
-  background: linear-gradient(120deg, #ff8ab5, #8f9bff);
+  background: var(--brand-strong);
   color: #fff;
 }
 
