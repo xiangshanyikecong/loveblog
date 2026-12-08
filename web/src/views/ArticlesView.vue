@@ -377,10 +377,8 @@ onMounted(() => {
   background: var(--surface-subtle);
   color: var(--text-soft);
 }
-.pill--tag {
-  background: #e0f2fe;
-  color: #075985;
-}
+/* .pill--tag 只在 styles.css 里定义一次：这里曾有一份属性相同、只是顺序不同的
+   副本，留着会让「改哪一份」变成猜谜。 */
 .form-field {
   margin: 0;
 }
