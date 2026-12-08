@@ -142,6 +142,7 @@ import { parseError } from "../../../utils/helpers";
 const { t } = useI18n();
 const showMessage = inject("showMessage", () => {});
 
+// 数据色板，和图表/canvas 取色同一类：保持字面量，不引主题令牌（见 CONTRIBUTING 颜色一节）。
 const palette = computed(() => [
   { key: "happy", emoji: "😄", label: t("cottageMood.moodHappy"), color: "#fcd34d" },
   { key: "loved", emoji: "🥰", label: t("cottageMood.moodLoved"), color: "#fb7185" },
@@ -149,7 +150,7 @@ const palette = computed(() => [
   { key: "excited", emoji: "🤩", label: t("cottageMood.moodExcited"), color: "#f9a8d4" },
   { key: "tired", emoji: "😪", label: t("cottageMood.moodTired"), color: "#c4b5fd" },
   { key: "sad", emoji: "😢", label: t("cottageMood.moodSad"), color: "#a5b4cf" },
-  { key: "angry", emoji: "😡", label: t("cottageMood.moodAngry"), color: "var(--red-300)" },
+  { key: "angry", emoji: "😡", label: t("cottageMood.moodAngry"), color: "#fca5a5" },
   { key: "sick", emoji: "🤒", label: t("cottageMood.moodSick"), color: "#6ee7b7" },
 ]);
 const paletteByKey = computed(() => Object.fromEntries(palette.value.map((p) => [p.key, p])));

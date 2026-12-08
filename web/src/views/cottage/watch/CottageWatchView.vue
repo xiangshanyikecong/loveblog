@@ -925,12 +925,13 @@ async function onDeleteSource(s) {
 // ---------------------------------------------------------------------------
 
 /** Stable gradient per title so posters without a cover still look distinct. */
+// 数据色板，保持字面量：换主题不该改变海报配色（理由见 CONTRIBUTING 颜色一节）。
 function fallbackStyle(title) {
   const palettes = [
     ["#f472b6", "#fb7185"],
     ["#c9577e", "#2b897d"],
-    ["var(--emerald-400)", "var(--emerald-500)"],
-    ["var(--amber-400)", "var(--warning)"],
+    ["#34d399", "#10b981"],
+    ["#fbbf24", "#f59e0b"],
     ["#a78bfa", "#8b5cf6"],
     ["#60a5fa", "#3b82f6"]
   ];

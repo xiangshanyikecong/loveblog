@@ -88,7 +88,10 @@ import { t } from "../../../../locales";
 
 const showMessage = inject("showMessage", () => {});
 
-const palette = ["#1e293b", "var(--red-500)", "var(--warning)", "var(--emerald-500)", "#3b82f6", "#a855f7", "#ec4899", "#ffffff"];
+// 这份色板是数据，不是样式：值会原样赋给 Canvas 的 strokeStyle
+// （components/SharedCanvas.vue:102），而 Canvas 不解析 CSS 变量——写 var(--red-500)
+// 会被当成无效颜色丢掉，笔画静默落回默认黑色。令牌只服务于样式块。
+const palette = ["#1e293b", "#ef4444", "#f59e0b", "#10b981", "#3b82f6", "#a855f7", "#ec4899", "#ffffff"];
 const color = ref("#1e293b");
 const size = ref(4);
 const eraser = ref(false);
