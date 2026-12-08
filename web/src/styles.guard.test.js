@@ -71,9 +71,11 @@ function label(file) {
 }
 
 // 只取 <style> 块里的内容，避免把脚本里的字符串当成样式扫。
+// 起始标签要在行首：SFC 的样式块都顶格写，脚本或注释里顺带提到一句 `<style>` 时，
+// 不锚行首就会从那句开始吞，一直吃到下一个 </style>，把整段 <script setup> 当成 CSS 扫。
 function styleBlocks(text, file) {
   if (!file.endsWith(".vue")) return [text];
-  return [...text.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]);
+  return [...text.matchAll(/^[ \t]*<style[^>]*>([\s\S]*?)^[ \t]*<\/style>/gm)].map((m) => m[1]);
 }
 
 function forEachDeclaration(run) {
@@ -156,7 +158,9 @@ function findStateLiterals(pairs, channelNames = new Set()) {
           const hex = expandHex(m[0]);
           if (hex && byHex.has(hex)) hits.push(`${name}:${baseLine + i}: ${hex} 应写成 var(${byHex.get(hex)})`);
         }
-        for (const m of line.matchAll(/\brgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*[,/)]/g)) {
+        // 逗号与空格两种分隔都要认：CONTRIBUTING 规定的半透明写法是空格形式
+        // rgb(var(--x-rgb) / α)，只匹配逗号就会漏掉「把令牌值手写成 rgb(239 68 68 / 0.14)」这条路。
+        for (const m of line.matchAll(/\brgba?\(\s*(\d{1,3})(?:\s*,\s*|\s+)(\d{1,3})(?:\s*,\s*|\s+)(\d{1,3})\s*[,/)]/g)) {
           const key = `${m[1]},${m[2]},${m[3]}`;
           const token = byChannels.get(key);
           if (token && channelNames.has(`${token}-rgb`)) {
@@ -198,6 +202,25 @@ describe("design token guards", () => {
     expect(EMPTY_ALPHA.test("  background: rgb(201 87 126);")).toBe(false);
     expect(MIXED_SEPARATOR.test("  color: rgb(99 102, 241 / 0.16);")).toBe(true);
     expect(MIXED_SEPARATOR.test("  color: rgb(99 102 241 / 0.16);")).toBe(false);
+  });
+
+  // 判据读的「样式块」本身要先划对，否则下面每条判据扫的都是错的东西。
+  it("treats only line-start <style> tags as style blocks", () => {
+    const sfc = [
+      "<script setup>",
+      'const palette = ["#ef4444"]; // 注释里提到 <style> 不该把脚本段变成样式块',
+      "</scr" + "ipt>",
+      "<style scoped>",
+      ".a { color: red }",
+      "</style>",
+    ].join("\n");
+    const blocks = styleBlocks(sfc, "A.vue");
+    expect(blocks.length).toBe(1);
+    expect(blocks[0]).toContain(".a { color: red }");
+    // 关键在这一条：脚本区里的色值不能进样式扫描，否则判据报的行列全是错的。
+    expect(blocks[0]).not.toContain("#ef4444");
+    // .css 文件整份都是样式，不需要套块。
+    expect(styleBlocks(".a { color: red }", "a.css")).toEqual([".a { color: red }"]);
   });
 
   it("scans something", () => {
@@ -266,6 +289,14 @@ describe("design token guards", () => {
     // 判据要有牙齿：拿一个仓库里确实还在用字面量的颜色当假令牌，必须被挑出来。
     // #273932 就是 --shadow-soft 里那份 rgba(39, 57, 50, .07)。
     expect(findStateLiterals([["--fake-ink", "#273932"]], new Set(["--fake-ink-rgb"])).length).toBeGreaterThan(0);
+    // 空格分隔的通道值也要拦住。判据只认逗号时，把 rgb(var(--x-rgb) / α) 手写成
+    // 空格形式就完全查不出来——#f87171 在 FrontendHeartbeat.vue 里正是这么写的。
+    const spaceHits = findStateLiterals([["--fake-coral", "#f87171"]], new Set(["--fake-coral-rgb"])).filter((h) =>
+      h.includes("通道值")
+    );
+    expect(spaceHits.length).toBeGreaterThan(0);
+    // 反过来：没配 -rgb 孪生的令牌不能报通道值，否则作者除了字面量没有别的出路，拦下来只是误报。
+    expect(findStateLiterals([["--fake-coral", "#f87171"]]).filter((h) => h.includes("通道值"))).toEqual([]);
     // 三位缩写也要认得：#fff 与 #ffffff 是同一个值。
     expect(findStateLiterals([["--fake-white", "#ffffff"]]).length).toBeGreaterThan(0);
     expect(hexes.size).toBeGreaterThan(20);

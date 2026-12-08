@@ -558,7 +558,7 @@ button:disabled {
 }
 
 .version-badge--danger {
-  background: rgb(254 226 226 / 0.92);
+  background: rgb(var(--danger-soft-rgb) / 0.92);
   color: var(--red-700);
 }
 
@@ -680,7 +680,7 @@ button:disabled {
 }
 
 .report-fail {
-  background: rgb(254 242 242 / 0.9);
+  background: rgb(var(--red-50-rgb) / 0.9);
   border: 1px solid var(--red-300);
 }
 
@@ -692,7 +692,7 @@ button:disabled {
 }
 
 .restore-result--fail {
-  background: rgb(254 242 242 / 0.9);
+  background: rgb(var(--red-50-rgb) / 0.9);
   border: 1px solid var(--red-300);
 }
 

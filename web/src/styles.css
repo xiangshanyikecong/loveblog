@@ -68,10 +68,13 @@
   /* 半透明写法照 brand-rgb / mint-rgb 的老规矩走通道值令牌，且只给真的出现过
      rgba() / rgb() 的档位配，不预留没人用的空令牌。 */
   --danger-rgb: 220 38 38;
+  --danger-soft-rgb: 254 226 226;
   --success-rgb: 22 163 74;
+  --red-50-rgb: 254 242 242;
   --red-200-rgb: 254 202 202;
   --red-300-rgb: 252 165 165;
   --red-500-rgb: 239 68 68;
+  --red-900-rgb: 127 29 29;
   --emerald-200-rgb: 167 243 208;
   --emerald-400-rgb: 52 211 153;
   --amber-200-rgb: 253 230 138;

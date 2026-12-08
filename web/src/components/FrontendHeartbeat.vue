@@ -127,7 +127,7 @@ onUnmounted(() => {
   border: 1px solid rgb(248 113 113 / 0.45);
   border-radius: 14px;
   background: rgb(255 247 237 / 0.96);
-  box-shadow: 0 18px 42px rgb(127 29 29 / 0.18);
+  box-shadow: 0 18px 42px rgb(var(--red-900-rgb) / 0.18);
   color: var(--red-900);
   padding: 0.85rem 0.95rem;
   transform: translateX(-50%);
