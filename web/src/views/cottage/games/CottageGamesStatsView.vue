@@ -67,7 +67,7 @@
             <tbody>
               <tr v-for="row in rows" :key="row.key">
                 <td :id="`game-${row.key}`" class="col-game">
-                  <router-link :to="row.to" class="game-link">{{ row.title }}</router-link>
+                  <router-link :to="row.to" class="game-link">{{ gameName(row.key) }}</router-link>
                 </td>
                 <td class="col-num">{{ row.myWins }}</td>
                 <td class="col-num">{{ row.partnerWins }}</td>
@@ -139,8 +139,14 @@ const GAMES = [
 ];
 
 const myUid = ref("");
-const myName = ref(t("cottageGames.common.me"));
-const partnerName = ref(t("cottageGames.common.partner"));
+const myNickname = ref("");
+const partnerNickname = ref("");
+// 兜底名走 computed，不是 `ref(t(...))`：这个页面在挂载后把数据填进 rows 就再也不
+// 重新挂载了，`ref(t(...))` 会把挂载那一刻的译文冻进初始值，切换语言后表头仍是旧
+// 语言。昵称本身来自服务端、与界面语言无关，所以只有「拿不到昵称」这条兜底路径需要
+// 在渲染时重新取文案。
+const myName = computed(() => myNickname.value || t("cottageGames.common.me"));
+const partnerName = computed(() => partnerNickname.value || t("cottageGames.common.partner"));
 const loading = ref(true);
 const rows = ref([]);
 const recent = ref([]);
@@ -196,16 +202,16 @@ async function loadOne(g) {
     const draws = data.draws || 0;
     const items = data.items || [];
 
-    // Learn partner nickname from stats first, then from a match's player names.
-    const partnerFromStats = stats.find((s) => s.uid !== myUid.value);
-    if (partnerFromStats && partnerFromStats.nickname) {
-      partnerName.value = partnerFromStats.nickname;
+    // 伴侣昵称先看 stats，再用最近一局里「不是我」的那一方。判定走 uid 而不是昵称
+    // 文本：界面兜底名是我自己翻译出来的字符串，切语言后拿它比对身份会错认成人。
+    if (partnerStat.nickname) {
+      partnerNickname.value = partnerStat.nickname;
     }
     if (items.length) {
       const first = items[0];
-      const partnerFromMatch = [first.black_nickname, first.white_nickname]
-        .find((n) => n && n !== myName.value);
-      if (partnerFromMatch) partnerName.value = partnerFromMatch;
+      const mine = first.black_uid === myUid.value;
+      const other = mine ? first.white_nickname : first.black_nickname;
+      if (other) partnerNickname.value = other;
     }
 
     const myWins = myStat.wins || 0;
@@ -214,10 +220,9 @@ async function loadOne(g) {
     return {
       key: g.key,
       to: g.to,
-      // 行名此前只在「最近对局」里取过，表格里 {{ row.title }} 一直是空的：游戏列
-      // 渲染成没有文字的链接，胜率控件也拿不到可访问名称。这里补上，两处共用
-      // gameNames 这同一份文案来源。
-      title: gameName(g.key),
+      // 行名不在这里算：切语言不会重新挂载本页，存下来的译文会停在旧语言。模板里
+      // 直接 gameName(row.key)，与「最近对局」共用同一份 gameNames 文案来源，
+      // 进度条的可访问名称也经 td 的 id 一起跟着变。
       myWins,
       partnerWins,
       draws,
@@ -228,7 +233,6 @@ async function loadOne(g) {
   } catch (_) {
     return {
       key: g.key, to: g.to,
-      title: gameName(g.key),
       myWins: 0, partnerWins: 0, draws: 0, total: 0, myRatePct: 0, items: []
     };
   }
@@ -239,7 +243,7 @@ onMounted(async () => {
   try {
     const me = await fetchMe();
     myUid.value = me.uid;
-    myName.value = me.nickname || t("cottageGames.common.me");
+    myNickname.value = me.nickname || "";
   } catch (_) {
     /* ignore - stats will be anonymous */
   }
