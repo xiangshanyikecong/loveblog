@@ -19,8 +19,8 @@
   <div class="content-section games-stats">
     <article class="glass-card section-block stats-head">
       <div class="head-row">
-        <router-link to="/cottage/games" class="back-link">← 一起玩</router-link>
-        <h2>战绩总览</h2>
+        <router-link to="/cottage/games" class="back-link">{{ t("cottageGames.common.backToGames") }}</router-link>
+        <h2>{{ t("cottageGames.stats.title") }}</h2>
       </div>
       <p class="stats-desc">{{ t("cottageGames.stats.desc") }}</p>
     </article>
@@ -56,17 +56,17 @@
           <table class="stats-table">
             <thead>
               <tr>
-                <th class="col-game">游戏</th>
-                <th class="col-num">{{ myName }}</th>
-                <th class="col-num">{{ partnerName }}</th>
-                <th class="col-num">平</th>
-                <th class="col-num">总数</th>
-                <th class="col-rate">我方胜率</th>
+                <th scope="col" class="col-game">{{ t("cottageGames.stats.colGame") }}</th>
+                <th scope="col" class="col-num">{{ myName }}</th>
+                <th scope="col" class="col-num">{{ partnerName }}</th>
+                <th scope="col" class="col-num">{{ t("cottageGames.stats.colDraw") }}</th>
+                <th scope="col" class="col-num">{{ t("cottageGames.stats.colTotal") }}</th>
+                <th id="rate-col-head" scope="col" class="col-rate">{{ t("cottageGames.stats.colMyRate") }}</th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="row in rows" :key="row.key">
-                <td class="col-game">
+                <td :id="`game-${row.key}`" class="col-game">
                   <router-link :to="row.to" class="game-link">{{ row.title }}</router-link>
                 </td>
                 <td class="col-num">{{ row.myWins }}</td>
@@ -78,9 +78,11 @@
                     <div
                       class="rate-bar"
                       role="progressbar"
+                      :aria-labelledby="`game-${row.key} rate-col-head`"
                       :aria-valuenow="row.myRatePct"
                       aria-valuemin="0"
                       aria-valuemax="100"
+                      :aria-valuetext="row.myRatePct + '%'"
                     >
                       <div class="rate-fill" :style="{ width: row.myRatePct + '%' }"></div>
                     </div>
@@ -91,7 +93,7 @@
             </tbody>
             <tfoot>
               <tr>
-                <td class="col-game">合计</td>
+                <td class="col-game">{{ t("cottageGames.stats.total") }}</td>
                 <td class="col-num">{{ myTotalWins }}</td>
                 <td class="col-num">{{ partnerTotalWins }}</td>
                 <td class="col-num">{{ totalDraws }}</td>
@@ -104,7 +106,7 @@
       </section>
 
       <section v-if="recent.length" class="glass-card section-block recent">
-        <h3 class="block-title">最近对局</h3>
+        <h3 class="block-title">{{ t("cottageGames.stats.recent") }}</h3>
         <ul class="recent-list">
           <li v-for="m in recent" :key="m.gmid" class="recent-item">
             <span class="recent-game">{{ gameName(m.game_key) }}</span>
@@ -212,6 +214,10 @@ async function loadOne(g) {
     return {
       key: g.key,
       to: g.to,
+      // 行名此前只在「最近对局」里取过，表格里 {{ row.title }} 一直是空的：游戏列
+      // 渲染成没有文字的链接，胜率控件也拿不到可访问名称。这里补上，两处共用
+      // gameNames 这同一份文案来源。
+      title: gameName(g.key),
       myWins,
       partnerWins,
       draws,
@@ -222,6 +228,7 @@ async function loadOne(g) {
   } catch (_) {
     return {
       key: g.key, to: g.to,
+      title: gameName(g.key),
       myWins: 0, partnerWins: 0, draws: 0, total: 0, myRatePct: 0, items: []
     };
   }
