@@ -31,7 +31,7 @@
 
     <template v-else>
       <section v-if="hasAnyMatch" class="glass-card section-block summary">
-        <div class="summary-grid">
+        <div class="stats-summary-grid">
           <div class="summary-card me">
             <p class="summary-label">{{ myName }}</p>
             <p class="summary-value">{{ myTotalWins }}<span class="unit"> {{ t("cottageGames.stats.winUnit") }}</span></p>
@@ -74,8 +74,16 @@
                 <td class="col-num">{{ row.draws }}</td>
                 <td class="col-num">{{ row.total }}</td>
                 <td class="col-rate">
-                  <div class="rate-bar">
-                    <div class="rate-fill" :style="{ width: row.myRatePct + '%' }"></div>
+                  <div class="rate-cell">
+                    <div
+                      class="rate-bar"
+                      role="progressbar"
+                      :aria-valuenow="row.myRatePct"
+                      aria-valuemin="0"
+                      aria-valuemax="100"
+                    >
+                      <div class="rate-fill" :style="{ width: row.myRatePct + '%' }"></div>
+                    </div>
                     <span class="rate-text">{{ row.myRatePct }}%</span>
                   </div>
                 </td>
@@ -259,9 +267,13 @@ onMounted(async () => {
 .loading { padding: 2rem; text-align: center; color: var(--text-soft); }
 
 .summary { padding: 1.2rem 1.4rem; }
-.summary-grid {
+/* 这里原本是 .summary-grid，与 styles.css 里的全局同名规则重复（列写法与 gap 都不一样，
+   全局那份在 ≤1080px 就折成单列，本卡片希望在 ≤560px 才折）。scoped 规则的选择器多一个
+   属性选择器、特异性更高，于是「谁生效」要靠顺序和特异性推断。改名成本更低：模板里只有
+   一处引用，全局那份与本组件再无关系。列写法换成 minmax(0, 1fr)，长数字不再撑破列。 */
+.stats-summary-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.8rem;
 }
 .summary-card {
@@ -318,31 +330,38 @@ onMounted(async () => {
 
 .rate-bar {
   position: relative;
-  width: 100%;
-  min-width: 80px;
+  flex: 1 1 auto;
+  min-width: 64px;
+  max-width: 140px;
   height: 18px;
   background: var(--surface-subtle);
   border-radius: 9px;
   overflow: hidden;
 }
+.rate-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+}
 .rate-fill {
   position: absolute;
   left: 0; top: 0; bottom: 0;
-  /* 之前是 linear-gradient(90deg, var(--mint), var(--mint))：两端同色的渐变等于纯色。
-     而 --mint 实色叠 var(--text-main) 只有 2.90:1，100% 胜率时百分比数字正好压在整条
-     填充上看不清。改成 55% 通道值填充（叠在轨道自身的 --surface-subtle 上约是 #83b9b1），
-     数字对填充 5.55:1、对空槽 10.97:1，都过 AA。 */
-  background: rgb(var(--mint-rgb) / 0.55);
+  /* 百分比数字挪到进度条外面之后，填充色只需要满足 SC 1.4.11（图形对相邻颜色 3:1）。
+     之前是 linear-gradient(90deg, var(--mint), var(--mint))（两端同色 = 纯色），
+     再改成 rgb(var(--mint-rgb) / 0.55) 想兼顾文字可读性，但填充叠轨道只有 1.98:1。
+     两者不可能同时成立：轨道对 --text-main 是 10.97:1，要让「文字对填充 ≥4.5」和
+     「填充对轨道 ≥3」都成立，需要轨道对文字 ≥13.5:1。所以这里直接实色 --mint，
+     叠 #eef4f1 是 3.79:1，数字与同列其它数字共用同一个底色，对比度不受影响。 */
+  background: var(--mint);
   border-radius: 9px;
   transition: width 0.3s ease;
 }
 .rate-text {
-  position: relative;
-  z-index: 1;
+  flex: none;
   font-size: 0.72rem;
   font-weight: 600;
   color: var(--text-main);
-  line-height: 18px;
 }
 
 .recent { padding: 1rem 1.2rem; }
@@ -381,6 +400,6 @@ onMounted(async () => {
 .empty-link { color: var(--brand); text-decoration: none; font-weight: 600; }
 
 @media (max-width: 560px) {
-  .summary-grid { grid-template-columns: 1fr; }
+  .stats-summary-grid { grid-template-columns: 1fr; }
 }
 </style>
