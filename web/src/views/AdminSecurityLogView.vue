@@ -512,10 +512,10 @@ onMounted(() => {
 .user-cell span { font-size: 0.75rem; color: var(--text-soft); }
 .role-badge { display: inline-block; padding: 0.15rem 0.5rem; background: var(--brand-soft); color: var(--brand-strong); border-radius: 4px; font-size: 0.75rem; }
 .failed-count { font-weight: 600; }
-.failed-count.warning { color: #dc2626; }
+.failed-count.warning { color: var(--danger); }
 .freeze-badge { display: inline-block; padding: 0.15rem 0.5rem; border-radius: 4px; font-size: 0.75rem; }
-.freeze-badge.normal { background: #dcfce7; color: #166534; }
-.freeze-badge.frozen { background: #fee2e2; color: #991b1b; }
+.freeze-badge.normal { background: var(--success-soft); color: var(--green-800); }
+.freeze-badge.frozen { background: var(--danger-soft); color: var(--red-800); }
 
 /* Security Stats */
 .security-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-top: 1.5rem; }
@@ -537,8 +537,8 @@ onMounted(() => {
 .time-cell { white-space: nowrap; color: var(--text-soft); font-size: 0.8rem; }
 .action-badge { display: inline-block; padding: 0.15rem 0.5rem; background: #dbeafe; color: #1d4ed8; border-radius: 4px; font-size: 0.75rem; }
 .result-badge { display: inline-block; padding: 0.15rem 0.5rem; border-radius: 4px; font-size: 0.75rem; }
-.result-ok { background: #dcfce7; color: #166534; }
-.result-fail { background: #fee2e2; color: #991b1b; }
+.result-ok { background: var(--success-soft); color: var(--green-800); }
+.result-fail { background: var(--danger-soft); color: var(--red-800); }
 .actor-cell, .resource-cell { display: flex; flex-direction: column; }
 .actor-cell strong, .resource-cell strong { color: var(--text-main); }
 .actor-cell span, .resource-cell span { font-size: 0.75rem; color: var(--text-soft); }
@@ -555,19 +555,19 @@ onMounted(() => {
 .btn-primary { background-color: var(--brand); color: white; border: none; padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer; font-size: 0.875rem; font-weight: 500; }
 .btn-primary:hover { background-color: var(--brand-strong); }
 .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-danger { background-color: #dc2626; color: white; border: none; padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer; font-size: 0.875rem; font-weight: 500; }
-.btn-danger:hover { background-color: #b91c1c; }
+.btn-danger { background-color: var(--danger); color: white; border: none; padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer; font-size: 0.875rem; font-weight: 500; }
+.btn-danger:hover { background-color: var(--red-700); }
 .btn-small { padding: 0.25rem 0.5rem; border: none; border-radius: 4px; cursor: pointer; font-size: 0.75rem; margin-right: 0.25rem; background: var(--border-subtle); color: var(--text-main); }
 .btn-small:hover { background: var(--border-strong); }
-.btn-unlock { background: #dcfce7; color: #166534; }
-.btn-unlock:hover { background: #bbf7d0; }
-.btn-revoke { background: #fef9c3; color: #854d0e; }
+.btn-unlock { background: var(--success-soft); color: var(--green-800); }
+.btn-unlock:hover { background: var(--green-200); }
+.btn-revoke { background: #fef9c3; color: var(--amber-900); }
 .btn-revoke:hover { background: #fef08a; }
 .btn-page { padding: 0.375rem 0.75rem; border: 1px solid var(--border-strong); background: white; border-radius: 6px; cursor: pointer; font-size: 0.875rem; }
 .btn-page:disabled { opacity: 0.5; cursor: not-allowed; }
 
 /* Error Box */
-.error-box { background: #fee2e2; border: 1px solid #fecaca; color: #991b1b; padding: 0.75rem; border-radius: 6px; margin-bottom: 1rem; font-size: 0.875rem; }
+.error-box { background: var(--danger-soft); border: 1px solid var(--red-200); color: var(--red-800); padding: 0.75rem; border-radius: 6px; margin-bottom: 1rem; font-size: 0.875rem; }
 
 /* Modal */
 .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 50; }
@@ -578,6 +578,6 @@ onMounted(() => {
 .form-group label { font-size: 0.875rem; font-weight: 500; color: var(--text-soft); }
 .input { padding: 0.75rem; border: 1px solid var(--border-strong); border-radius: 6px; font-size: 0.9rem; outline: none; }
 .input:focus { border-color: var(--brand); box-shadow: 0 0 0 2px rgb(var(--brand-rgb) / 0.2); }
-.warning-text { font-size: 0.875rem; color: #dc2626; background: #fee2e2; padding: 0.75rem; border-radius: 6px; }
+.warning-text { font-size: 0.875rem; color: var(--danger); background: var(--danger-soft); padding: 0.75rem; border-radius: 6px; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 1rem; margin-top: 1rem; }
 </style>

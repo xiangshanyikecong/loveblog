@@ -381,7 +381,7 @@ onBeforeUnmount(() => {
   font-size: 0.85rem;
 }
 .mc-rec-btn {
-  background: #ef4444;
+  background: var(--red-500);
   color: #fff;
 }
 .mc-stop-btn {
@@ -412,7 +412,7 @@ onBeforeUnmount(() => {
   margin-top: 0.5rem;
 }
 .mc-confirm {
-  background: #10b981;
+  background: var(--emerald-500);
   color: #fff;
 }
 .mc-discard {
@@ -437,6 +437,6 @@ onBeforeUnmount(() => {
 .mc-error {
   margin: 0;
   font-size: 0.8rem;
-  color: #ef4444;
+  color: var(--red-500);
 }
 </style>

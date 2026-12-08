@@ -200,7 +200,7 @@ onMounted(loadAll);
 .pd-summary { display: grid; gap: 1rem; }
 .pd-summary.phase-in { background: linear-gradient(135deg, rgba(255, 182, 193, 0.28), rgba(255, 255, 255, 0.6)); }
 .pd-summary.phase-soon { background: linear-gradient(135deg, rgba(167, 139, 250, 0.22), rgba(255, 255, 255, 0.6)); }
-.pd-summary.phase-over { background: linear-gradient(135deg, rgba(251, 191, 36, 0.2), rgba(255, 255, 255, 0.6)); }
+.pd-summary.phase-over { background: linear-gradient(135deg, rgb(var(--amber-400-rgb) / 0.2), rgba(255, 255, 255, 0.6)); }
 
 .pd-phase { display: flex; align-items: center; gap: 0.8rem; }
 .pd-phase-emoji { font-size: 2.2rem; }

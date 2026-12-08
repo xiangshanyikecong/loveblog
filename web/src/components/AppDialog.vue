@@ -159,7 +159,7 @@ function onChoice(value) {
 }
 
 .app-dialog-btn--danger {
-  background: linear-gradient(135deg, #fb7185, #ef4444);
+  background: linear-gradient(135deg, #fb7185, var(--red-500));
 }
 
 .app-dialog-fade-enter-active,

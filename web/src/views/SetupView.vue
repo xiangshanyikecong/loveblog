@@ -334,8 +334,8 @@ async function submitSetup() {
   color: var(--brand);
 }
 .step-dot.done {
-  border-color: #10b981;
-  background: #10b981;
+  border-color: var(--emerald-500);
+  background: var(--emerald-500);
   color: #fff;
 }
 .step-label {
@@ -351,7 +351,7 @@ async function submitSetup() {
   transition: background 0.3s ease;
 }
 .step-line.done {
-  background: #10b981;
+  background: var(--emerald-500);
 }
 
 .step-body {
@@ -395,10 +395,10 @@ async function submitSetup() {
   border-color: var(--brand);
 }
 .setup-err {
-  color: #ef4444;
+  color: var(--red-500);
   font-size: 0.82rem;
   padding: 0.5rem 0.8rem;
-  background: #fef2f2;
+  background: var(--red-50);
   border-radius: 8px;
 }
 .setup-btn {

@@ -282,8 +282,8 @@ onMounted(async () => {
   white-space: nowrap;
 }
 .game-badge.live {
-  background: rgba(52, 211, 153, 0.2);
-  color: #16a34a;
+  background: rgb(var(--emerald-400-rgb) / 0.2);
+  color: var(--success);
 }
 .game-sub { margin: 0.35rem 0 0; font-size: 0.82rem; color: var(--text-soft); line-height: 1.5; }
 .game-foot {

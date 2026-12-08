@@ -132,6 +132,8 @@ import { t } from "../../../../locales";
 
 const showMessage = inject("showMessage", () => {});
 
+// 同 CanvasView：这份色板会被原样赋给 Canvas 的 strokeStyle，而 Canvas 不解析
+// CSS 变量，写 var(...) 等于选了黑色。数据色板保持字面量，令牌只服务于样式块。
 const palette = ["#1e293b", "#ef4444", "#f59e0b", "#10b981", "#3b82f6", "#a855f7", "#ec4899", "#ffffff"];
 const color = ref("#1e293b");
 const size = ref(5);
@@ -328,7 +330,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .draw-view { display: grid; gap: 1rem; }
 .presence { font-size: 0.75rem; padding: 0.15rem 0.6rem; border-radius: 999px; background: var(--border-subtle); color: var(--text-main); }
-.presence.on { background: rgba(52,211,153,0.2); color: #16a34a; }
+.presence.on { background: rgb(var(--emerald-400-rgb) / 0.2); color: var(--success); }
 .scoreboard {
   display: flex;
   align-items: center;
@@ -361,7 +363,7 @@ onBeforeUnmount(() => {
 .swatch.active { border-color: var(--text-main); transform: scale(1.12); }
 .tool { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.8rem; color: var(--text-soft); }
 .tool-btn { border: 1px solid var(--border-subtle); background: #fff; border-radius: 999px; padding: 0.3rem 0.7rem; font-size: 0.8rem; cursor: pointer; }
-.tool-btn.active { background: #fde68a; border-color: #f59e0b; }
+.tool-btn.active { background: var(--amber-200); border-color: var(--warning); }
 .guess-form { display: flex; gap: 0.5rem; margin-top: 0.75rem; }
 .guess-form .input { flex: 1; }
 .controls { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.9rem; }
@@ -369,6 +371,6 @@ onBeforeUnmount(() => {
 .finished h3 { margin: 0 0 0.25rem; color: var(--text-main); }
 .guess-feed { list-style: none; margin: 1rem 0 0; padding: 0; display: grid; gap: 0.3rem; max-height: 180px; overflow-y: auto; }
 .guess-feed li { display: flex; gap: 0.6rem; font-size: 0.85rem; padding: 0.25rem 0.5rem; border-radius: 8px; background: var(--surface-subtle); }
-.guess-feed li.correct { background: rgba(52,211,153,0.18); color: #16a34a; font-weight: 600; }
+.guess-feed li.correct { background: rgb(var(--emerald-400-rgb) / 0.18); color: var(--success); font-weight: 600; }
 .guess-feed .who { color: var(--mint-deep); font-weight: 600; }
 </style>

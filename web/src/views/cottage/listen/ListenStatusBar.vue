@@ -87,7 +87,7 @@ const lastEventOriginNickname = computed(() => {
   padding: 0.15rem 0.5rem;
   border-radius: 999px;
   background: rgba(34, 197, 94, 0.16);
-  color: #047857;
+  color: var(--emerald-700);
 }
 
 .status-partner--off .status-badge {

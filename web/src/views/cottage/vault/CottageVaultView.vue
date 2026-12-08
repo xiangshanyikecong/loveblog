@@ -505,7 +505,7 @@ onBeforeUnmount(() => {
   border-radius: 10px;
   font-size: 0.84rem;
 }
-.notice.error { background: rgba(239, 68, 68, 0.12); color: #b91c1c; }
+.notice.error { background: rgb(var(--red-500-rgb) / 0.12); color: var(--red-700); }
 
 .vault-form { display: grid; gap: 0.7rem; max-width: 420px; }
 .vault-form h3 { margin: 0; color: var(--text-main); }
@@ -544,7 +544,7 @@ onBeforeUnmount(() => {
 .link-danger {
   background: none;
   border: none;
-  color: #b91c1c;
+  color: var(--red-700);
   font-size: 0.8rem;
   cursor: pointer;
   justify-self: start;
@@ -563,11 +563,11 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 .pw-fill { display: block; height: 100%; width: 0; border-radius: 999px; transition: width 0.2s ease, background 0.2s ease; }
-.pw-fill.s0 { width: 8%; background: #ef4444; }
+.pw-fill.s0 { width: 8%; background: var(--red-500); }
 .pw-fill.s1 { width: 30%; background: #f97316; }
-.pw-fill.s2 { width: 55%; background: #f59e0b; }
-.pw-fill.s3 { width: 80%; background: #10b981; }
-.pw-fill.s4 { width: 100%; background: #16a34a; }
+.pw-fill.s2 { width: 55%; background: var(--warning); }
+.pw-fill.s3 { width: 80%; background: var(--emerald-500); }
+.pw-fill.s4 { width: 100%; background: var(--success); }
 .pw-label { font-size: 0.74rem; color: var(--text-soft); white-space: nowrap; }
 
 .editor-head, .section-header {
@@ -601,7 +601,7 @@ onBeforeUnmount(() => {
   font-size: 0.86rem;
   color: var(--text-soft);
 }
-.entry-body.err { color: #b91c1c; }
+.entry-body.err { color: var(--red-700); }
 .entry-meta { margin-top: 0.4rem; font-size: 0.72rem; color: var(--text-soft); }
 .entry-ops { display: flex; gap: 0.3rem; flex: 0 0 auto; }
 .icon-btn {

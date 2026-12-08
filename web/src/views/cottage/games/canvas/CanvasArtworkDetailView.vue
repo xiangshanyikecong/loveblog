@@ -164,7 +164,7 @@ onMounted(load);
   background: var(--border-subtle);
   color: var(--text-main);
 }
-.error-text { background: rgba(252, 165, 165, 0.18); color: #b91c1c; }
+.error-text { background: rgb(var(--red-300-rgb) / 0.18); color: var(--red-700); }
 .stage-wrap {
   background: #fff;
   border-radius: 14px;

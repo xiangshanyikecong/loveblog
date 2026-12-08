@@ -176,8 +176,8 @@ function onClick(event) {
   filter: drop-shadow(0 0 6px rgb(var(--brand-rgb) / 0.55));
 }
 .win-cell {
-  fill: rgba(52, 211, 153, 0.22);
-  stroke: rgba(22, 163, 74, 0.5);
+  fill: rgb(var(--emerald-400-rgb) / 0.22);
+  stroke: rgb(var(--success-rgb) / 0.5);
   stroke-width: 2;
 }
 </style>

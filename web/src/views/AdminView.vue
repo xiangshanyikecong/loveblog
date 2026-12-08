@@ -1084,8 +1084,8 @@ onMounted(() => {
 }
 
 .score-excellent {
-  background: linear-gradient(135deg, #10b981, #059669);
-  color: #10b981;
+  background: linear-gradient(135deg, var(--emerald-500), var(--emerald-600));
+  color: var(--emerald-500);
 }
 
 .score-good {
@@ -1094,13 +1094,13 @@ onMounted(() => {
 }
 
 .score-warning {
-  background: linear-gradient(135deg, #f59e0b, #d97706);
-  color: #f59e0b;
+  background: linear-gradient(135deg, var(--warning), var(--amber-600));
+  color: var(--warning);
 }
 
 .score-critical {
-  background: linear-gradient(135deg, #ef4444, #dc2626);
-  color: #ef4444;
+  background: linear-gradient(135deg, var(--red-500), var(--danger));
+  color: var(--red-500);
 }
 
 .score-value {
@@ -1135,18 +1135,18 @@ onMounted(() => {
 }
 
 .status-healthy {
-  background: linear-gradient(135deg, #d1fae5, #a7f3d0);
-  color: #065f46;
+  background: linear-gradient(135deg, var(--emerald-100), var(--emerald-200));
+  color: var(--emerald-800);
 }
 
 .status-degraded {
-  background: linear-gradient(135deg, #fef3c7, #fde68a);
-  color: #92400e;
+  background: linear-gradient(135deg, var(--warning-soft), var(--amber-200));
+  color: var(--amber-800);
 }
 
 .status-unhealthy {
-  background: linear-gradient(135deg, #fee2e2, #fecaca);
-  color: #991b1b;
+  background: linear-gradient(135deg, var(--danger-soft), var(--red-200));
+  color: var(--red-800);
 }
 
 .uptime-text {
@@ -1176,17 +1176,17 @@ onMounted(() => {
 
 .check-ok {
   border-color: #86efac;
-  background: linear-gradient(135deg, rgba(134, 239, 172, 0.1), rgba(167, 243, 208, 0.05));
+  background: linear-gradient(135deg, rgba(134, 239, 172, 0.1), rgb(var(--emerald-200-rgb) / 0.05));
 }
 
 .check-warning {
   border-color: #fcd34d;
-  background: linear-gradient(135deg, rgba(252, 211, 77, 0.1), rgba(253, 230, 138, 0.05));
+  background: linear-gradient(135deg, rgba(252, 211, 77, 0.1), rgb(var(--amber-200-rgb) / 0.05));
 }
 
 .check-error {
-  border-color: #fca5a5;
-  background: linear-gradient(135deg, rgba(252, 165, 165, 0.1), rgba(254, 202, 202, 0.05));
+  border-color: var(--red-300);
+  background: linear-gradient(135deg, rgb(var(--red-300-rgb) / 0.1), rgb(var(--red-200-rgb) / 0.05));
 }
 
 .check-header {
@@ -1215,18 +1215,18 @@ onMounted(() => {
 }
 
 .badge-ok {
-  background: #d1fae5;
-  color: #065f46;
+  background: var(--emerald-100);
+  color: var(--emerald-800);
 }
 
 .badge-warning {
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--warning-soft);
+  color: var(--amber-800);
 }
 
 .badge-error {
-  background: #fee2e2;
-  color: #991b1b;
+  background: var(--danger-soft);
+  color: var(--red-800);
 }
 
 .check-message {
@@ -1316,9 +1316,9 @@ onMounted(() => {
   stroke-linejoin: round;
   stroke-linecap: round;
 }
-.trend-dot.status-healthy { fill: #16a34a; }
-.trend-dot.status-degraded { fill: #f59e0b; }
-.trend-dot.status-unhealthy { fill: #dc2626; }
+.trend-dot.status-healthy { fill: var(--success); }
+.trend-dot.status-degraded { fill: var(--warning); }
+.trend-dot.status-unhealthy { fill: var(--danger); }
 .health-trend-legend {
   display: flex;
   gap: 0.85rem;
@@ -1333,9 +1333,9 @@ onMounted(() => {
   border-radius: 50%;
   display: inline-block;
 }
-.legend-dot.status-healthy { background: #16a34a; }
-.legend-dot.status-degraded { background: #f59e0b; }
-.legend-dot.status-unhealthy { background: #dc2626; }
+.legend-dot.status-healthy { background: var(--success); }
+.legend-dot.status-degraded { background: var(--warning); }
+.legend-dot.status-unhealthy { background: var(--danger); }
 .legend-dot.remediated {
   background: transparent;
   border: 2px solid var(--brand);
@@ -1453,9 +1453,9 @@ onMounted(() => {
 }
 
 .btn-clear:hover:not(:disabled) {
-  background: #fee2e2;
-  color: #dc2626;
-  border-color: #fca5a5;
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-color: var(--red-300);
 }
 
 .btn-clear:disabled {

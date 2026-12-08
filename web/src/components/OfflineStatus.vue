@@ -384,7 +384,7 @@ onMounted(() => refresh());
 }
 
 .offline-btn--danger {
-  color: #b91c1c;
+  color: var(--red-700);
   border-color: #f3c4c4;
 }
 

@@ -88,6 +88,9 @@ import { t } from "../../../../locales";
 
 const showMessage = inject("showMessage", () => {});
 
+// 这份色板是数据，不是样式：值会原样赋给 Canvas 的 strokeStyle
+// （components/SharedCanvas.vue:102），而 Canvas 不解析 CSS 变量——写 var(--red-500)
+// 会被当成无效颜色丢掉，笔画静默落回默认黑色。令牌只服务于样式块。
 const palette = ["#1e293b", "#ef4444", "#f59e0b", "#10b981", "#3b82f6", "#a855f7", "#ec4899", "#ffffff"];
 const color = ref("#1e293b");
 const size = ref(4);
@@ -268,7 +271,7 @@ onBeforeUnmount(() => {
   background: var(--border-subtle);
   color: var(--text-main);
 }
-.presence.on { background: rgba(52, 211, 153, 0.2); color: #16a34a; }
+.presence.on { background: rgb(var(--emerald-400-rgb) / 0.2); color: var(--success); }
 .hint { margin: 0 0 0.75rem; color: var(--text-soft); font-size: 0.85rem; }
 .toolbar {
   display: flex;
@@ -303,7 +306,7 @@ onBeforeUnmount(() => {
   font-size: 0.8rem;
   cursor: pointer;
 }
-.tool-btn.active { background: #fde68a; border-color: #f59e0b; }
+.tool-btn.active { background: var(--amber-200); border-color: var(--warning); }
 .tool-btn.primary { background: var(--brand); color: #fff; border-color: transparent; }
 .tool-btn.tool-link {
   display: inline-flex;

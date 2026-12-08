@@ -422,8 +422,8 @@ watch(() => route.params.aid, resetForRoute);
   font-weight: 600;
 }
 .status-badge--draft {
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--warning-soft);
+  color: var(--amber-800);
   border: 1px solid #fcd34d;
 }
 
@@ -635,7 +635,7 @@ watch(() => route.params.aid, resetForRoute);
 }
 .access-error {
   margin: 0;
-  color: #b91c1c;
+  color: var(--red-700);
   font-size: 0.84rem;
 }
 

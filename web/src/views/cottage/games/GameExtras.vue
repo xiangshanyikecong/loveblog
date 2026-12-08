@@ -177,7 +177,7 @@ defineExpose({ showFloat });
   color: var(--mint-deep);
   border: 1px solid rgb(var(--brand-rgb) / 0.5);
 }
-.mini-btn.ok { background: #34d399; color: #fff; }
+.mini-btn.ok { background: var(--emerald-400); color: #fff; }
 .mini-btn.no { background: rgba(255, 255, 255, 0.7); color: #d6455f; border: 1px solid rgba(214, 69, 95, 0.4); }
 
 .emote-bar {

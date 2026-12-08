@@ -142,6 +142,7 @@ import { parseError } from "../../../utils/helpers";
 const { t } = useI18n();
 const showMessage = inject("showMessage", () => {});
 
+// 数据色板，和图表/canvas 取色同一类：保持字面量，不引主题令牌（见 CONTRIBUTING 颜色一节）。
 const palette = computed(() => [
   { key: "happy", emoji: "😄", label: t("cottageMood.moodHappy"), color: "#fcd34d" },
   { key: "loved", emoji: "🥰", label: t("cottageMood.moodLoved"), color: "#fb7185" },

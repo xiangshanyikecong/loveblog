@@ -457,7 +457,7 @@ onMounted(load);
   white-space: nowrap;
 }
 .done-text {
-  color: #16a34a;
+  color: var(--success);
 }
 .wish-pill {
   padding: 0.1rem 0.55rem;
@@ -508,7 +508,7 @@ onMounted(load);
   position: absolute;
   top: 0.6rem;
   right: 0.8rem;
-  color: #fbbf24;
+  color: var(--amber-400);
   font-size: 0.9rem;
 }
 

@@ -391,7 +391,7 @@ onMounted(loadArticles);
 }
 
 .btn-danger-text {
-  color: #dc2626;
+  color: var(--danger);
 }
 
 .status-stack {
@@ -408,8 +408,8 @@ onMounted(loadArticles);
 }
 
 .status-public {
-  background: #dcfce7;
-  color: #166534;
+  background: var(--success-soft);
+  color: var(--green-800);
 }
 
 .status-guest {
@@ -428,8 +428,8 @@ onMounted(loadArticles);
 }
 
 .status-password {
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--warning-soft);
+  color: var(--amber-800);
 }
 
 .status-info {
@@ -438,8 +438,8 @@ onMounted(loadArticles);
 }
 
 .status-encrypted {
-  background: #fee2e2;
-  color: #991b1b;
+  background: var(--danger-soft);
+  color: var(--red-800);
 }
 
 .status-tag {

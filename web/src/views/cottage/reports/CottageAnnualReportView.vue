@@ -338,7 +338,7 @@ onMounted(load);
 }
 .dot-articles { background: var(--brand); }
 .dot-songs { background: var(--mint); }
-.dot-checkins { background: #34d399; }
+.dot-checkins { background: var(--emerald-400); }
 .monthly-chart {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
@@ -363,7 +363,7 @@ onMounted(load);
 }
 .bar-articles { background: linear-gradient(180deg, var(--brand-soft), var(--brand)); }
 .bar-songs { background: linear-gradient(180deg, var(--mint-soft), var(--mint)); }
-.bar-checkins { background: linear-gradient(180deg, #7ce7c2, #34d399); }
+.bar-checkins { background: linear-gradient(180deg, #7ce7c2, var(--emerald-400)); }
 .month-label {
   color: var(--text-soft);
   font-size: 0.72rem;

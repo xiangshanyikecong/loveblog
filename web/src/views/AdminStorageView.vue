@@ -318,7 +318,7 @@ button:disabled {
 }
 
 .error-text {
-  color: #dc2626;
+  color: var(--danger);
   font-size: 0.82rem;
   margin: 0.5rem 0;
 }

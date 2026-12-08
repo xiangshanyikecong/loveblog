@@ -503,7 +503,7 @@ watch(
 }
 
 .search-error {
-  color: #dc2626;
+  color: var(--danger);
 }
 
 :deep(.search-list) {

@@ -533,8 +533,8 @@ onMounted(loadLiked);
   margin: 0;
   padding: 0.55rem 0.85rem;
   border-radius: 10px;
-  background: rgba(252, 165, 165, 0.18);
-  color: #b91c1c;
+  background: rgb(var(--red-300-rgb) / 0.18);
+  color: var(--red-700);
   font-size: 0.85rem;
   text-align: center;
 }
@@ -635,7 +635,7 @@ onMounted(loadLiked);
 
 .action-btn--danger {
   border-color: rgba(248, 113, 113, 0.5);
-  color: #dc2626;
+  color: var(--danger);
 }
 
 .library-playlists-head {
