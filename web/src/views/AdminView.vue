@@ -135,7 +135,7 @@
         <button class="ghost-btn" @click="loadSettings">{{ t("admin.refresh") }}</button>
       </div>
 
-      <form class="form-grid" @submit.prevent="saveSettings">
+      <form class="settings-form-grid" @submit.prevent="saveSettings">
         <label class="field-label col-1">
           {{ t("admin.siteName") }}
           <input v-model="settingsForm.site_name" class="input" :placeholder="t('admin.siteNamePlaceholder')" />
@@ -900,10 +900,12 @@ onMounted(() => {
   color: var(--text-soft);
 }
 
-/* Form grid */
-.form-grid {
+/* 这里原本是 .form-grid，与 styles.css 的全局同名规则重复：全局那份写到 ≤768px 折单列、
+   gap 0.7rem，本表单写的是 ≤640px、gap 0.75rem，谁生效取决于 scoped 属性选择器的特异性。
+   改名（模板仅一处引用）并把列写法换成 minmax(0, 1fr)，让本表单的断点意图显式成立。 */
+.settings-form-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.75rem;
 }
 .field-label {
@@ -1516,7 +1518,7 @@ onMounted(() => {
 }
 
 @media (max-width: 640px) {
-  .form-grid { grid-template-columns: 1fr; }
+  .settings-form-grid { grid-template-columns: minmax(0, 1fr); }
   .col-2 { grid-column: span 1; }
   .policy-grid { grid-template-columns: 1fr; }
   .policy-card--wide { grid-column: span 1; }

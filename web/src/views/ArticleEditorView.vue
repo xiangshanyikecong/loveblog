@@ -240,6 +240,7 @@ import { useI18n } from "vue-i18n";
 import RichTextEditor from '../components/RichTextEditor.vue';
 import { createArticle, fetchArticle, isOutboxQueued, resolveApiUrl, resolveAssetUrl, updateArticle, uploadFile } from '../lib/api';
 import { confirmDialog, alertDialog, choiceDialog } from '../lib/dialog';
+import { CONFLICT_OUTCOME, decideConflictOutcome } from '../lib/saveConflict';
 import { editorRouteKey, isCurrentEditorSave } from '../utils/editorSave';
 import {
   adoptLocalDraftHandle,
@@ -833,44 +834,45 @@ async function saveArticle({ status = article.value.status, notify = false, forc
     // 409: 另一方刚刚保存过同一篇文章。让用户在「强制覆盖」「放弃并重载」「取消」之间选择
     if (error?.name === 'ArticleVersionConflictError') {
       const choice = await handleVersionConflict(error);
-      if (choice === 'overwrite') {
-        // 冲突框是模态且异步的：从发出请求到用户点「覆盖」之间，外层 finally 还没跑，
-        // 但用户完全可以切走路由、触发另一次保存，或让 loadArticle 重进编辑器——那
-        // 之后 saveIdentity 已经过期。此时再改 baseVersion 会把这次冲突响应里的
-        // 服务端版本号写到别的文章缓冲上，递归的 forceSave 也会带着过期的载荷落盘，
-        // 正好覆盖掉用户新打开那篇的内容。所以身份复查必须在改状态之前。
-        if (!saveStillCurrent(saveIdentity)) {
-          // 这里的反馈不能挂在 notify 上：自动保存与快捷键保存都是 notify: false，
-          // 而能走到这一支说明用户刚刚在冲突框里点了「覆盖」，此时编辑器很可能已随
-          // 路由卸载，写 saveError 没有任何地方看得见，等于静默吞掉一次明确的操作。
-          // alertDialog 的状态挂在 App.vue 的 AppDialog 上，不随编辑器销毁，所以无
-          // 条件弹一次，让「没执行覆盖」这件事必须被看见。
-          saveError.value = t('articleEditor.conflictStaleRetry');
-          await alertDialog(t('articleEditor.conflictStaleRetry'));
-          return false;
+      // 冲突框是模态且异步的：从发出请求到用户点「覆盖」之间，外层 finally 还没跑，
+      // 但用户完全可以切走路由、触发另一次保存，或让 loadArticle 重进编辑器——那
+      // 之后 saveIdentity 已经过期。身份是否仍然有效在这里一次性交给纯函数判定，
+      // 顺序就不会被后来的人挪错（saveConflict.test.js 钉住了这一点）。
+      const outcome = decideConflictOutcome({
+        choice,
+        stillCurrent: saveStillCurrent(saveIdentity),
+        currentVersion: error.currentVersion,
+        serverMessage: error.message,
+      });
+      if (outcome.kind === CONFLICT_OUTCOME.STALE) {
+        // 这里的反馈不能挂在 notify 上：自动保存与快捷键保存都是 notify: false，
+        // 而能走到这一支说明用户刚刚在冲突框里点了按钮，此时编辑器很可能已随路由
+        // 卸载，写 saveError 没有任何地方看得见，等于静默吞掉一次明确的操作。
+        // alertDialog 的状态挂在 App.vue 的 AppDialog 上，不随编辑器销毁，所以无
+        // 条件弹一次，让「没有执行」这件事必须被看见。
+        if (outcome.inForm) {
+          saveError.value = t(outcome.messageKey);
         }
+        await alertDialog(t(outcome.messageKey));
+        return false;
+      }
+      if (outcome.kind === CONFLICT_OUTCOME.OVERWRITE) {
         // 用户选择覆盖：把 baseVersion 更新为服务端最新版本号后强制重试，
         // 重试携带的 If-Match 即服务端当前版本，乐观锁校验可通过。
-        if (error.currentVersion) {
-          baseVersion.value = error.currentVersion;
+        if (outcome.version) {
+          baseVersion.value = outcome.version;
         }
         return await saveArticle({ status, notify, forceSave: true });
       }
-      if (choice === 'reload') {
-        // 身份复查要在 loadArticle 之前：切走之后 route.params.aid 已是另一篇，
-        // 这时重载会把那一篇的服务端内容当成本文的最新结果盖掉编辑态。
-        // reloadAborted 的文案是「已重新载入」，所以过期分支不能复用它，也不能
-        // 静默返回——同样是刚点过按钮的场景，走全局 AppDialog 报告。
-        if (!saveStillCurrent(saveIdentity)) {
-          await alertDialog(t('articleEditor.reloadStaleAborted'));
-          return false;
-        }
-        saveError.value = t('articleEditor.reloadAborted');
+      if (outcome.kind === CONFLICT_OUTCOME.RELOAD) {
+        // 身份复查已在纯函数里做完：切走之后 route.params.aid 已是另一篇，这时
+        // 重载会把那一篇的服务端内容当成本文的最新结果盖掉编辑态。
+        saveError.value = t(outcome.messageKey);
         await loadArticle();
         return false;
       }
       // cancel
-      saveError.value = error.message || t('articleEditor.conflictCancelled');
+      saveError.value = outcome.message || t(outcome.messageKey);
       return false;
     }
 

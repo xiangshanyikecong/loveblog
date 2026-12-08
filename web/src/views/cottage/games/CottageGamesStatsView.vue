@@ -19,8 +19,8 @@
   <div class="content-section games-stats">
     <article class="glass-card section-block stats-head">
       <div class="head-row">
-        <router-link to="/cottage/games" class="back-link">← 一起玩</router-link>
-        <h2>战绩总览</h2>
+        <router-link to="/cottage/games" class="back-link">{{ t("cottageGames.common.backToGames") }}</router-link>
+        <h2>{{ t("cottageGames.stats.title") }}</h2>
       </div>
       <p class="stats-desc">{{ t("cottageGames.stats.desc") }}</p>
     </article>
@@ -31,7 +31,7 @@
 
     <template v-else>
       <section v-if="hasAnyMatch" class="glass-card section-block summary">
-        <div class="summary-grid">
+        <div class="stats-summary-grid">
           <div class="summary-card me">
             <p class="summary-label">{{ myName }}</p>
             <p class="summary-value">{{ myTotalWins }}<span class="unit"> {{ t("cottageGames.stats.winUnit") }}</span></p>
@@ -56,26 +56,36 @@
           <table class="stats-table">
             <thead>
               <tr>
-                <th class="col-game">游戏</th>
-                <th class="col-num">{{ myName }}</th>
-                <th class="col-num">{{ partnerName }}</th>
-                <th class="col-num">平</th>
-                <th class="col-num">总数</th>
-                <th class="col-rate">我方胜率</th>
+                <th scope="col" class="col-game">{{ t("cottageGames.stats.colGame") }}</th>
+                <th scope="col" class="col-num">{{ myName }}</th>
+                <th scope="col" class="col-num">{{ partnerName }}</th>
+                <th scope="col" class="col-num">{{ t("cottageGames.stats.colDraw") }}</th>
+                <th scope="col" class="col-num">{{ t("cottageGames.stats.colTotal") }}</th>
+                <th id="rate-col-head" scope="col" class="col-rate">{{ t("cottageGames.stats.colMyRate") }}</th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="row in rows" :key="row.key">
-                <td class="col-game">
-                  <router-link :to="row.to" class="game-link">{{ row.title }}</router-link>
+                <td :id="`game-${row.key}`" class="col-game">
+                  <router-link :to="row.to" class="game-link">{{ gameName(row.key) }}</router-link>
                 </td>
                 <td class="col-num">{{ row.myWins }}</td>
                 <td class="col-num">{{ row.partnerWins }}</td>
                 <td class="col-num">{{ row.draws }}</td>
                 <td class="col-num">{{ row.total }}</td>
                 <td class="col-rate">
-                  <div class="rate-bar">
-                    <div class="rate-fill" :style="{ width: row.myRatePct + '%' }"></div>
+                  <div class="rate-cell">
+                    <div
+                      class="rate-bar"
+                      role="progressbar"
+                      :aria-labelledby="`game-${row.key} rate-col-head`"
+                      :aria-valuenow="row.myRatePct"
+                      aria-valuemin="0"
+                      aria-valuemax="100"
+                      :aria-valuetext="row.myRatePct + '%'"
+                    >
+                      <div class="rate-fill" :style="{ width: row.myRatePct + '%' }"></div>
+                    </div>
                     <span class="rate-text">{{ row.myRatePct }}%</span>
                   </div>
                 </td>
@@ -83,7 +93,7 @@
             </tbody>
             <tfoot>
               <tr>
-                <td class="col-game">合计</td>
+                <td class="col-game">{{ t("cottageGames.stats.total") }}</td>
                 <td class="col-num">{{ myTotalWins }}</td>
                 <td class="col-num">{{ partnerTotalWins }}</td>
                 <td class="col-num">{{ totalDraws }}</td>
@@ -96,7 +106,7 @@
       </section>
 
       <section v-if="recent.length" class="glass-card section-block recent">
-        <h3 class="block-title">最近对局</h3>
+        <h3 class="block-title">{{ t("cottageGames.stats.recent") }}</h3>
         <ul class="recent-list">
           <li v-for="m in recent" :key="m.gmid" class="recent-item">
             <span class="recent-game">{{ gameName(m.game_key) }}</span>
@@ -129,8 +139,14 @@ const GAMES = [
 ];
 
 const myUid = ref("");
-const myName = ref(t("cottageGames.common.me"));
-const partnerName = ref(t("cottageGames.common.partner"));
+const myNickname = ref("");
+const partnerNickname = ref("");
+// 兜底名走 computed，不是 `ref(t(...))`：这个页面在挂载后把数据填进 rows 就再也不
+// 重新挂载了，`ref(t(...))` 会把挂载那一刻的译文冻进初始值，切换语言后表头仍是旧
+// 语言。昵称本身来自服务端、与界面语言无关，所以只有「拿不到昵称」这条兜底路径需要
+// 在渲染时重新取文案。
+const myName = computed(() => myNickname.value || t("cottageGames.common.me"));
+const partnerName = computed(() => partnerNickname.value || t("cottageGames.common.partner"));
 const loading = ref(true);
 const rows = ref([]);
 const recent = ref([]);
@@ -186,16 +202,16 @@ async function loadOne(g) {
     const draws = data.draws || 0;
     const items = data.items || [];
 
-    // Learn partner nickname from stats first, then from a match's player names.
-    const partnerFromStats = stats.find((s) => s.uid !== myUid.value);
-    if (partnerFromStats && partnerFromStats.nickname) {
-      partnerName.value = partnerFromStats.nickname;
+    // 伴侣昵称先看 stats，再用最近一局里「不是我」的那一方。判定走 uid 而不是昵称
+    // 文本：界面兜底名是我自己翻译出来的字符串，切语言后拿它比对身份会错认成人。
+    if (partnerStat.nickname) {
+      partnerNickname.value = partnerStat.nickname;
     }
     if (items.length) {
       const first = items[0];
-      const partnerFromMatch = [first.black_nickname, first.white_nickname]
-        .find((n) => n && n !== myName.value);
-      if (partnerFromMatch) partnerName.value = partnerFromMatch;
+      const mine = first.black_uid === myUid.value;
+      const other = mine ? first.white_nickname : first.black_nickname;
+      if (other) partnerNickname.value = other;
     }
 
     const myWins = myStat.wins || 0;
@@ -204,6 +220,9 @@ async function loadOne(g) {
     return {
       key: g.key,
       to: g.to,
+      // 行名不在这里算：切语言不会重新挂载本页，存下来的译文会停在旧语言。模板里
+      // 直接 gameName(row.key)，与「最近对局」共用同一份 gameNames 文案来源，
+      // 进度条的可访问名称也经 td 的 id 一起跟着变。
       myWins,
       partnerWins,
       draws,
@@ -224,7 +243,7 @@ onMounted(async () => {
   try {
     const me = await fetchMe();
     myUid.value = me.uid;
-    myName.value = me.nickname || t("cottageGames.common.me");
+    myNickname.value = me.nickname || "";
   } catch (_) {
     /* ignore - stats will be anonymous */
   }
@@ -259,9 +278,13 @@ onMounted(async () => {
 .loading { padding: 2rem; text-align: center; color: var(--text-soft); }
 
 .summary { padding: 1.2rem 1.4rem; }
-.summary-grid {
+/* 这里原本是 .summary-grid，与 styles.css 里的全局同名规则重复（列写法与 gap 都不一样，
+   全局那份在 ≤1080px 就折成单列，本卡片希望在 ≤560px 才折）。scoped 规则的选择器多一个
+   属性选择器、特异性更高，于是「谁生效」要靠顺序和特异性推断。改名成本更低：模板里只有
+   一处引用，全局那份与本组件再无关系。列写法换成 minmax(0, 1fr)，长数字不再撑破列。 */
+.stats-summary-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.8rem;
 }
 .summary-card {
@@ -318,31 +341,38 @@ onMounted(async () => {
 
 .rate-bar {
   position: relative;
-  width: 100%;
-  min-width: 80px;
+  flex: 1 1 auto;
+  min-width: 64px;
+  max-width: 140px;
   height: 18px;
   background: var(--surface-subtle);
   border-radius: 9px;
   overflow: hidden;
 }
+.rate-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+}
 .rate-fill {
   position: absolute;
   left: 0; top: 0; bottom: 0;
-  /* 之前是 linear-gradient(90deg, var(--mint), var(--mint))：两端同色的渐变等于纯色。
-     而 --mint 实色叠 var(--text-main) 只有 2.90:1，100% 胜率时百分比数字正好压在整条
-     填充上看不清。改成 55% 通道值填充（叠在轨道自身的 --surface-subtle 上约是 #83b9b1），
-     数字对填充 5.55:1、对空槽 10.97:1，都过 AA。 */
-  background: rgb(var(--mint-rgb) / 0.55);
+  /* 百分比数字挪到进度条外面之后，填充色只需要满足 SC 1.4.11（图形对相邻颜色 3:1）。
+     之前是 linear-gradient(90deg, var(--mint), var(--mint))（两端同色 = 纯色），
+     再改成 rgb(var(--mint-rgb) / 0.55) 想兼顾文字可读性，但填充叠轨道只有 1.98:1。
+     两者不可能同时成立：轨道对 --text-main 是 10.97:1，要让「文字对填充 ≥4.5」和
+     「填充对轨道 ≥3」都成立，需要轨道对文字 ≥13.5:1。所以这里直接实色 --mint，
+     叠 #eef4f1 是 3.79:1，数字与同列其它数字共用同一个底色，对比度不受影响。 */
+  background: var(--mint);
   border-radius: 9px;
   transition: width 0.3s ease;
 }
 .rate-text {
-  position: relative;
-  z-index: 1;
+  flex: none;
   font-size: 0.72rem;
   font-weight: 600;
   color: var(--text-main);
-  line-height: 18px;
 }
 
 .recent { padding: 1rem 1.2rem; }
@@ -381,6 +411,6 @@ onMounted(async () => {
 .empty-link { color: var(--brand); text-decoration: none; font-weight: 600; }
 
 @media (max-width: 560px) {
-  .summary-grid { grid-template-columns: 1fr; }
+  .stats-summary-grid { grid-template-columns: 1fr; }
 }
 </style>
