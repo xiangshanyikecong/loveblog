@@ -607,7 +607,7 @@ onUnmounted(() => {
 }
 .access-error {
   margin: 0;
-  color: #b91c1c;
+  color: var(--red-700);
   font-size: 0.84rem;
 }
 

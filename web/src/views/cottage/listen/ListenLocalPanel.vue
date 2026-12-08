@@ -173,7 +173,7 @@ onMounted(loadTracks);
 }
 
 .local-status--error {
-  color: #dc2626;
+  color: var(--danger);
 }
 
 .local-empty {
@@ -248,7 +248,7 @@ onMounted(loadTracks);
 
 .action-btn--danger {
   border-color: rgba(248, 113, 113, 0.5);
-  color: #dc2626;
+  color: var(--danger);
 }
 
 @media (max-width: 768px) {

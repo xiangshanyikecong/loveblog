@@ -234,17 +234,17 @@ onMounted(() => {
 .action-buttons { display: flex; gap: 1rem; }
 .btn-primary-text { color: var(--brand); background: none; border: none; cursor: pointer; font-weight: 500; padding: 0; }
 .btn-primary-text:hover { text-decoration: underline; }
-.btn-danger-text { color: #ef4444; background: none; border: none; cursor: pointer; font-weight: 500; padding: 0; }
+.btn-danger-text { color: var(--red-500); background: none; border: none; cursor: pointer; font-weight: 500; padding: 0; }
 .btn-danger-text:hover { text-decoration: underline; }
 
 .status-stack { display: flex; flex-direction: column; gap: 0.25rem; align-items: flex-start; }
 .status-badge { padding: 0.25rem 0.6rem; border-radius: 9999px; font-size: 0.75rem; font-weight: 500; }
-.status-public { background-color: #d1fae5; color: #065f46; }
+.status-public { background-color: var(--emerald-100); color: var(--emerald-800); }
 .status-guest { background-color: #dbeafe; color: #1e40af; }
 .status-partners { background-color: #fce7f3; color: #9f1239; }
-.status-private { background-color: #fef3c7; color: #92400e; }
-.status-password { background-color: #fef3c7; color: #92400e; }
-.status-encrypted { background-color: #fee2e2; color: #991b1b; }
+.status-private { background-color: var(--warning-soft); color: var(--amber-800); }
+.status-password { background-color: var(--warning-soft); color: var(--amber-800); }
+.status-encrypted { background-color: var(--danger-soft); color: var(--red-800); }
 .status-tag { background-color: #e0f2fe; color: #075985; }
 
 .album-thumb { width: 60px; height: 60px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border-subtle); }

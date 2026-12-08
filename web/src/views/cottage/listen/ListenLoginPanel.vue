@@ -315,7 +315,7 @@ onUnmounted(stopPolling);
 
 .qr-error {
   margin: 0 0 0.6rem;
-  color: #dc2626;
+  color: var(--danger);
   font-size: 0.84rem;
 }
 
@@ -366,7 +366,7 @@ onUnmounted(stopPolling);
 
 .import-ok {
   margin: 0 0 0.5rem;
-  color: #16a34a;
+  color: var(--success);
   font-size: 0.84rem;
 }
 

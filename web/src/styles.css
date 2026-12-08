@@ -26,6 +26,56 @@
      换主题色时改一处 hex + 一处通道值即可，不必再满仓库找硬编码的品牌色字面量。 */
   --brand-rgb: 201 87 126;
   --mint-rgb: 43 137 125;
+  /* 状态色（危险 / 成功 / 警告）此前散在 50 多个组件的样式块里：同一个「危险」
+     在 red-50 到 red-900 九个档位上取过值，改一次配色要满仓库找十六进制字面量。
+     这里分两层收口：
+     · 原语层按「色相-档位」命名，档位与 Tailwind v3 默认色阶一一对应，和
+       tailwind.config.js 里 sakura / mint 的命名法是同一套思路；
+     · 语义层只给确实在承担某个状态角色的三个主色和三个浅底（--danger / --success /
+       --warning 及其 -soft）。
+     一个取值只对应一个令牌名，不存在「同一个颜色两种写法」：承担了角色的六个值只有
+     语义名，其余深浅（描边、渐变、hover 加深）只有原语名。green 与 emerald 在同一角色
+     上并存是历史遗留，合并它们会改变界面颜色，那是设计决策，这次不做。 */
+  --red-50: #fef2f2;
+  --red-200: #fecaca;
+  --red-300: #fca5a5;
+  --red-500: #ef4444;
+  --red-700: #b91c1c;
+  --red-800: #991b1b;
+  --red-900: #7f1d1d;
+  --green-200: #bbf7d0;
+  --green-700: #15803d;
+  --green-800: #166534;
+  --emerald-100: #d1fae5;
+  --emerald-200: #a7f3d0;
+  --emerald-400: #34d399;
+  --emerald-500: #10b981;
+  --emerald-600: #059669;
+  --emerald-700: #047857;
+  --emerald-800: #065f46;
+  --amber-200: #fde68a;
+  --amber-400: #fbbf24;
+  --amber-600: #d97706;
+  --amber-700: #b45309;
+  --amber-800: #92400e;
+  --amber-900: #854d0e;
+  --danger: #dc2626; /* red-600：错误正文、危险按钮、删除图标 */
+  --danger-soft: #fee2e2; /* red-100：错误提示的底 */
+  --success: #16a34a; /* green-600 */
+  --success-soft: #dcfce7; /* green-100 */
+  --warning: #f59e0b; /* amber-500 */
+  --warning-soft: #fef3c7; /* amber-100 */
+  /* 半透明写法照 brand-rgb / mint-rgb 的老规矩走通道值令牌，且只给真的出现过
+     rgba() / rgb() 的档位配，不预留没人用的空令牌。 */
+  --danger-rgb: 220 38 38;
+  --success-rgb: 22 163 74;
+  --red-200-rgb: 254 202 202;
+  --red-300-rgb: 252 165 165;
+  --red-500-rgb: 239 68 68;
+  --emerald-200-rgb: 167 243 208;
+  --emerald-400-rgb: 52 211 153;
+  --amber-200-rgb: 253 230 138;
+  --amber-400-rgb: 251 191 36;
   --radius-card: 16px;
   --radius-control: 10px;
   --shadow-soft: 0 10px 26px rgba(39, 57, 50, 0.07);
@@ -393,19 +443,19 @@ body {
   border-radius: 999px;
   padding: 0.12rem 0.5rem;
   font-size: 0.68rem;
-  color: #7f1d1d;
-  background: #fee2e2;
+  color: var(--red-900);
+  background: var(--danger-soft);
   white-space: nowrap;
 }
 
 .pill--mint {
-  color: #065f46;
-  background: #d1fae5;
+  color: var(--emerald-800);
+  background: var(--emerald-100);
 }
 
 .pill--gold {
-  color: #854d0e;
-  background: #fef3c7;
+  color: var(--amber-900);
+  background: var(--warning-soft);
 }
 
 .pill--tag {

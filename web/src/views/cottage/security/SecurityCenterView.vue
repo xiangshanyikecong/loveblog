@@ -448,8 +448,8 @@ onMounted(() => {
   font-weight: 700;
 }
 .status-on {
-  background: rgba(52, 211, 153, 0.18);
-  color: #047857;
+  background: rgb(var(--emerald-400-rgb) / 0.18);
+  color: var(--emerald-700);
 }
 .status-off {
   background: var(--surface-subtle);
@@ -484,7 +484,7 @@ onMounted(() => {
   cursor: pointer;
 }
 .btn:disabled { cursor: not-allowed; opacity: 0.65; }
-.btn.danger { background: #dc2626; }
+.btn.danger { background: var(--danger); }
 .btn.danger-outline {
   border: 1px solid rgb(var(--brand-rgb) / 0.5);
   background: rgba(255, 255, 255, 0.8);

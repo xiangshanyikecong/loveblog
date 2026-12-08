@@ -128,7 +128,7 @@ onUnmounted(() => {
   border-radius: 14px;
   background: rgb(255 247 237 / 0.96);
   box-shadow: 0 18px 42px rgb(127 29 29 / 0.18);
-  color: #7f1d1d;
+  color: var(--red-900);
   padding: 0.85rem 0.95rem;
   transform: translateX(-50%);
 }
@@ -141,7 +141,7 @@ onUnmounted(() => {
 
 .frontend-heartbeat-text {
   margin: 0.22rem 0 0;
-  color: #991b1b;
+  color: var(--red-800);
   font-size: 0.78rem;
   line-height: 1.45;
 }
@@ -150,7 +150,7 @@ onUnmounted(() => {
   flex: 0 0 auto;
   border: 0;
   border-radius: 10px;
-  background: #dc2626;
+  background: var(--danger);
   color: #fff;
   cursor: pointer;
   font-size: 0.78rem;

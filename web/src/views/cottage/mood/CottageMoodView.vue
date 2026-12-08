@@ -149,7 +149,7 @@ const palette = computed(() => [
   { key: "excited", emoji: "🤩", label: t("cottageMood.moodExcited"), color: "#f9a8d4" },
   { key: "tired", emoji: "😪", label: t("cottageMood.moodTired"), color: "#c4b5fd" },
   { key: "sad", emoji: "😢", label: t("cottageMood.moodSad"), color: "#a5b4cf" },
-  { key: "angry", emoji: "😡", label: t("cottageMood.moodAngry"), color: "#fca5a5" },
+  { key: "angry", emoji: "😡", label: t("cottageMood.moodAngry"), color: "var(--red-300)" },
   { key: "sick", emoji: "🤒", label: t("cottageMood.moodSick"), color: "#6ee7b7" },
 ]);
 const paletteByKey = computed(() => Object.fromEntries(palette.value.map((p) => [p.key, p])));

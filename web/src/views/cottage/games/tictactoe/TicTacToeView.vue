@@ -380,7 +380,7 @@ onBeforeUnmount(() => {
   background: #cbd5e1;
   display: inline-block;
 }
-.online-dot.on { background: #34d399; }
+.online-dot.on { background: var(--emerald-400); }
 .player-sub { margin: 0; font-size: 0.74rem; color: var(--text-soft); }
 .vs { font-weight: 700; color: var(--text-soft); font-size: 0.8rem; }
 
@@ -391,7 +391,7 @@ onBeforeUnmount(() => {
   color: var(--text-soft);
 }
 .status-line.your-turn { color: var(--brand); font-weight: 600; }
-.status-line.win { color: #16a34a; font-weight: 700; }
+.status-line.win { color: var(--success); font-weight: 700; }
 
 .board-wrap { padding: 1rem; }
 .extras-wrap { padding: 0.9rem 1rem 1.1rem; }

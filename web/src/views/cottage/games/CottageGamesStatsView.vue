@@ -395,7 +395,7 @@ onMounted(async () => {
   white-space: nowrap;
 }
 .recent-result { flex: 1; color: var(--text-main); }
-.recent-result.win { color: #16a34a; }
+.recent-result.win { color: var(--success); }
 .recent-result.lose { color: #d6455f; }
 .recent-result.draw { color: var(--text-soft); }
 .recent-time { color: var(--text-soft); font-size: 0.76rem; white-space: nowrap; }

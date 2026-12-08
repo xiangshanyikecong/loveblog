@@ -185,7 +185,7 @@ onMounted(load);
   color: var(--text-soft);
 }
 .btn-danger-text {
-  color: #ef4444;
+  color: var(--red-500);
   background: none;
   border: none;
   font-weight: 600;

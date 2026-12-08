@@ -99,7 +99,7 @@ const cellsView = computed(() => {
 }
 .memory-cell:disabled { cursor: default; opacity: 0.85; }
 .memory-cell.up { background: rgba(255, 255, 255, 0.92); color: var(--text-main); }
-.memory-cell.matched { background: rgba(52, 211, 153, 0.2); color: #166534; }
+.memory-cell.matched { background: rgb(var(--emerald-400-rgb) / 0.2); color: var(--green-800); }
 .memory-cell:not(:disabled):hover { transform: translateY(-2px); }
 .back { font-weight: 700; }
 .face { font-size: 1.6rem; }

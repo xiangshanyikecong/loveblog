@@ -698,11 +698,11 @@ onMounted(() => {
   border-radius: 4px;
   font-size: 0.75rem;
 }
-.status-badge.active { background: #dcfce7; color: #166534; }
-.status-badge.limited { background: #fef9c3; color: #854d0e; }
-.status-badge.banned { background: #fee2e2; color: #991b1b; }
+.status-badge.active { background: var(--success-soft); color: var(--green-800); }
+.status-badge.limited { background: #fef9c3; color: var(--amber-900); }
+.status-badge.banned { background: var(--danger-soft); color: var(--red-800); }
 .ban-indicator { color: var(--text-soft); }
-.ban-indicator.banned { color: #dc2626; font-weight: 600; }
+.ban-indicator.banned { color: var(--danger); font-weight: 600; }
 .remark-cell, .sync-cell {
   max-width: 120px;
   overflow: hidden;
@@ -738,10 +738,10 @@ onMounted(() => {
   color: var(--text-main);
 }
 .btn-small:hover { background: var(--border-strong); }
-.btn-ban { background: #fee2e2; color: #dc2626; }
-.btn-ban:hover { background: #fecaca; }
-.btn-unban { background: #dcfce7; color: #166534; }
-.btn-unban:hover { background: #bbf7d0; }
+.btn-ban { background: var(--danger-soft); color: var(--danger); }
+.btn-ban:hover { background: var(--red-200); }
+.btn-unban { background: var(--success-soft); color: var(--green-800); }
+.btn-unban:hover { background: var(--green-200); }
 .btn-page {
   padding: 0.375rem 0.75rem;
   border: 1px solid var(--border-strong);

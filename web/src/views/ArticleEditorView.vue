@@ -1164,19 +1164,19 @@ watch(() => route.params.aid, () => {
 }
 
 .unsaved-indicator {
-  color: #f59e0b;
+  color: var(--warning);
   font-size: 0.85rem;
   font-weight: 600;
 }
 
 .saved-indicator {
-  color: #10b981;
+  color: var(--emerald-500);
   font-size: 0.85rem;
   font-weight: 600;
 }
 
 .save-error {
-  color: #b91c1c;
+  color: var(--red-700);
   font-size: 0.82rem;
   font-weight: 600;
 }
@@ -1188,7 +1188,7 @@ watch(() => route.params.aid, () => {
 
 /* 密码保护内容不落盘：这是一条"没有兜底"的警告，不能长得像保存成功提示。 */
 .draft-suppressed-indicator {
-  color: #b45309;
+  color: var(--amber-700);
   font-size: 0.78rem;
   font-weight: 600;
 }

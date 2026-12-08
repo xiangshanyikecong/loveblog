@@ -250,12 +250,12 @@ onMounted(loadAll);
 .lg-total-count { font-size: 0.78rem; color: var(--text-soft); }
 .lg-balance {
   font-size: 0.86rem;
-  color: #b45309;
-  background: rgba(251, 191, 36, 0.15);
+  color: var(--amber-700);
+  background: rgb(var(--amber-400-rgb) / 0.15);
   border-radius: 999px;
   padding: 0.35rem 0.9rem;
 }
-.lg-balance.settled { color: #16a34a; background: rgba(34, 197, 94, 0.14); }
+.lg-balance.settled { color: var(--success); background: rgba(34, 197, 94, 0.14); }
 .lg-balance strong { font-size: 0.95rem; }
 
 .lg-cats { display: grid; gap: 0.45rem; }

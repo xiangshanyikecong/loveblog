@@ -88,7 +88,7 @@ import { t } from "../../../../locales";
 
 const showMessage = inject("showMessage", () => {});
 
-const palette = ["#1e293b", "#ef4444", "#f59e0b", "#10b981", "#3b82f6", "#a855f7", "#ec4899", "#ffffff"];
+const palette = ["#1e293b", "var(--red-500)", "var(--warning)", "var(--emerald-500)", "#3b82f6", "#a855f7", "#ec4899", "#ffffff"];
 const color = ref("#1e293b");
 const size = ref(4);
 const eraser = ref(false);
@@ -268,7 +268,7 @@ onBeforeUnmount(() => {
   background: var(--border-subtle);
   color: var(--text-main);
 }
-.presence.on { background: rgba(52, 211, 153, 0.2); color: #16a34a; }
+.presence.on { background: rgb(var(--emerald-400-rgb) / 0.2); color: var(--success); }
 .hint { margin: 0 0 0.75rem; color: var(--text-soft); font-size: 0.85rem; }
 .toolbar {
   display: flex;
@@ -303,7 +303,7 @@ onBeforeUnmount(() => {
   font-size: 0.8rem;
   cursor: pointer;
 }
-.tool-btn.active { background: #fde68a; border-color: #f59e0b; }
+.tool-btn.active { background: var(--amber-200); border-color: var(--warning); }
 .tool-btn.primary { background: var(--brand); color: #fff; border-color: transparent; }
 .tool-btn.tool-link {
   display: inline-flex;

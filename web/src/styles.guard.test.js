@@ -92,6 +92,83 @@ function allStyleText() {
   return FILES.map((file) => readFileSync(file, "utf8")).join("\n");
 }
 
+// ---------------------------------------------------------------------------
+// 状态色令牌。判据要用的「哪些值已经进了令牌」直接从 styles.css 的 :root 解析，
+// 不在测试里再抄一份清单——抄的那份迟早和令牌漂移，漂移之后判据就成了摆设。
+// ---------------------------------------------------------------------------
+const STYLES_CSS = FILES.find((file) => label(file) === "styles.css");
+const ROOT_BLOCK = /:root\s*\{([\s\S]*?)\}/;
+const DECLARATION = /(--[a-z][a-z0-9-]*)\s*:\s*([^;{}]+?)\s*;/g;
+const STATE_NAME = /^--(red|green|emerald|amber|danger|success|warning)(-[a-z0-9]+)*$/;
+// :root 里的令牌定义行本身就是字面量，扫描时要按行放过。注意不能把 STATE_NAME.source
+// 塞进新正则：它自带 ^ 与 $ 两个锚点，嵌进去之后内层的 ^ 永远对不上。
+const STATE_DEF_LINE = /^\s*--(red|green|emerald|amber|danger|success|warning)(-[a-z0-9]+)*\s*:/;
+const SIX_HEX = /^#[0-9a-fA-F]{6}$/;
+const THREE_HEX = /^#[0-9a-fA-F]{3}$/;
+const CHANNEL_TRIPLE = /^(\d{1,3})\s+(\d{1,3})\s+(\d{1,3})$/;
+
+function expandHex(value) {
+  if (SIX_HEX.test(value)) return value.toLowerCase();
+  if (THREE_HEX.test(value)) return "#" + [...value.slice(1)].map((c) => c + c).join("").toLowerCase();
+  return null;
+}
+
+// → { hexes: Map(令牌名 -> "#rrggbb"), channels: Map(令牌名 -> [r, g, b]) }
+// 只收状态色族：中性色（#fff / #000）还有 117 处字面量没收口，现在就把判据铺到
+// 全部令牌会让它当场变红，反而看不出真正拦住了什么。等中性色也进令牌，放宽
+// STATE_NAME 即可。
+function stateTokens(text) {
+  const root = text.match(ROOT_BLOCK);
+  if (!root) return { hexes: new Map(), channels: new Map() };
+  const hexes = new Map();
+  const channels = new Map();
+  for (const [, name, raw] of root[1].matchAll(DECLARATION)) {
+    if (!STATE_NAME.test(name)) continue;
+    const hex = expandHex(raw);
+    if (hex) hexes.set(name, hex);
+    else if (CHANNEL_TRIPLE.test(raw)) channels.set(name, raw.match(CHANNEL_TRIPLE).slice(1).map(Number));
+  }
+  return { hexes, channels };
+}
+
+// 挑出所有「值已经等于某个状态色令牌」的十六进制与 rgb()/rgba() 字面量。
+// :root 里的令牌定义本身就是字面量，那是唯一允许的地方，扫描时按行跳过。
+// channelNames 决定哪些值允许有半透明写法：只有真的配了 -rgb 通道的令牌才拦通道
+// 字面量，否则作者除了写 rgba() 没有别的出路，拦下来只会变成误报。
+function findStateLiterals(pairs, channelNames = new Set()) {
+  const byHex = new Map(pairs.map(([name, hex]) => [hex, name]));
+  const byChannels = new Map(
+    pairs.map(([name, hex]) => [
+        `${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)}`,
+        name,
+      ]),
+  );
+  const hits = [];
+  for (const file of FILES) {
+    const name = label(file);
+    const text = readFileSync(file, "utf8");
+    for (const block of styleBlocks(text, file)) {
+      const offset = text.indexOf(block);
+      const baseLine = offset >= 0 ? text.slice(0, offset).split("\n").length : 1;
+      block.split("\n").forEach((line, i) => {
+        if (name === "styles.css" && STATE_DEF_LINE.test(line)) return;
+        for (const m of line.matchAll(/#[0-9a-fA-F]{3,6}\b/g)) {
+          const hex = expandHex(m[0]);
+          if (hex && byHex.has(hex)) hits.push(`${name}:${baseLine + i}: ${hex} 应写成 var(${byHex.get(hex)})`);
+        }
+        for (const m of line.matchAll(/\brgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*[,/)]/g)) {
+          const key = `${m[1]},${m[2]},${m[3]}`;
+          const token = byChannels.get(key);
+          if (token && channelNames.has(`${token}-rgb`)) {
+            hits.push(`${name}:${baseLine + i}: 通道值 ${key} 应写成 rgb(var(${token}-rgb) / α)`);
+          }
+        }
+      });
+    }
+  }
+  return hits;
+}
+
 describe("design token guards", () => {
   // 判据自己的固定用例。仓库扫描全绿只能证明「此刻没有违规」，证明不了判据
   // 还有效；正则一旦写坏，这里先红。
@@ -180,5 +257,49 @@ describe("design token guards", () => {
       }
     }
     expect(used).toEqual([]);
+  });
+
+  // 状态色收口进令牌之后，最容易被破掉的三件事：有人重新写回字面量、同一个值冒出
+  // 第二个令牌名、改了 hex 忘了改配套的 -rgb 通道值。三条各配一个用例。
+  it("never leaves a tokenized state color as a raw literal", () => {
+    const { hexes, channels } = stateTokens(readFileSync(STYLES_CSS, "utf8"));
+    // 判据要有牙齿：拿一个仓库里确实还在用字面量的颜色当假令牌，必须被挑出来。
+    // #273932 就是 --shadow-soft 里那份 rgba(39, 57, 50, .07)。
+    expect(findStateLiterals([["--fake-ink", "#273932"]], new Set(["--fake-ink-rgb"])).length).toBeGreaterThan(0);
+    // 三位缩写也要认得：#fff 与 #ffffff 是同一个值。
+    expect(findStateLiterals([["--fake-white", "#ffffff"]]).length).toBeGreaterThan(0);
+    expect(hexes.size).toBeGreaterThan(20);
+    expect(channels.size).toBeGreaterThan(5);
+    // :root 里的令牌定义本身就是字面量，扫描要按行跳过它们——把跳过关掉会当场报出
+    // 29 条（每个十六进制令牌各一条），所以本用例全绿同时也证明了跳过逻辑还生效。
+    expect(findStateLiterals([...hexes], new Set(channels.keys()))).toEqual([]);
+  });
+
+  it("keeps exactly one token name per state color value", () => {
+    const { hexes } = stateTokens(readFileSync(STYLES_CSS, "utf8"));
+    const seen = new Map();
+    const dup = [];
+    for (const [name, hex] of hexes) {
+      if (seen.has(hex)) dup.push(`${seen.get(hex)} 与 ${name} 同为 ${hex}`);
+      seen.set(hex, name);
+    }
+    // 同一个值两个名字，就等于把「改一处」又变回「改两处」，还多了一层找不齐的引用。
+    expect(dup).toEqual([]);
+  });
+
+  it("keeps every channel token in sync with its hex twin", () => {
+    const { hexes, channels } = stateTokens(readFileSync(STYLES_CSS, "utf8"));
+    const drift = [];
+    for (const [name, [r, g, b]] of channels) {
+      const base = name.slice(0, -"-rgb".length);
+      if (!hexes.has(base)) continue; // 没有同名 hex 版本，无从比对
+      const hex = hexes.get(base);
+      const same = parseInt(hex.slice(1, 3), 16) === r && parseInt(hex.slice(3, 5), 16) === g && parseInt(hex.slice(5, 7), 16) === b;
+      if (!same) drift.push(`${base}: ${hex} 与 ${name}: ${r} ${g} ${b}`);
+    }
+    // 「换主题色时改一处 hex + 一处通道值」是注释里的约定，靠人记迟早会漏：
+    // hex 改了、通道值没改，半透明的那批（聚焦环、底纹）就悄悄留在旧色上。
+    expect(drift).toEqual([]);
+    expect([...channels].length).toBeGreaterThan(0);
   });
 });

@@ -214,8 +214,8 @@ onMounted(load);
   font-size: 0.9rem;
 }
 .error-text {
-  background: rgba(252, 165, 165, 0.18);
-  color: #b91c1c;
+  background: rgb(var(--red-300-rgb) / 0.18);
+  color: var(--red-700);
 }
 .gallery-grid {
   list-style: none;
@@ -307,7 +307,7 @@ onMounted(load);
   transition: opacity 0.15s ease, background 0.15s ease;
 }
 .gallery-card:hover .gallery-delete { opacity: 1; }
-.gallery-delete:hover { background: rgba(220, 38, 38, 0.85); }
+.gallery-delete:hover { background: rgb(var(--danger-rgb) / 0.85); }
 .gallery-delete:disabled { opacity: 0.4; cursor: not-allowed; }
 .gallery-pager {
   display: flex;

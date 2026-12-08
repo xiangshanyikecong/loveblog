@@ -169,6 +169,6 @@ onMounted(() => loadPage(1));
   margin: 0;
   text-align: center;
   font-size: 0.84rem;
-  color: #dc2626;
+  color: var(--danger);
 }
 </style>

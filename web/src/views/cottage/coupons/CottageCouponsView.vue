@@ -321,7 +321,7 @@ onMounted(load);
   font-size: 0.76rem;
   color: var(--text-soft);
 }
-.cp-used-text { color: #16a34a; }
+.cp-used-text { color: var(--success); }
 .cp-card-actions {
   flex: 0 0 auto;
   display: flex;

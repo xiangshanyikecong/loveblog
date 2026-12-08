@@ -929,8 +929,8 @@ function fallbackStyle(title) {
   const palettes = [
     ["#f472b6", "#fb7185"],
     ["#c9577e", "#2b897d"],
-    ["#34d399", "#10b981"],
-    ["#fbbf24", "#f59e0b"],
+    ["var(--emerald-400)", "var(--emerald-500)"],
+    ["var(--amber-400)", "var(--warning)"],
     ["#a78bfa", "#8b5cf6"],
     ["#60a5fa", "#3b82f6"]
   ];
@@ -1190,7 +1190,7 @@ onBeforeUnmount(() => {
 }
 
 .presence-dot.online {
-  color: #15803d;
+  color: var(--green-700);
   background: rgba(34, 197, 94, 0.14);
 }
 
@@ -1250,8 +1250,8 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: 0.55rem 0.85rem;
   border-radius: 10px;
-  background: rgba(252, 165, 165, 0.18);
-  color: #b91c1c;
+  background: rgb(var(--red-300-rgb) / 0.18);
+  color: var(--red-700);
   font-size: 0.85rem;
   text-align: center;
 }
@@ -1341,7 +1341,7 @@ onBeforeUnmount(() => {
   padding: 0.1rem 0.45rem;
   border-radius: 999px;
   background: rgba(34, 197, 94, 0.14);
-  color: #15803d;
+  color: var(--green-700);
 }
 
 .watch-section-subtitle {

@@ -318,7 +318,7 @@ onMounted(loadMessages);
 }
 
 .btn-danger-text {
-  color: #dc2626;
+  color: var(--danger);
 }
 
 .status-badge {
@@ -329,13 +329,13 @@ onMounted(loadMessages);
 }
 
 .status-public {
-  background: #dcfce7;
-  color: #166534;
+  background: var(--success-soft);
+  color: var(--green-800);
 }
 
 .status-private {
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--warning-soft);
+  color: var(--amber-800);
 }
 
 .modal-overlay {

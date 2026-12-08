@@ -380,7 +380,7 @@ onMounted(() => {
 .cal-dot-event { background: #fcd34d; }
 .cal-dot-checkin { background: #60a5fa; }
 .cal-dot-plan { background: #a78bfa; }
-.cal-dot-reminder { background: #34d399; }
+.cal-dot-reminder { background: var(--emerald-400); }
 
 .cal-weekdays {
   display: grid;
