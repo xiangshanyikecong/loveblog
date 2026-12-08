@@ -34,6 +34,9 @@ const MIXED_SEPARATOR = /\b(?:rgb|hsl)a?\(\s*\d+\s+\d+\s*,/;
 const VAR_IN_LEGACY_COMMA = /\b(?:rgb|hsl)a?\(\s*var\(\s*(--[a-z0-9-]+)\s*\)\s*,/g;
 const COMMA_CHANNELS = /(--[a-z][a-z0-9-]*)\s*:\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*[;}]/g;
 const SPACE_CHANNELS = /(--[a-z][a-z0-9-]*)\s*:\s*\d{1,3}\s+\d{1,3}\s+\d{1,3}\s*[;}]/g;
+// 通道字面量：逗号与空格两种分隔都要认（CONTRIBUTING 推荐的半透明写法是空格形式）。
+// 分隔符用 \s 类，允许 `rgb(` 与通道值之间换行——判据要在整段样式块上匹配，见 channelLiteralHits。
+const CHANNEL_LITERAL = /\brgba?\(\s*(\d{1,3})(?:\s*,\s*|\s+)(\d{1,3})(?:\s*,\s*|\s+)(\d{1,3})\s*[,/)]/g;
 
 // 把自定义属性塞进旧式逗号颜色函数里，展开后基本一定是无效值：
 //   rgba(var(--brand-rgb), 0.2) → rgba(201 87 126, 0.2)   通道是空格分隔，无效
@@ -47,9 +50,24 @@ function channelTokens(css, acc = { comma: new Set(), space: new Set() }) {
   return acc;
 }
 
-// 返回这一行里所有「不该进逗号函数」的令牌名。
+// 返回一行里所有「不该进逗号函数」的令牌名。
 function legacyCommaHits(line, commaChannelVars = new Set()) {
   return [...line.matchAll(VAR_IN_LEGACY_COMMA)].map((m) => m[1]).filter((v) => !commaChannelVars.has(v));
+}
+
+// 在整段样式文本里找「值已经令牌化」的通道字面量，返回 { line, key, token }。
+// 不按行切：`rgb(` 与通道值之间、通道值彼此之间都能换行，逐行匹配会把整条漏掉——
+// 漏掉的那条正好是「有人把令牌写回字面量」最可能的形态（长声明才需要折行）。
+function channelLiteralHits(text, byChannels, channelNames, baseLine) {
+  const hits = [];
+  for (const m of text.matchAll(CHANNEL_LITERAL)) {
+    const key = `${m[1]},${m[2]},${m[3]}`;
+    const token = byChannels.get(key);
+    if (token && channelNames.has(`${token}-rgb`)) {
+      hits.push({ line: baseLine + text.slice(0, m.index).split("\n").length - 1, key, token });
+    }
+  }
+  return hits;
 }
 
 function sourceFiles(dir, acc = []) {
@@ -70,12 +88,13 @@ function label(file) {
   return relative(SRC, file).split(sep).join("/");
 }
 
-// 只取 <style> 块里的内容，避免把脚本里的字符串当成样式扫。
-// 起始标签要在行首：SFC 的样式块都顶格写，脚本或注释里顺带提到一句 `<style>` 时，
-// 不锚行首就会从那句开始吞，一直吃到下一个 </style>，把整段 <script setup> 当成 CSS 扫。
+// 只取样式块里的内容，避免把脚本里的字符串当成样式扫。
+// 起始标签要锚在行首、闭合标签不锚：SFC 的样式块都顶格起写，脚本或注释里顺带提到一句起始
+// 标签时，不锚行首就会从那句开始吞，把整段 <script setup> 当成 CSS 扫；而锚到闭合标签又会
+// 漏掉「整个块写在同一行」的写法，漏掉的块等于没有判据。
 function styleBlocks(text, file) {
   if (!file.endsWith(".vue")) return [text];
-  return [...text.matchAll(/^[ \t]*<style[^>]*>([\s\S]*?)^[ \t]*<\/style>/gm)].map((m) => m[1]);
+  return [...text.matchAll(/^[ \t]*<style[^>]*>([\s\S]*?)<\/style>/gm)].map((m) => m[1]);
 }
 
 function forEachDeclaration(run) {
@@ -134,7 +153,8 @@ function stateTokens(text) {
 }
 
 // 挑出所有「值已经等于某个状态色令牌」的十六进制与 rgb()/rgba() 字面量。
-// :root 里的令牌定义本身就是字面量，那是唯一允许的地方，扫描时按行跳过。
+// :root 里的令牌定义本身就是字面量，那是唯一允许的地方，十六进制扫描按行跳过它们；
+// 通道字面量交给 channelLiteralHits 在整块上匹配，能吃到跨行的写法。
 // channelNames 决定哪些值允许有半透明写法：只有真的配了 -rgb 通道的令牌才拦通道
 // 字面量，否则作者除了写 rgba() 没有别的出路，拦下来只会变成误报。
 function findStateLiterals(pairs, channelNames = new Set()) {
@@ -158,16 +178,11 @@ function findStateLiterals(pairs, channelNames = new Set()) {
           const hex = expandHex(m[0]);
           if (hex && byHex.has(hex)) hits.push(`${name}:${baseLine + i}: ${hex} 应写成 var(${byHex.get(hex)})`);
         }
-        // 逗号与空格两种分隔都要认：CONTRIBUTING 规定的半透明写法是空格形式
-        // rgb(var(--x-rgb) / α)，只匹配逗号就会漏掉「把令牌值手写成 rgb(239 68 68 / 0.14)」这条路。
-        for (const m of line.matchAll(/\brgba?\(\s*(\d{1,3})(?:\s*,\s*|\s+)(\d{1,3})(?:\s*,\s*|\s+)(\d{1,3})\s*[,/)]/g)) {
-          const key = `${m[1]},${m[2]},${m[3]}`;
-          const token = byChannels.get(key);
-          if (token && channelNames.has(`${token}-rgb`)) {
-            hits.push(`${name}:${baseLine + i}: 通道值 ${key} 应写成 rgb(var(${token}-rgb) / α)`);
-          }
-        }
       });
+      // 通道字面量按整块匹配（可跨行），报的是函数起始那一行。
+      for (const h of channelLiteralHits(block, byChannels, channelNames, baseLine)) {
+        hits.push(`${name}:${h.line}: 通道值 ${h.key} 应写成 rgb(var(${h.token}-rgb) / α)`);
+      }
     }
   }
   return hits;
@@ -204,6 +219,21 @@ describe("design token guards", () => {
     expect(MIXED_SEPARATOR.test("  color: rgb(99 102 241 / 0.16);")).toBe(false);
   });
 
+  // 通道字面量要在整段样式块上匹配：`rgb(` 之后换行是长声明的正常折行写法，
+  // 按行切会整条漏掉，而漏掉的偏偏是「把令牌写回字面量」最常见的那一类。
+  it("finds channel literals across line breaks", () => {
+    const byChannels = new Map([["239,68,68", "--red-500"]]);
+    const twins = new Set(["--red-500-rgb"]);
+    expect(channelLiteralHits("  color: rgb(239 68 68 / 0.14);\n", byChannels, twins, 10)).toEqual([
+      { line: 10, key: "239,68,68", token: "--red-500" },
+    ]);
+    // 跨行命中，并报函数起始那一行（第 2 行 = 文件第 4 行）。
+    const wrapped = "  box-shadow:\n    0 10px 20px rgb(\n      239 68 68 / 0.14\n    );\n";
+    expect(channelLiteralHits(wrapped, byChannels, twins, 3)).toEqual([{ line: 4, key: "239,68,68", token: "--red-500" }]);
+    // 没配 -rgb 孪生的令牌不报通道值，否则作者除了字面量没有别的出路。
+    expect(channelLiteralHits("  color: rgb(239, 68, 68, 0.14);\n", byChannels, new Set(), 1)).toEqual([]);
+  });
+
   // 判据读的「样式块」本身要先划对，否则下面每条判据扫的都是错的东西。
   it("treats only line-start <style> tags as style blocks", () => {
     const sfc = [
@@ -219,6 +249,10 @@ describe("design token guards", () => {
     expect(blocks[0]).toContain(".a { color: red }");
     // 关键在这一条：脚本区里的色值不能进样式扫描，否则判据报的行列全是错的。
     expect(blocks[0]).not.toContain("#ef4444");
+    // 闭合标签不锚行首：整块写在一行里也要被提出来，否则这块直接脱离所有判据。
+    expect(styleBlocks("<template></template>\n<style scoped>.b { color: #ef4444 }</style>", "B.vue")).toEqual([
+      ".b { color: #ef4444 }",
+    ]);
     // .css 文件整份都是样式，不需要套块。
     expect(styleBlocks(".a { color: red }", "a.css")).toEqual([".a { color: red }"]);
   });
