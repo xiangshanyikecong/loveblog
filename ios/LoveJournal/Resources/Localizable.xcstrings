@@ -5765,6 +5765,28 @@
         }
       }
     },
+    "m4.listen.playback.failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playback keeps failing for this song. Try again, or pick another track."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この曲の再生に繰り返し失敗しています。もう一度試すか、別の曲を選んでください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这首歌一直播放失败，请重试或换一首。"
+          }
+        }
+      }
+    },
     "m4.listen.playback.retrying": {
       "localizations": {
         "en": {
