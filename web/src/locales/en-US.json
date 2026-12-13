@@ -2038,6 +2038,8 @@
     "importBreakdownTitle": "Database import details (created / skipped existing)",
     "skipped": "Skipped {n}",
     "notImported": "Not imported (by design): {sections}",
+    "meetupWindowsDropped": "Cleared the end time of {n} meetups (it fell before the start)",
+    "meetupSegmentsDropped": "Skipped {n} invalid itinerary segments",
     "operationHistory": "Operation History",
     "historySubtitle": "Manual downloads, auto backups, and restore operations are recorded here.",
     "noHistory": "No backup records.",

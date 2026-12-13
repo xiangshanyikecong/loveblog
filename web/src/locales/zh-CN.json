@@ -1516,6 +1516,8 @@
     "importBreakdownTitle": "数据库导入明细（新建 / 跳过已存在）",
     "skipped": "跳过 {n}",
     "notImported": "未导入（设计如此）：{sections}",
+    "meetupWindowsDropped": "已清除 {n} 条见面计划的结束时间（早于开始时间）",
+    "meetupSegmentsDropped": "已跳过 {n} 段无效的见面行程",
     "operationHistory": "操作历史",
     "historySubtitle": "这里会记录手动下载、自动备份和恢复操作。",
     "noHistory": "暂无备份记录。",

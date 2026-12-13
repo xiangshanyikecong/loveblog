@@ -2115,6 +2115,8 @@
     "importBreakdownTitle": "データベースインポート詳細（新規 / 既存スキップ）",
     "skipped": "{n} 件スキップ",
     "notImported": "インポートなし（仕様）：{sections}",
+    "meetupWindowsDropped": "開始より前の終了時刻 {n} 件を削除しました",
+    "meetupSegmentsDropped": "無効な旅程 {n} 件をスキップしました",
     "operationHistory": "操作履歴",
     "historySubtitle": "手動ダウンロード、自動バックアップ、復元操作がここに記録されます。",
     "noHistory": "バックアップ記録なし。",
