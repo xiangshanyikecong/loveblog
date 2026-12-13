@@ -63,6 +63,12 @@ class User(Base):
     remark: Mapped[str | None] = mapped_column(Text, nullable=True, comment="管理员备注")
     permission_status: Mapped[str] = mapped_column(String(32), default="active", nullable=False, comment="权限状态")
     avatar_sync_record: Mapped[str | None] = mapped_column(Text, nullable=True, comment="头像/昵称同步记录")
+    # Couple preferences: IANA timezone for the partner-local clock and a
+    # local-time quiet window ("22:30".."08:00") during which external push
+    # delivery is suppressed. In-app notification rows are still created.
+    timezone: Mapped[str | None] = mapped_column(String(64), nullable=True, comment="IANA 时区")
+    quiet_hours_start: Mapped[str | None] = mapped_column(String(5), nullable=True, comment="勿扰开始 HH:MM")
+    quiet_hours_end: Mapped[str | None] = mapped_column(String(5), nullable=True, comment="勿扰结束 HH:MM")
 
     # 安全相关字段
     login_failed_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="连续登录失败次数")

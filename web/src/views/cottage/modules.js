@@ -81,6 +81,14 @@ export const cottageModules = [
     group: "do-together"
   },
   {
+    key: "meetups",
+    titleKey: "cottage.modules.meetups.title",
+    descKey: "cottage.modules.meetups.desc",
+    to: "/cottage/meetups",
+    icon: "🛬",
+    group: "do-together"
+  },
+  {
     key: "wishlist",
     titleKey: "cottage.modules.wishlist.title",
     descKey: "cottage.modules.wishlist.desc",

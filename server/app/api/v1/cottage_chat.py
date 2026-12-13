@@ -852,6 +852,9 @@ def chat_state(
         partner_online=manager.is_online(counterpart.uid) if counterpart else False,
         partner_online_since=_coerce_utc(manager.online_since(counterpart.uid)) if counterpart else None,
         partner_last_active_at=_coerce_utc(manager.last_active_at(counterpart.uid)) if counterpart else None,
+        partner_timezone=counterpart.timezone if counterpart else None,
+        partner_quiet_hours_start=counterpart.quiet_hours_start if counterpart else None,
+        partner_quiet_hours_end=counterpart.quiet_hours_end if counterpart else None,
         self_online=manager.is_online(current_user.uid),
         unread=int(unread),
     )

@@ -43,12 +43,14 @@ from zipfile import BadZipFile, ZipFile, ZIP_DEFLATED
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
+from pydantic import ValidationError
 from sqlalchemy.orm import Session, joinedload
 from starlette.background import BackgroundTask
 
 from app.api.deps import ensure_partner, get_current_user
 from app.core.security import get_password_hash
 from app.db.session import get_db
+from app.db.types import utc_representable
 from app.models.album import Album, AlbumMedia, MediaType
 from app.models.article import Article, ArticleBlock, ArticleBlockType, ArticleStatus
 from app.models.capsule import Capsule
@@ -59,6 +61,7 @@ from app.models.checkin import CheckIn
 from app.models.comment import Comment, CommentTargetType
 from app.models.content_version import ContentVersion
 from app.models.content_visibility import ContentVisibility
+from app.models.cottage_meetup import CottageMeetup
 from app.models.cottage_plan import CottagePlan
 from app.models.cottage_reminder import CottageReminder
 from app.models.daily_question import DailyQuestion, DailyQuestionAnswer
@@ -82,9 +85,11 @@ from app.models.vault import VaultEntry, VaultMeta
 from app.models.watch import WatchSource
 from app.models.wish import Wish
 from app.schemas.backup import AutoBackupRunResponse, BackupScheduleResponse, BackupScheduleUpdateRequest
+from app.schemas.cottage_meetup import MeetupSegment
 from app.schemas.site_setting import validate_storage_path
 from app.services.audit import write_audit_log
 from app.services.notifications import notify_partners, partner_recipients
+from app.services.timezones import normalize_hhmm, normalize_timezone
 from app.services.upload_references import rebuild_upload_references
 
 logger = logging.getLogger(__name__)
@@ -469,6 +474,11 @@ def _load_all_data(db: Session) -> dict[str, Any]:
         .options(joinedload(CottageReminder.author), joinedload(CottageReminder.done_by))
         .all()
     )
+    cottage_meetups = (
+        db.query(CottageMeetup)
+        .options(joinedload(CottageMeetup.creator))
+        .all()
+    )
     game_matches = (
         db.query(GameMatch)
         .options(
@@ -529,6 +539,7 @@ def _load_all_data(db: Session) -> dict[str, Any]:
         daily_questions=daily_questions,
         cottage_plans=cottage_plans,
         cottage_reminders=cottage_reminders,
+        cottage_meetups=cottage_meetups,
         game_matches=game_matches,
         listen_history=listen_history,
         coupons=coupons,
@@ -563,6 +574,7 @@ def _count_summary(data: dict) -> dict[str, int]:
         "daily_questions": sum(1 for q in data.get("daily_questions", []) if q.deleted_at is None),
         "cottage_plans": sum(1 for p in data.get("cottage_plans", []) if p.deleted_at is None),
         "cottage_reminders": sum(1 for r in data.get("cottage_reminders", []) if r.deleted_at is None),
+        "cottage_meetups": sum(1 for m in data.get("cottage_meetups", []) if m.deleted_at is None),
         "game_matches": len(data.get("game_matches", [])),
         "listen_history": len(data.get("listen_history", [])),
         "coupons": sum(1 for item in data.get("coupons", []) if item.deleted_at is None),
@@ -627,6 +639,7 @@ def _build_json_payload(data: dict, manifest: dict) -> dict:
     daily_questions = data.get("daily_questions", [])
     cottage_plans = data.get("cottage_plans", [])
     cottage_reminders = data.get("cottage_reminders", [])
+    cottage_meetups = data.get("cottage_meetups", [])
     game_matches = data.get("game_matches", [])
     listen_history = data.get("listen_history", [])
     coupons = data.get("coupons", [])
@@ -663,6 +676,9 @@ def _build_json_payload(data: dict, manifest: dict) -> dict:
                 "avatar": u.avatar,
                 "role": u.role.value,
                 "created_at": _iso(u.created_at),
+                "timezone": u.timezone,
+                "quiet_hours_start": u.quiet_hours_start,
+                "quiet_hours_end": u.quiet_hours_end,
             }
             for u in users
             if u.deleted_at is None
@@ -1026,6 +1042,25 @@ def _build_json_payload(data: dict, manifest: dict) -> dict:
             }
             for r in cottage_reminders
             if r.deleted_at is None
+        ],
+        "cottage_meetups": [
+            {
+                "rid": m.rid,
+                "creator_uid": m.creator.uid,
+                "title": m.title,
+                "location": m.location,
+                "meet_at": _iso(m.meet_at),
+                "end_at": _iso(m.end_at),
+                "note": m.note,
+                "segments": m.segments or [],
+                "linked_wish_ids": m.linked_wish_ids or [],
+                "client_idempotency_key": m.client_idempotency_key,
+                "created_at": _iso(m.created_at),
+                "updated_at": _iso(m.updated_at),
+                "version": m.version,
+            }
+            for m in cottage_meetups
+            if m.deleted_at is None
         ],
         "game_matches": [
             {
@@ -1488,6 +1523,26 @@ def run_scheduled_backup_if_due(db: Session) -> dict | None:
 # server refused to restore the very backups it had just written.
 SUPPORTED_VERSIONS = {"v1", "v2", "v3", "v4", "v5"} | {BACKUP_SCHEMA_VERSION}
 
+# Every ``version`` column is a plain ``Integer``, which PostgreSQL stores as 32 bits,
+# so that is the widest value both backends can hold.
+_MAX_STORED_VERSION = 2**31 - 1
+
+
+def _stored_version(raw: object) -> int:
+    """Coerce an archived ``version`` into what the column can hold.
+
+    Archives predating the field, non-numeric text, ``Infinity`` from a JSON number
+    the decoder accepted, and values past the column width all fall back to 1 rather
+    than aborting the import at bind time.
+    """
+    try:
+        value = int(raw)
+    except (TypeError, ValueError, OverflowError):
+        return 1
+    if not 1 <= value <= _MAX_STORED_VERSION:
+        return 1
+    return value
+
 
 def _preflight_check_zip(zip_path: Path) -> dict:
     """
@@ -1602,6 +1657,18 @@ def _parse_iso_dt(value: Any) -> datetime | None:
         return None
 
 
+def _as_utc(value: datetime) -> datetime:
+    """Comparable UTC view of a backup datetime; naive values already mean UTC.
+
+    ``_parse_iso_dt`` keeps whatever offset the backup wrote, so comparing two
+    restored timestamps without normalizing them first mixes naive and aware
+    values and raises.
+    """
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
 def _parse_iso_date(value: Any) -> date | None:
     dt = _parse_iso_dt(value)
     if dt is not None:
@@ -1654,6 +1721,20 @@ def _restore_users(db: Session, users_data: list[dict], index: dict[str, User]) 
         if db.query(User).filter(User.username == username).first() is not None:
             # Username taken by a different account — suffix to stay unique.
             username = f"{username}_{uid[:6]}"
+        # Backups are untrusted input: drop invalid timezone / quiet-hours
+        # values instead of persisting something that would crash the
+        # quiet-hours check on every notification delivery.
+        try:
+            timezone_value = normalize_timezone(str(u.get("timezone") or ""))
+        except ValueError:
+            timezone_value = None
+        try:
+            start_value = normalize_hhmm(str(u.get("quiet_hours_start") or ""))
+            end_value = normalize_hhmm(str(u.get("quiet_hours_end") or ""))
+        except ValueError:
+            start_value = end_value = None
+        if (start_value is None) != (end_value is None):
+            start_value = end_value = None
         user = User(
             uid=uid,
             username=username,
@@ -1661,6 +1742,9 @@ def _restore_users(db: Session, users_data: list[dict], index: dict[str, User]) 
             avatar=u.get("avatar"),
             role=_safe_enum(UserRole, u.get("role"), UserRole.partner_a),
             password_hash=get_password_hash(secrets.token_urlsafe(32)),
+            timezone=timezone_value,
+            quiet_hours_start=start_value,
+            quiet_hours_end=end_value,
         )
         created_at = _parse_iso_dt(u.get("created_at"))
         if created_at:
@@ -2477,6 +2561,90 @@ def _import_data_json(db: Session, data_json: dict) -> dict:
         db.flush()
         cr_created += 1
     result["cottage_reminders"] = {"created": cr_created, "skipped": cr_skipped}
+
+    # ── Cottage: meetups ──────────────────────────────────────────────────
+    cmt_created = cmt_skipped = 0
+    cmt_invalid_segments = 0
+    cmt_invalid_windows = 0
+    for m in data_json.get("cottage_meetups") or []:
+        rid = m.get("rid")
+        if rid and db.query(CottageMeetup).filter(CottageMeetup.rid == rid).first():
+            cmt_skipped += 1
+            continue
+        creator = _resolve_author(db, index, m.get("creator_uid"), fallback_user)
+        meet_at = _parse_iso_dt(m.get("meet_at"))
+        # A datetime at the edge of the representable range only overflows when
+        # UTCDateTime shifts it to UTC at bind time, which would roll back the
+        # whole import — reject it here and count it as skipped.
+        if creator is None or meet_at is None or not utc_representable(meet_at):
+            cmt_skipped += 1
+            continue
+        end_at = _parse_iso_dt(m.get("end_at"))
+        if end_at is not None and not utc_representable(end_at):
+            end_at = None
+        # The update endpoint rejects an inverted window, so a backup that carries
+        # one would lock the record: every later save fails validation even when
+        # only the title changed. Drop the end time and keep the meetup.
+        if end_at is not None and _as_utc(end_at) < _as_utc(meet_at):
+            end_at = None
+            cmt_invalid_windows += 1
+        # Validate every segment so one corrupt entry cannot poison the list
+        # endpoint (MeetupResponse would fail to build the whole page).
+        segments: list[dict] = []
+        raw_segments = m.get("segments")
+        if isinstance(raw_segments, list):
+            for raw in raw_segments:
+                try:
+                    segments.append(MeetupSegment.model_validate(raw).model_dump(mode="json"))
+                except ValidationError:
+                    cmt_invalid_segments += 1
+        linked_wish_ids = m.get("linked_wish_ids")
+        meetup_version = _stored_version(m.get("version"))
+        idempotency_key = m.get("client_idempotency_key")
+        if idempotency_key:
+            key_text = str(idempotency_key)[:128]
+            clash = (
+                db.query(CottageMeetup)
+                .filter(
+                    CottageMeetup.creator_id == creator.id,
+                    CottageMeetup.client_idempotency_key == key_text,
+                )
+                .first()
+            )
+            idempotency_key = key_text if clash is None else None
+        meetup = CottageMeetup(
+            creator_id=creator.id,
+            title=m.get("title") or "",
+            location=m.get("location"),
+            meet_at=meet_at,
+            end_at=end_at,
+            note=m.get("note"),
+            segments=segments,
+            linked_wish_ids=(
+                [str(item) for item in linked_wish_ids] if isinstance(linked_wish_ids, list) else []
+            ),
+            client_idempotency_key=idempotency_key,
+            # Restoring the archived version keeps an open pre-backup draft from
+            # passing the optimistic-concurrency check against a reset counter.
+            version=meetup_version,
+        )
+        if rid:
+            meetup.rid = rid
+        created_at = _parse_iso_dt(m.get("created_at"))
+        if created_at:
+            meetup.created_at = created_at
+        updated_at = _parse_iso_dt(m.get("updated_at"))
+        if updated_at:
+            meetup.updated_at = updated_at
+        db.add(meetup)
+        db.flush()
+        cmt_created += 1
+    result["cottage_meetups"] = {
+        "created": cmt_created,
+        "skipped": cmt_skipped,
+        "invalid_segments": cmt_invalid_segments,
+        "invalid_windows": cmt_invalid_windows,
+    }
 
     # ── Cottage: game matches ─────────────────────────────────────────────
     gm_created = gm_skipped = 0

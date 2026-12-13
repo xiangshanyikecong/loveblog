@@ -28,11 +28,25 @@
           <p class="link-status" :class="{ online: partnerOnline }">
             {{ partnerOnline ? t('cottage.onlineStatus') : t('cottage.offlineStatus') }}
           </p>
+          <p v-if="partnerClock" class="link-clock">
+            <Clock :size="12" :stroke-width="1.8" aria-hidden="true" />
+            {{ t('cottage.partnerClock', { time: partnerClock }) }}
+            <span v-if="partnerResting" class="link-resting">🌙 {{ t('cottage.partnerResting') }}</span>
+          </p>
         </div>
         <router-link to="/cottage/chat" class="link-chat-btn">
           {{ t('cottage.chatLink') }}
           <span v-if="unread > 0" class="link-unread">{{ unread > 99 ? "99+" : unread }}</span>
         </router-link>
+        <button
+          class="link-pref-btn"
+          type="button"
+          :title="t('cottage.timeSettings')"
+          :aria-label="t('cottage.timeSettings')"
+          @click="togglePrefs"
+        >
+          <Settings :size="18" :stroke-width="1.8" aria-hidden="true" />
+        </button>
         <router-link
           to="/cottage/reminders"
           class="cottage-reminder-btn"
@@ -55,6 +69,35 @@
           <span class="link-poke-label">{{ p.label }}</span>
         </button>
       </div>
+
+      <form v-if="prefsOpen" class="link-prefs" @submit.prevent="savePrefs">
+        <div class="link-prefs-head">
+          <strong>{{ t('cottage.timeSettings') }}</strong>
+          <button class="text-action" type="button" @click="prefsOpen = false">{{ t('cottage.cancel') }}</button>
+        </div>
+        <label class="link-prefs-field">
+          <span>{{ t('cottage.timezone') }}</span>
+          <span class="link-prefs-inline">
+            <input v-model="prefs.timezone" class="input" list="cottage-tz-options" :placeholder="t('cottage.timezonePlaceholder')" />
+            <button class="text-action" type="button" @click="useDeviceTimezone">{{ t('cottage.timezoneAuto') }}</button>
+          </span>
+        </label>
+        <datalist id="cottage-tz-options">
+          <option v-for="zone in timezoneOptions" :key="zone" :value="zone"></option>
+        </datalist>
+        <div class="link-prefs-field">
+          <span>{{ t('cottage.quietHours') }}</span>
+          <span class="link-prefs-inline">
+            <input v-model="prefs.quiet_start" class="input" type="time" :aria-label="t('cottage.quietStart')" />
+            <span>—</span>
+            <input v-model="prefs.quiet_end" class="input" type="time" :aria-label="t('cottage.quietEnd')" />
+          </span>
+        </div>
+        <p class="link-prefs-hint">{{ t('cottage.quietHint') }}</p>
+        <button class="btn" type="submit" :disabled="prefsSaving || !prefsReady">
+          {{ prefsSaving ? t('cottage.savingPreferences') : t('cottage.savePreferences') }}
+        </button>
+      </form>
     </section>
 
     <nav class="cottage-actions" :aria-label="t('cottage.hub')">
@@ -124,7 +167,7 @@
 </template>
 
 <script setup>
-import { computed, inject, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, inject, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import {
@@ -132,6 +175,7 @@ import {
   Bell,
   CalendarDays,
   Clapperboard,
+  Clock,
   Flower2,
   Gamepad2,
   Headphones,
@@ -143,6 +187,7 @@ import {
   MessageCircle,
   MessageCircleQuestion,
   PieChart,
+  Settings,
   Shield,
   Smile,
   Star,
@@ -150,7 +195,7 @@ import {
   Wallet
 } from "@lucide/vue";
 import { cottageModules, cottageGroups } from "./modules";
-import { fetchChatState, sendPoke } from "../../lib/api";
+import { fetchChatState, fetchMe, sendPoke, updateMyPreferences } from "../../lib/api";
 import { createCottageSocket } from "../../lib/cottageChatWs";
 import { parseError } from "../../utils/helpers";
 
@@ -177,7 +222,8 @@ const MODULE_ICONS = {
   vault: Lock,
   coupons: Ticket,
   memories: History,
-  annual: PieChart
+  annual: PieChart,
+  meetups: CalendarDays
 };
 
 function moduleIcon(key) {
@@ -225,12 +271,149 @@ const POKE_EMOJI = { miss: "💗", hug: "🤗", poke: "👉", kiss: "😘" };
 const partnerUid = ref("");
 const partnerName = ref("");
 const partnerOnline = ref(false);
+const partnerTimezone = ref("");
+const partnerQuietStart = ref("");
+const partnerQuietEnd = ref("");
 const unread = ref(0);
 const pokeBusy = ref(false);
 const pokeFlash = ref(null);
+const prefsOpen = ref(false);
+const prefsSaving = ref(false);
+const prefsReady = ref(false);
+const nowTs = ref(Date.now());
+const prefs = reactive({ timezone: "", quiet_start: "", quiet_end: "" });
+
+const timezoneOptions = [
+  "Asia/Shanghai",
+  "Asia/Hong_Kong",
+  "Asia/Taipei",
+  "Asia/Tokyo",
+  "Asia/Seoul",
+  "Asia/Singapore",
+  "Asia/Bangkok",
+  "Asia/Kolkata",
+  "Asia/Dubai",
+  "Europe/London",
+  "Europe/Paris",
+  "Europe/Berlin",
+  "Europe/Moscow",
+  "America/New_York",
+  "America/Chicago",
+  "America/Denver",
+  "America/Los_Angeles",
+  "America/Vancouver",
+  "America/Sao_Paulo",
+  "Australia/Sydney",
+  "Pacific/Auckland",
+  "UTC"
+];
 
 let socket = null;
 let pokeFlashTimer = null;
+let clockTimer = null;
+let disposed = false;
+
+function partnerLocalMinutes() {
+  if (!partnerTimezone.value) return null;
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: partnerTimezone.value,
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23"
+    }).formatToParts(new Date(nowTs.value));
+    const hour = Number(parts.find((part) => part.type === "hour")?.value);
+    const minute = Number(parts.find((part) => part.type === "minute")?.value);
+    if (Number.isNaN(hour) || Number.isNaN(minute)) return null;
+    return hour * 60 + minute;
+  } catch (_) {
+    return null;
+  }
+}
+
+const partnerClock = computed(() => {
+  if (!partnerTimezone.value) return "";
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      timeZone: partnerTimezone.value,
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false
+    }).format(new Date(nowTs.value));
+  } catch (_) {
+    return "";
+  }
+});
+
+const partnerResting = computed(() => {
+  const start = partnerQuietStart.value;
+  const end = partnerQuietEnd.value;
+  if (!start || !end || start === end) return false;
+  const minutes = partnerLocalMinutes();
+  if (minutes === null) return false;
+  const toMinutes = (value) => {
+    const [hour, minute] = value.split(":").map(Number);
+    return hour * 60 + minute;
+  };
+  const startMinutes = toMinutes(start);
+  const endMinutes = toMinutes(end);
+  if (startMinutes < endMinutes) {
+    return minutes >= startMinutes && minutes < endMinutes;
+  }
+  return minutes >= startMinutes || minutes < endMinutes;
+});
+
+async function togglePrefs() {
+  if (prefsOpen.value) {
+    prefsOpen.value = false;
+    return;
+  }
+  prefsReady.value = false;
+  try {
+    const me = await fetchMe();
+    prefs.timezone = me.timezone || "";
+    prefs.quiet_start = me.quiet_hours_start || "";
+    prefs.quiet_end = me.quiet_hours_end || "";
+    prefsReady.value = true;
+  } catch (error) {
+    // Never open a saveable empty form: saving it would silently clear the
+    // partner's existing quiet-hours window.
+    showMessage(parseError(error));
+    return;
+  }
+  prefsOpen.value = true;
+}
+
+function useDeviceTimezone() {
+  try {
+    prefs.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+  } catch (_) {
+    /* ignore */
+  }
+}
+
+async function savePrefs() {
+  const hasStart = !!prefs.quiet_start;
+  const hasEnd = !!prefs.quiet_end;
+  if (hasStart !== hasEnd) {
+    showMessage(t("cottage.quietPairRequired"));
+    return;
+  }
+  prefsSaving.value = true;
+  try {
+    await updateMyPreferences({
+      timezone: prefs.timezone.trim() || null,
+      quiet_hours_start: hasStart ? prefs.quiet_start : null,
+      quiet_hours_end: hasStart ? prefs.quiet_end : null
+    });
+    showMessage(t("cottage.savedPreferences"));
+    prefsOpen.value = false;
+  } catch (error) {
+    showMessage(parseError(error));
+  } finally {
+    prefsSaving.value = false;
+  }
+}
 
 function initialOf(name) {
   const s = String(name || "").trim();
@@ -294,21 +477,33 @@ if (import.meta.env.DEV) {
 }
 
 onMounted(async () => {
+  // Start the clock synchronously so unmount always has a timer to clear,
+  // even if the user navigates away while the state request is in flight.
+  clockTimer = setInterval(() => {
+    nowTs.value = Date.now();
+  }, 15000);
   try {
     const state = await fetchChatState();
+    if (disposed) return;
     partnerUid.value = state.partner_uid || "";
     partnerName.value = state.partner_nickname || "";
     partnerOnline.value = !!state.partner_online;
+    partnerTimezone.value = state.partner_timezone || "";
+    partnerQuietStart.value = state.partner_quiet_hours_start || "";
+    partnerQuietEnd.value = state.partner_quiet_hours_end || "";
     unread.value = state.unread || 0;
   } catch (_) {
     /* ignore */
   }
+  if (disposed) return;
   socket = createCottageSocket({ onEvent: handleEvent });
 });
 
 onBeforeUnmount(() => {
+  disposed = true;
   if (socket) socket.close();
   if (pokeFlashTimer) clearTimeout(pokeFlashTimer);
+  if (clockTimer) clearInterval(clockTimer);
 });
 </script>
 
@@ -383,6 +578,60 @@ onBeforeUnmount(() => {
   color: var(--text-soft);
 }
 .link-status.online { color: var(--mint-deep); }
+.link-clock {
+  margin: 0.1rem 0 0;
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.74rem;
+  color: var(--text-soft);
+  font-variant-numeric: tabular-nums;
+}
+.link-resting {
+  color: var(--brand-strong);
+}
+.link-pref-btn {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-control);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-soft);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
+  cursor: pointer;
+}
+.link-prefs {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.75rem;
+  border-radius: 12px;
+  border: 1px dashed var(--border-subtle);
+  background: var(--surface-subtle);
+}
+.link-prefs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.link-prefs-field {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+  color: var(--text-soft);
+}
+.link-prefs-inline {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.link-prefs-hint {
+  margin: 0;
+  font-size: 0.74rem;
+  color: var(--text-soft);
+}
 .link-chat-btn {
   position: relative;
   flex: 0 0 auto;

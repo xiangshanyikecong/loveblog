@@ -231,6 +231,12 @@ const router = createRouter({
               meta: { requiresPartner: true }
             },
             {
+              path: "meetups",
+              name: "cottage-meetups",
+              component: () => import("../views/cottage/meetups/CottageMeetupsView.vue"),
+              meta: { requiresPartner: true }
+            },
+            {
               path: "coupons",
               name: "cottage-coupons",
               component: () => import("../views/cottage/coupons/CottageCouponsView.vue"),

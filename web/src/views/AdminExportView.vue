@@ -161,6 +161,12 @@
           <p v-if="restoreResult.database_import.skipped_sections?.length" class="import-note">
             {{ t("adminExport.notImported", { sections: restoreResult.database_import.skipped_sections.join("、") }) }}
           </p>
+          <p v-if="meetupRestoreAdjusted.invalidWindows" class="import-note import-note--warn">
+            {{ t("adminExport.meetupWindowsDropped", { n: meetupRestoreAdjusted.invalidWindows }) }}
+          </p>
+          <p v-if="meetupRestoreAdjusted.invalidSegments" class="import-note import-note--warn">
+            {{ t("adminExport.meetupSegmentsDropped", { n: meetupRestoreAdjusted.invalidSegments }) }}
+          </p>
         </div>
       </div>
     </section>
@@ -310,6 +316,16 @@ function importRows(imp) {
   }
   return rows;
 }
+
+// A restore can succeed while quietly dropping meetup fields that would otherwise
+// reject every later save, so the counts have to be visible to the operator.
+const meetupRestoreAdjusted = computed(() => {
+  const meetups = restoreResult.value?.database_import?.cottage_meetups;
+  return {
+    invalidWindows: meetups?.invalid_windows ?? 0,
+    invalidSegments: meetups?.invalid_segments ?? 0,
+  };
+});
 
 async function loadPreflight() {
   preflightLoading.value = true;
@@ -754,6 +770,10 @@ button:disabled {
   color: var(--text-soft);
   font-size: 0.76rem;
   margin: 0.45rem 0 0;
+}
+
+.import-note--warn {
+  color: var(--amber-700);
 }
 
 .err-item,

@@ -25,6 +25,9 @@ cryptography==50.0.1
 slowapi>=0.1.9
 pywebpush>=2.0.3
 firebase-admin>=6.5.0
+# zoneinfo needs an IANA database; Windows and slim container images do not
+# ship one, so partner-timezone features depend on the tzdata wheel.
+tzdata==2026.6
 
 # 以下均为传递依赖。CI 的 production-images 任务用 trivy 扫描后端镜像，
 # HIGH/CRITICAL 且上游已发布修复版本即判失败，因此在这里显式钉到已修复版本，

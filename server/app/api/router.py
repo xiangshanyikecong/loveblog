@@ -48,6 +48,7 @@ from app.api.v1.cottage_footprints import router as cottage_footprints_router
 from app.api.v1.cottage_ledger import router as cottage_ledger_router
 from app.api.v1.cottage_listen import router as cottage_listen_router
 from app.api.v1.cottage_listen_ws import router as cottage_listen_ws_router
+from app.api.v1.cottage_meetups import router as cottage_meetups_router
 from app.api.v1.cottage_mood import router as cottage_mood_router
 from app.api.v1.cottage_period import router as cottage_period_router
 from app.api.v1.cottage_vault import router as cottage_vault_router
@@ -91,6 +92,7 @@ api_router.include_router(cottage_draw_router, prefix="/v1")
 api_router.include_router(cottage_draw_ws_router, prefix="/v1")
 api_router.include_router(cottage_questions_router, prefix="/v1")
 api_router.include_router(cottage_plans_router, prefix="/v1")
+api_router.include_router(cottage_meetups_router, prefix="/v1")
 api_router.include_router(cottage_reminders_router, prefix="/v1")
 api_router.include_router(cottage_reports_router, prefix="/v1")
 api_router.include_router(cottage_coupons_router, prefix="/v1")

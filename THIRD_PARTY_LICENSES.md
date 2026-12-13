@@ -642,6 +642,7 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | starlette | 1.3.1 | BSD-3-Clause | Not declared | <https://github.com/Kludex/starlette> |
 | typing-inspection | 0.4.2 | MIT | Not declared | <https://github.com/pydantic/typing-inspection> |
 | typing_extensions | 4.16.0 | PSF-2.0 | Not declared | <https://github.com/python/typing_extensions> |
+| tzdata | 2026.6 | Apache-2.0 | Not declared | <https://github.com/python/tzdata> |
 | urllib3 | 2.8.0 | MIT | Not declared | <https://github.com/urllib3/urllib3> |
 | uvicorn | 0.30.6 | BSD-3-Clause | Not declared | <https://github.com/encode/uvicorn> |
 | watchfiles | 1.2.0 | MIT | Not declared | <https://github.com/samuelcolvin/watchfiles> |
@@ -1250,7 +1251,7 @@ SOFTWARE.
 
 ### Text 11
 
-Applies to: @eslint/config-array 0.21.2 (LICENSE); @eslint/config-helpers 0.4.2 (LICENSE); @eslint/core 0.17.0 (LICENSE); @eslint/object-schema 2.1.7 (LICENSE); @eslint/plugin-kit 0.4.1 (LICENSE); @humanfs/core 0.19.2 (LICENSE); @humanfs/node 0.16.8 (LICENSE); @humanwhocodes/module-importer 1.0.1 (LICENSE); @humanwhocodes/retry 0.4.3 (LICENSE); baseline-browser-mapping 2.10.19 (LICENSE.txt); diff-match-patch 1.0.5 (LICENSE); dompurify 3.5.1 (LICENSE); firebase_admin 7.5.0 (LICENSE); google-api-core 2.32.0 (LICENSE); google-auth 2.56.0 (LICENSE); google-cloud-core 2.6.0 (LICENSE); google-cloud-firestore 2.28.0 (LICENSE); google-cloud-storage 3.13.0 (LICENSE); google-crc32c 1.8.0 (LICENSE); google-resumable-media 2.10.0 (LICENSE); googleapis-common-protos 1.75.0 (LICENSE); propcache 0.5.2 (LICENSE); proto-plus 1.28.1 (LICENSE); python-multipart 0.0.32 (LICENSE.txt); yarl 1.25.1 (LICENSE)
+Applies to: @eslint/config-array 0.21.2 (LICENSE); @eslint/config-helpers 0.4.2 (LICENSE); @eslint/core 0.17.0 (LICENSE); @eslint/object-schema 2.1.7 (LICENSE); @eslint/plugin-kit 0.4.1 (LICENSE); @humanfs/core 0.19.2 (LICENSE); @humanfs/node 0.16.8 (LICENSE); @humanwhocodes/module-importer 1.0.1 (LICENSE); @humanwhocodes/retry 0.4.3 (LICENSE); baseline-browser-mapping 2.10.19 (LICENSE.txt); diff-match-patch 1.0.5 (LICENSE); dompurify 3.5.1 (LICENSE); firebase_admin 7.5.0 (LICENSE); google-api-core 2.32.0 (LICENSE); google-auth 2.56.0 (LICENSE); google-cloud-core 2.6.0 (LICENSE); google-cloud-firestore 2.28.0 (LICENSE); google-cloud-storage 3.13.0 (LICENSE); google-crc32c 1.8.0 (LICENSE); google-resumable-media 2.10.0 (LICENSE); googleapis-common-protos 1.75.0 (LICENSE); propcache 0.5.2 (LICENSE); proto-plus 1.28.1 (LICENSE); python-multipart 0.0.32 (LICENSE.txt); tzdata 2026.6 (LICENSE_APACHE); yarl 1.25.1 (LICENSE)
 
 ```text
 Apache License
@@ -37926,6 +37927,29 @@ SOFTWARE.
 
 ### Text 383
 
+Applies to: tzdata 2026.6 (LICENSE)
+
+```text
+Apache Software License 2.0
+
+Copyright (c) 2020, Paul Ganssle (Google)
+Copyright (c) 2026, Stan Ulbrych
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+```
+
+### Text 384
+
 Applies to: universalify 0.2.0 (LICENSE)
 
 ```text
@@ -37951,7 +37975,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 384
+### Text 385
 
 Applies to: unpipe 1.0.0 (LICENSE)
 
@@ -37980,7 +38004,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 385
+### Text 386
 
 Applies to: update-browserslist-db 1.2.3 (LICENSE)
 
@@ -38007,7 +38031,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 386
+### Text 387
 
 Applies to: uri-js 4.4.1 (LICENSE)
 
@@ -38025,7 +38049,7 @@ THIS SOFTWARE IS PROVIDED BY GARY COURT "AS IS" AND ANY EXPRESS OR IMPLIED WARRA
 The views and conclusions contained in the software and documentation are those of the authors and should not be interpreted as representing official policies, either expressed or implied, of Gary Court.
 ```
 
-### Text 387
+### Text 388
 
 Applies to: urllib3 2.8.0 (LICENSE.txt)
 
@@ -38053,7 +38077,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 388
+### Text 389
 
 Applies to: util-deprecate 1.0.2 (LICENSE); util-deprecate 1.0.2 (LICENSE)
 
@@ -38084,7 +38108,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 389
+### Text 390
 
 Applies to: utils-merge 1.0.1 (LICENSE)
 
@@ -38111,7 +38135,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 390
+### Text 391
 
 Applies to: uvicorn 0.30.6 (LICENSE.md)
 
@@ -38145,7 +38169,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 391
+### Text 392
 
 Applies to: vditor 3.11.2 (LICENSE)
 
@@ -38173,7 +38197,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 392
+### Text 393
 
 Applies to: vite 8.1.5 (LICENSE.md)
 
@@ -40467,7 +40491,7 @@ Repository: https://github.com/websockets/ws
 > CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 393
+### Text 394
 
 Applies to: vitest 4.1.10 (LICENSE.md)
 
@@ -41285,7 +41309,7 @@ Repository: git+https://github.com/websockets/ws.git
 > CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 394
+### Text 395
 
 Applies to: vue-eslint-parser 9.4.3 (LICENSE)
 
@@ -41313,7 +41337,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 395
+### Text 396
 
 Applies to: vue-router 4.6.4 (LICENSE)
 
@@ -41341,7 +41365,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 396
+### Text 397
 
 Applies to: w3c-xmlserializer 5.0.0 (LICENSE.md)
 
@@ -41373,7 +41397,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 397
+### Text 398
 
 Applies to: watchfiles 1.2.0 (LICENSE)
 
@@ -41401,7 +41425,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 398
+### Text 399
 
 Applies to: webidl-conversions 7.0.0 (LICENSE.md)
 
@@ -41420,7 +41444,7 @@ Redistribution and use in source and binary forms, with or without modification,
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 399
+### Text 400
 
 Applies to: websockets 16.1 (LICENSE)
 
@@ -41451,7 +41475,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 400
+### Text 401
 
 Applies to: whatwg-url 14.2.0 (LICENSE.txt)
 
@@ -41479,7 +41503,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 401
+### Text 402
 
 Applies to: which-module 2.0.1 (LICENSE)
 
@@ -41499,7 +41523,7 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
 
-### Text 402
+### Text 403
 
 Applies to: stream-shift 1.0.3 (LICENSE); why-is-node-running 2.3.0 (LICENSE)
 
@@ -41527,7 +41551,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 403
+### Text 404
 
 Applies to: wrapt 2.2.2 (LICENSE)
 
@@ -41558,7 +41582,7 @@ ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 404
+### Text 405
 
 Applies to: write-file-atomic 5.0.1 (LICENSE.md)
 
@@ -41570,7 +41594,7 @@ Permission to use, copy, modify, and/or distribute this software for any purpose
 THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### Text 405
+### Text 406
 
 Applies to: ws 8.23.1 (LICENSE)
 
@@ -41597,7 +41621,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 406
+### Text 407
 
 Applies to: xml 1.0.1 (LICENSE)
 
@@ -41626,7 +41650,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 407
+### Text 408
 
 Applies to: packaging 26.2 (LICENSE.APACHE); xml-name-validator 4.0.0 (LICENSE.txt); xml-name-validator 5.0.0 (LICENSE.txt)
 
@@ -41809,7 +41833,7 @@ Apache License
    END OF TERMS AND CONDITIONS
 ```
 
-### Text 408
+### Text 409
 
 Applies to: xml2js 0.6.2 (LICENSE)
 
@@ -41835,7 +41859,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
 IN THE SOFTWARE.
 ```
 
-### Text 409
+### Text 410
 
 Applies to: xmlbuilder 11.0.1 (LICENSE)
 
@@ -41863,7 +41887,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 410
+### Text 411
 
 Applies to: xmlchars 2.2.0 (LICENSE)
 
@@ -41888,7 +41912,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 411
+### Text 412
 
 Applies to: y18n 4.0.3 (LICENSE); y18n 5.0.8 (LICENSE)
 
@@ -41908,7 +41932,7 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
 
-### Text 412
+### Text 413
 
 Applies to: yargs 15.4.1 (LICENSE); yargs 17.7.3 (LICENSE); yargs 18.2.0 (LICENSE)
 

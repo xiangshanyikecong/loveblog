@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- 小屋·见面计划（`/v1/cottage/meetups`）：下次见面倒计时、机票/车次行程段记录、
+  一键添加接站提醒，并可关联心愿单作为「见面愿望清单」；同步纳入 v6 备份导出/恢复
+- 时区感知与勿扰时段：用户可设置 IANA 时区与本地勿扰窗口
+  （`PUT /v1/auth/me/preferences`），小屋首页显示 Ta 的当地时间与休息状态
+  （`GET /v1/cottage/chat/state` 新增伴侣时区字段）；勿扰时段内服务端只保留
+  应用内通知，暂停 Web Push / FCM / 邮件外发（投递状态记为 `suppressed`）
+
 ## [1.0.4-beta.5] - 2026-09-27
 
 ### Added
