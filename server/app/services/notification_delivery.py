@@ -78,6 +78,11 @@ DELIVERY_STATUS_SUPPRESSED = "suppressed"
 DELIVERY_STATUS_PARTIAL = "partial"
 _RETRYABLE_DELIVERY_STATUSES = frozenset({DELIVERY_STATUS_PENDING, DELIVERY_STATUS_FAILED})
 _QUIET_HOURS_STATUSES = (DELIVERY_STATUS_SUPPRESSED, DELIVERY_STATUS_PARTIAL)
+# Statuses no later pass may act on. Queue snapshots and retry sweeps race with
+# the scheduler, so every delivery entry point re-reads the row before sending.
+_TERMINAL_DELIVERY_STATUSES = frozenset(
+    {DELIVERY_STATUS_DELIVERED} | set(_QUIET_HOURS_STATUSES)
+)
 _QUIET_HOURS_WRITE_ATTEMPTS = 3
 _MAX_DELIVERY_ERROR_LENGTH = 500
 _FCM_APP_NAME = "love-node-fcm"
@@ -151,6 +156,10 @@ def _mark_delivery_outcome(
     error_message: str | None = None,
 ) -> None:
     attempt_time = datetime.now(timezone.utc)
+    if notification.delivery_status in _QUIET_HOURS_STATUSES:
+        # A quiet-hours decision is terminal. Overwriting it with "failed" would
+        # hand the retry sweep a row it may deliver once the window closes.
+        return
     notification.delivery_attempts += 1
     notification.delivery_last_attempt_at = attempt_time
     if succeeded:
@@ -178,6 +187,10 @@ def _persist_delivery_outcome(
         notification = db.query(Notification).filter(Notification.nid == payload.nid).first()
         if notification is None:
             return
+        # ``expire_on_commit=False`` keeps a row the session loaded earlier at its
+        # old status, and the scheduler suppresses quiet-hours rows through its own
+        # session. Read the current value so a finished attempt cannot overwrite it.
+        db.refresh(notification)
         _mark_delivery_outcome(
             notification,
             succeeded=succeeded,
@@ -246,6 +259,31 @@ def _persist_quiet_hours_status(nid: str | None, status: str, db: Session) -> bo
         finally:
             if session is not None:
                 session.close()
+    return False
+
+
+def _delivery_is_settled(db: Session, nid: str | None) -> bool:
+    """Whether this notification already reached a terminal status.
+
+    Read from the table rather than the queued snapshot: the worker can hold a
+    payload long enough for the scheduler to suppress it while the recipient's
+    quiet-hours window opens, and delivering on the snapshot would then send
+    something the recipient was meant to sleep through — and record it as
+    delivered. An unreadable row is treated as settled so the pass is skipped;
+    the row stays retryable and a later sweep decides again.
+    """
+    if not nid:
+        return False
+    try:
+        row = db.query(Notification.delivery_status).filter(Notification.nid == nid).first()
+    except Exception:  # noqa: BLE001 - never send against a row we cannot read
+        db.rollback()
+        logger.warning("Could not read delivery status for notification %s", nid)
+        return True
+    status = row[0] if row is not None else None
+    if status in _TERMINAL_DELIVERY_STATUSES:
+        logger.info("Skipping notification %s already recorded as %s", nid, status)
+        return True
     return False
 
 
@@ -378,15 +416,16 @@ def _send_email(*, to_addr: str, subject: str, body: str) -> None:
         smtp.send_message(message)
 
 
-def _deliver_email(recipient: User, payload: NotificationDeliveryPayload) -> None:
+def _deliver_email(recipient: User, payload: NotificationDeliveryPayload) -> bool:
+    """Return whether an email actually left the server."""
     if payload.type not in _SCHEDULED_TYPES:
-        return
+        return False
     if not settings.notification_push_email_enabled:
-        return
+        return False
 
     to_addr = _recipient_email(recipient)
     if not to_addr:
-        return
+        return False
 
     subject = payload.title
     lines = [payload.title]
@@ -396,6 +435,7 @@ def _deliver_email(recipient: User, payload: NotificationDeliveryPayload) -> Non
     if payload.link:
         lines.extend(["", f"打开：{payload.link}"])
     _send_email(to_addr=to_addr, subject=subject, body="\n".join(lines))
+    return True
 
 
 def _push_subscription_info(item: PushSubscription) -> dict[str, object]:
@@ -470,9 +510,10 @@ def _deliver_web_push(
     db: Session,
     recipient: User,
     payload: NotificationDeliveryPayload,
-) -> None:
+) -> bool:
+    """Return whether at least one web push went out."""
     if not _web_push_enabled():
-        return
+        return False
 
     subscriptions = (
         db.query(PushSubscription)
@@ -483,11 +524,12 @@ def _deliver_web_push(
         .all()
     )
     if not subscriptions:
-        return
+        return False
 
     vapid_claims = {"sub": settings.web_push_subject}
     data = json.dumps(payload.to_push_data(), ensure_ascii=False)
     needs_commit = False
+    sent = False
     failed_sids: list[str] = []
     for item in subscriptions:
         # Re-check the destination before POSTing: rows may predate the
@@ -509,6 +551,7 @@ def _deliver_web_push(
                 vapid_claims=vapid_claims,
             )
             item.fail_count = 0
+            sent = True
         except WebPushException as exc:
             status_code = getattr(getattr(exc, "response", None), "status_code", None)
             _mark_push_failure(item, deactivate=status_code in {404, 410})
@@ -529,6 +572,7 @@ def _deliver_web_push(
         db.commit()
     if failed_sids:
         raise RuntimeError(f"web push failed for {len(failed_sids)} subscription(s)")
+    return sent
 
 
 def _fcm_data(payload: NotificationDeliveryPayload) -> dict[str, str]:
@@ -542,10 +586,11 @@ def _deliver_fcm_push(
     db: Session,
     recipient: User,
     payload: NotificationDeliveryPayload,
-) -> None:
+) -> bool:
+    """Return whether at least one FCM message went out."""
     app = _fcm_app()
     if app is None or messaging is None:
-        return
+        return False
 
     tokens = (
         db.query(FcmDeviceToken)
@@ -556,9 +601,10 @@ def _deliver_fcm_push(
         .all()
     )
     if not tokens:
-        return
+        return False
 
     needs_commit = False
+    sent = False
     failed_tids: list[str] = []
     data = _fcm_data(payload)
     android = messaging.AndroidConfig(priority="high")
@@ -571,6 +617,7 @@ def _deliver_fcm_push(
             )
             messaging.send(message, app=app)
             item.fail_count = 0
+            sent = True
         except Exception as exc:
             deactivate = exc.__class__.__name__ in {
                 "UnregisteredError",
@@ -590,6 +637,7 @@ def _deliver_fcm_push(
         db.commit()
     if failed_tids:
         raise RuntimeError(f"FCM push failed for {len(failed_tids)} device(s)")
+    return sent
 
 
 def _quiet_hours_blocks(db: Session, recipient: User) -> bool:
@@ -613,10 +661,10 @@ def deliver_notification_payload(
 ) -> str:
     """Deliver one notification to external channels.
 
-    Returns ``DELIVERY_STATUS_SUPPRESSED`` when the recipient was already
-    resting before any channel ran (nothing left the server, the in-app row
-    stays unread), ``DELIVERY_STATUS_PARTIAL`` when a slow channel crossed the
-    boundary (what went out stays out, the remaining channels are skipped), and
+    Returns ``DELIVERY_STATUS_SUPPRESSED`` when nothing left the server before
+    the recipient's quiet-hours window applied (the in-app row stays unread),
+    ``DELIVERY_STATUS_PARTIAL`` when a slow channel crossed the boundary (what
+    went out stays out, the remaining channels are skipped), and
     ``DELIVERY_STATUS_DELIVERED`` otherwise.
     """
     recipient = db.query(User).filter(User.id == payload.recipient_id).first()
@@ -625,14 +673,18 @@ def deliver_notification_payload(
     if _quiet_hours_blocks(db, recipient):
         return DELIVERY_STATUS_SUPPRESSED
 
+    # `is not False` because a helper reports "nothing sent" only by returning
+    # False; test doubles and legacy stubs that return None count as a send.
     # Re-check before each channel: a slow synchronous email can cross the
     # quiet-hours boundary and must stop the channels that haven't started.
-    _deliver_email(recipient, payload)
+    email_sent = _deliver_email(recipient, payload) is not False
     if _quiet_hours_blocks(db, recipient):
-        return DELIVERY_STATUS_PARTIAL
-    _deliver_web_push(db, recipient, payload)
+        return DELIVERY_STATUS_PARTIAL if email_sent else DELIVERY_STATUS_SUPPRESSED
+    push_sent = _deliver_web_push(db, recipient, payload) is not False
     if _quiet_hours_blocks(db, recipient):
-        return DELIVERY_STATUS_PARTIAL
+        if email_sent or push_sent:
+            return DELIVERY_STATUS_PARTIAL
+        return DELIVERY_STATUS_SUPPRESSED
     _deliver_fcm_push(db, recipient, payload)
     return DELIVERY_STATUS_DELIVERED
 
@@ -653,6 +705,8 @@ def deliver_notification_payloads(payloads: list[NotificationDeliveryPayload]) -
     db = SessionLocal()
     try:
         for payload in payloads:
+            if _delivery_is_settled(db, payload.nid):
+                continue
             try:
                 outcome = deliver_notification_payload(db, payload)
             except Exception as exc:
@@ -674,6 +728,8 @@ def deliver_notification_payloads(payloads: list[NotificationDeliveryPayload]) -
 
 
 def deliver_scheduled_notification(db: Session, notification: Notification) -> None:
+    if _delivery_is_settled(db, notification.nid):
+        return
     outcome = deliver_notification_payload(db, _snapshot_notification(notification))
     if outcome not in _QUIET_HOURS_STATUSES:
         return

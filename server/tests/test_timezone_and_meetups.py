@@ -43,6 +43,7 @@ from app.services.notification_delivery import (
     DELIVERY_STATUS_PARTIAL,
     DELIVERY_STATUS_SUPPRESSED,
     NotificationDeliveryPayload,
+    _persist_delivery_outcome,
     _persist_quiet_hours_status,
     deliver_notification_payload,
 )
@@ -265,6 +266,61 @@ class TimezoneQuietHoursTests(_DbTestCase):
 
         broken.close()
         self.assertEqual(self._status(payload.nid), notification_delivery.DELIVERY_STATUS_PENDING)
+
+    def test_quiet_hours_opening_without_any_send_is_suppressed(self) -> None:
+        self.b.timezone = "UTC"
+        self.b.quiet_hours_start = "16:00"
+        self.b.quiet_hours_end = "23:00"
+        self.db.commit()
+        payload = self._notification_payload(self.b)
+        other = self.Session()
+
+        def email_skipped_then_window_opens(*_args, **_kwargs) -> bool:
+            row = other.query(User).filter(User.id == self.b.id).one()
+            row.quiet_hours_start = "14:00"
+            other.commit()
+            # chat.message never had an email to send, so nothing left the server.
+            return False
+
+        try:
+            with patch("app.services.timezones.datetime", _FrozenDateTime), patch.object(
+                notification_delivery, "_deliver_email", side_effect=email_skipped_then_window_opens
+            ), patch.object(notification_delivery, "_deliver_web_push") as web_push:
+                outcome = deliver_notification_payload(self.db, payload)
+        finally:
+            other.close()
+
+        # Reporting "partial" here would claim an outbound send that never happened.
+        self.assertEqual(outcome, DELIVERY_STATUS_SUPPRESSED)
+        web_push.assert_not_called()
+
+    def test_settled_notification_is_not_redelivered_from_a_stale_snapshot(self) -> None:
+        payload = self._notification_payload(self.b)
+        # The worker still holds the snapshot taken when the row was pending while
+        # the scheduler has since suppressed it for the quiet-hours window.
+        self.assertTrue(_persist_quiet_hours_status(payload.nid, DELIVERY_STATUS_SUPPRESSED, self.db))
+
+        with patch.object(notification_delivery, "SessionLocal", self.Session), patch.object(
+            notification_delivery, "_deliver_email"
+        ) as email, patch.object(notification_delivery, "_deliver_web_push") as web_push, patch.object(
+            notification_delivery, "_deliver_fcm_push"
+        ) as fcm:
+            notification_delivery.deliver_notification_payloads([payload])
+
+        email.assert_not_called()
+        web_push.assert_not_called()
+        fcm.assert_not_called()
+        self.assertEqual(self._status(payload.nid), DELIVERY_STATUS_SUPPRESSED)
+
+    def test_later_failure_keeps_a_suppressed_notification_terminal(self) -> None:
+        payload = self._notification_payload(self.b)
+        self.assertTrue(_persist_quiet_hours_status(payload.nid, DELIVERY_STATUS_SUPPRESSED, self.db))
+
+        # A channel error on a stale attempt must not make the row retryable again,
+        # or it would go out the moment the recipient's window closes.
+        _persist_delivery_outcome(self.db, payload, succeeded=False, error_message="device failed")
+
+        self.assertEqual(self._status(payload.nid), DELIVERY_STATUS_SUPPRESSED)
 
     def test_invalid_stored_quiet_hours_do_not_raise(self) -> None:
         self.b.timezone = "UTC"
@@ -542,6 +598,46 @@ class MeetupRestoreTests(_DbTestCase):
         meetup = self.db.query(CottageMeetup).one()
         self.assertEqual(meetup.title, "边界内的见面")
         self.assertEqual(meetup.meet_at, _aware(1, 1, 1, 23, 0))
+
+    def test_restore_drops_inverted_window_after_normalizing_offsets(self) -> None:
+        data = {
+            "users": [],
+            "cottage_meetups": [
+                {
+                    "rid": "55555555-5555-5555-5555-555555555555",
+                    "creator_uid": self.a.uid,
+                    "title": "倒挂的见面",
+                    # 2027-05-01T12:00Z is before meet_at once both are UTC.
+                    "meet_at": "2027-05-02T10:00:00+00:00",
+                    "end_at": "2027-05-01T20:00:00+08:00",
+                },
+                {
+                    "rid": "66666666-6666-6666-6666-666666666666",
+                    "creator_uid": self.a.uid,
+                    "title": "跨时区的见面",
+                    # 2027-05-02T02:00Z → 03:00Z is a valid window even though the
+                    # wall-clock text looks reversed.
+                    "meet_at": "2027-05-02T10:00:00+08:00",
+                    "end_at": "2027-05-02T03:00:00+00:00",
+                },
+            ],
+        }
+        result = _import_data_json(self.db, data)
+        self.db.commit()
+
+        self.assertEqual(result["cottage_meetups"]["created"], 2)
+        self.assertEqual(result["cottage_meetups"]["invalid_windows"], 1)
+        rows = {row.title: row for row in self.db.query(CottageMeetup).all()}
+        self.assertIsNone(rows["倒挂的见面"].end_at)
+        self.assertEqual(rows["跨时区的见面"].end_at, _aware(2027, 5, 2, 3, 0))
+        # A stored inversion would reject every later save, including a title edit.
+        updated = update_meetup(
+            rid=rows["倒挂的见面"].rid,
+            payload=MeetupUpdateRequest(title="改名的见面", version=rows["倒挂的见面"].version),
+            db=self.db,
+            current_user=self.a,
+        )
+        self.assertEqual(updated.title, "改名的见面")
 
     def test_restore_drops_invalid_quiet_hours_and_timezone(self) -> None:
         data = {

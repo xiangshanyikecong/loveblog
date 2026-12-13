@@ -262,6 +262,26 @@ describe("CottageMeetupsView 版本冲突恢复", () => {
     expect(state.form.title).toBe("我改过的草稿");
   });
 
+  it("刷新失败时不进入冲突恢复：草稿与旧版本号原样留着", async () => {
+    const { notices, state: setupState } = mountMeetups();
+    await flush();
+    const state = setupState();
+    await openStaleDraft(state);
+
+    api.updateMeetup.mockRejectedValueOnce({ response: { status: 409 }, message: "conflict" });
+    // 重载失败时 items 还是冲突前的缓存，拿它当「对方最新版本」会把草稿换成旧记录。
+    api.fetchMeetups.mockRejectedValueOnce({ response: { status: 503 }, message: "offline" });
+
+    await state.submitForm();
+    await flush();
+
+    expect(dialogs.choiceDialog).not.toHaveBeenCalled();
+    expect(api.updateMeetup).toHaveBeenCalledTimes(1);
+    expect(state.editingVersion).toBe(1);
+    expect(state.form.title).toBe("我改过的草稿");
+    expect(notices.length).toBe(2);
+  });
+
   it("对方已删除该计划：保留草稿并说明，不会静默新建", async () => {
     const { notices, state: setupState } = mountMeetups();
     await flush();

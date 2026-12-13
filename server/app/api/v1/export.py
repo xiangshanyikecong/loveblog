@@ -1636,6 +1636,18 @@ def _parse_iso_dt(value: Any) -> datetime | None:
         return None
 
 
+def _as_utc(value: datetime) -> datetime:
+    """Comparable UTC view of a backup datetime; naive values already mean UTC.
+
+    ``_parse_iso_dt`` keeps whatever offset the backup wrote, so comparing two
+    restored timestamps without normalizing them first mixes naive and aware
+    values and raises.
+    """
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
 def _parse_iso_date(value: Any) -> date | None:
     dt = _parse_iso_dt(value)
     if dt is not None:
@@ -2532,6 +2544,7 @@ def _import_data_json(db: Session, data_json: dict) -> dict:
     # ── Cottage: meetups ──────────────────────────────────────────────────
     cmt_created = cmt_skipped = 0
     cmt_invalid_segments = 0
+    cmt_invalid_windows = 0
     for m in data_json.get("cottage_meetups") or []:
         rid = m.get("rid")
         if rid and db.query(CottageMeetup).filter(CottageMeetup.rid == rid).first():
@@ -2548,6 +2561,12 @@ def _import_data_json(db: Session, data_json: dict) -> dict:
         end_at = _parse_iso_dt(m.get("end_at"))
         if end_at is not None and not utc_representable(end_at):
             end_at = None
+        # The update endpoint rejects an inverted window, so a backup that carries
+        # one would lock the record: every later save fails validation even when
+        # only the title changed. Drop the end time and keep the meetup.
+        if end_at is not None and _as_utc(end_at) < _as_utc(meet_at):
+            end_at = None
+            cmt_invalid_windows += 1
         # Validate every segment so one corrupt entry cannot poison the list
         # endpoint (MeetupResponse would fail to build the whole page).
         segments: list[dict] = []
@@ -2599,6 +2618,7 @@ def _import_data_json(db: Session, data_json: dict) -> dict:
         "created": cmt_created,
         "skipped": cmt_skipped,
         "invalid_segments": cmt_invalid_segments,
+        "invalid_windows": cmt_invalid_windows,
     }
 
     # ── Cottage: game matches ─────────────────────────────────────────────

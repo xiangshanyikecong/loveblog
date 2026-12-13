@@ -421,8 +421,10 @@ async function load() {
     const [meetupData, wishData] = await Promise.all([fetchMeetups(), fetchWishes()]);
     items.value = meetupData.items || [];
     wishes.value = wishData.items || [];
+    return true;
   } catch (error) {
     showMessage(parseError(error));
+    return false;
   } finally {
     loading.value = false;
   }
@@ -479,7 +481,12 @@ async function submitForm() {
  */
 async function resolveSaveConflict(session) {
   const rid = editingRid.value;
-  await load();
+  // A failed refresh leaves `items` holding the pre-conflict cache, so neither
+  // the version token nor the record we would load into the form is trustworthy.
+  // Keep the draft untouched and let the next save report the real reason.
+  if (!(await load())) {
+    return null;
+  }
   const latest = items.value.find((item) => item.rid === rid) || null;
   if (!latest) {
     // Deleted while the form was open. Keep the draft and the edit target: the
