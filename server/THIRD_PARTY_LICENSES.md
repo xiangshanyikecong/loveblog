@@ -12,7 +12,7 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | Package | Version | Declared license(s) | License source | Project source |
 | --- | --- | --- | --- | --- |
 | aiohappyeyeballs | 2.7.1 | PSF-2.0 | Not declared | <https://github.com/aio-libs/aiohappyeyeballs> |
-| aiohttp | 3.14.3 | Apache-2.0 AND MIT | Not declared | <https://codecov.io/github/aio-libs/aiohttp> |
+| aiohttp | 3.14.5 | Apache-2.0 AND MIT | Not declared | <https://codecov.io/github/aio-libs/aiohttp> |
 | aiosignal | 1.4.0 | Apache 2.0 | Not declared | <https://codecov.io/github/aio-libs/aiosignal> |
 | alembic | 1.18.5 | MIT | Not declared | <https://github.com/sqlalchemy/alembic/> |
 | annotated-doc | 0.0.4 | MIT | Not declared | <https://github.com/fastapi/annotated-doc> |
@@ -21,7 +21,7 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | attrs | 26.1.0 | MIT | Not declared | Not declared |
 | bcrypt | 4.0.1 | Apache License, Version 2.0 | Not declared | <https://github.com/pyca/bcrypt/> |
 | CacheControl | 0.14.4 | Apache-2.0 | Not declared | <https://github.com/psf/cachecontrol> |
-| certifi | 2026.6.17 | MPL-2.0 | Not declared | <https://github.com/certifi/python-certifi> |
+| certifi | 2026.11.20 | MPL-2.0 | Not declared | <https://github.com/certifi/python-certifi> |
 | cffi | 2.1.0 | MIT-0 | Not declared | <https://github.com/python-cffi/cffi> |
 | charset-normalizer | 3.4.9 | MIT | Not declared | <https://github.com/jawah/charset_normalizer> |
 | click | 8.3.3 | BSD-3-Clause | Not declared | <https://github.com/pallets/click/> |
@@ -55,24 +55,24 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | limits | 5.8.0 | MIT | Not declared | <https://github.com/alisaifee/limits> |
 | Mako | 1.3.12 | MIT | Not declared | <https://www.makotemplates.org/> |
 | MarkupSafe | 3.0.3 | BSD-3-Clause | Not declared | <https://github.com/pallets/markupsafe/> |
-| msgpack | 1.2.1 | Apache-2.0 | Not declared | <https://github.com/msgpack/msgpack-python/> |
+| msgpack | 1.2.4 | Apache-2.0 | Not declared | <https://github.com/msgpack/msgpack-python/> |
 | multidict | 6.7.1 | Apache License 2.0 | Not declared | <https://github.com/aio-libs/.github/blob/master/CODE_OF_CONDUCT.md> |
 | packaging | 26.2 | Apache-2.0 OR BSD-2-Clause | Not declared | <https://github.com/pypa/packaging> |
 | passlib | 1.7.4 | BSD | Not declared | <https://passlib.readthedocs.io> |
-| pillow | 12.3.0 | MIT-CMU | Not declared | <https://github.com/python-pillow/Pillow> |
+| pillow | 13.0.0 | MIT-CMU | Not declared | <https://github.com/python-pillow/Pillow> |
 | propcache | 0.5.2 | Apache-2.0 | Not declared | <https://github.com/aio-libs/.github/blob/master/CODE_OF_CONDUCT.md> |
 | proto-plus | 1.28.1 | Apache 2.0 | Not declared | <https://github.com/googleapis/google-cloud-python> |
 | protobuf | 7.35.1 | 3-Clause BSD License | Not declared | <https://developers.google.com/protocol-buffers/> |
 | psutil | 6.1.0 | BSD-3-Clause | Not declared | <https://github.com/giampaolo/psutil> |
 | psycopg2-binary | 2.9.9 | LGPL with exceptions | Not declared | <https://github.com/psycopg/psycopg2> |
 | py-vapid | 1.9.4 | MPL-2.0 | Not declared | <https://github.com/mozilla-services/vapid> |
-| pyasn1 | 0.6.4 | BSD-2-Clause | Not declared | <https://github.com/pyasn1/pyasn1> |
+| pyasn1 | 0.6.5 | BSD-2-Clause | Not declared | <https://github.com/pyasn1/pyasn1> |
 | pyasn1_modules | 0.4.2 | BSD | Not declared | <https://github.com/pyasn1/pyasn1-modules> |
 | pycparser | 3.0 | BSD-3-Clause | Not declared | <https://github.com/eliben/pycparser> |
 | pydantic | 2.13.4 | MIT | Not declared | <https://github.com/pydantic/pydantic> |
 | pydantic-settings | 2.6.1 | MIT | Not declared | <https://github.com/pydantic/pydantic-settings> |
 | pydantic_core | 2.46.4 | MIT | Not declared | <https://github.com/pydantic/pydantic/tree/main/pydantic-core> |
-| PyJWT | 2.14.0 | MIT | Not declared | <https://github.com/jpadilla/pyjwt> |
+| PyJWT | 2.15.1 | MIT | Not declared | <https://github.com/jpadilla/pyjwt> |
 | python-dotenv | 1.2.2 | BSD-3-Clause | Not declared | <https://github.com/theskumar/python-dotenv> |
 | python-jose | 3.5.0 | MIT | Not declared | <https://github.com/mpdavis/python-jose/> |
 | python-multipart | 0.0.32 | Apache-2.0 | Not declared | <https://github.com/Kludex/python-multipart> |
@@ -92,7 +92,7 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | watchfiles | 1.2.0 | MIT | Not declared | <https://github.com/samuelcolvin/watchfiles> |
 | websockets | 16.1 | BSD-3-Clause | Not declared | <https://github.com/python-websockets/websockets> |
 | wrapt | 2.2.2 | BSD-2-Clause | Not declared | <https://github.com/GrahamDumpleton/wrapt> |
-| yarl | 1.24.2 | Apache-2.0 | Not declared | <https://github.com/aio-libs/.github/blob/master/CODE_OF_CONDUCT.md> |
+| yarl | 1.25.1 | Apache-2.0 | Not declared | <https://github.com/aio-libs/.github/blob/master/CODE_OF_CONDUCT.md> |
 
 ## Available license and notice texts
 
@@ -384,7 +384,7 @@ PERFORMANCE OF THIS SOFTWARE.
 
 ### Text 2
 
-Applies to: aiohttp 3.14.3 (LICENSE)
+Applies to: aiohttp 3.14.5 (LICENSE)
 
 ```text
 MIT License
@@ -413,7 +413,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### Text 3
 
-Applies to: aiohttp 3.14.3 (LICENSE.txt)
+Applies to: aiohttp 3.14.5 (LICENSE.txt)
 
 ```text
 Apache License
@@ -1194,7 +1194,7 @@ limitations under the License.
 
 ### Text 12
 
-Applies to: certifi 2026.6.17 (LICENSE)
+Applies to: certifi 2026.11.20 (LICENSE)
 
 ```text
 This package contains a modified version of ca-bundle.crt:
@@ -1685,7 +1685,7 @@ THE SOFTWARE.
 
 ### Text 23
 
-Applies to: firebase_admin 7.5.0 (LICENSE); google-api-core 2.32.0 (LICENSE); google-auth 2.56.0 (LICENSE); google-cloud-core 2.6.0 (LICENSE); google-cloud-firestore 2.28.0 (LICENSE); google-cloud-storage 3.13.0 (LICENSE); google-crc32c 1.8.0 (LICENSE); google-resumable-media 2.10.0 (LICENSE); googleapis-common-protos 1.75.0 (LICENSE); propcache 0.5.2 (LICENSE); proto-plus 1.28.1 (LICENSE); python-multipart 0.0.32 (LICENSE.txt); yarl 1.24.2 (LICENSE)
+Applies to: firebase_admin 7.5.0 (LICENSE); google-api-core 2.32.0 (LICENSE); google-auth 2.56.0 (LICENSE); google-cloud-core 2.6.0 (LICENSE); google-cloud-firestore 2.28.0 (LICENSE); google-cloud-storage 3.13.0 (LICENSE); google-crc32c 1.8.0 (LICENSE); google-resumable-media 2.10.0 (LICENSE); googleapis-common-protos 1.75.0 (LICENSE); propcache 0.5.2 (LICENSE); proto-plus 1.28.1 (LICENSE); python-multipart 0.0.32 (LICENSE.txt); yarl 1.25.1 (LICENSE)
 
 ```text
 Apache License
@@ -2904,7 +2904,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### Text 37
 
-Applies to: msgpack 1.2.1 (COPYING)
+Applies to: msgpack 1.2.4 (COPYING)
 
 ```text
 Copyright (C) 2008-2011 INADA Naoki <songofacandy@gmail.com>
@@ -3290,9 +3290,9 @@ and are released under the `Creative Commons License <https://www.eff.org/copyri
 
 ### Text 43
 
-Applies to: pillow 12.3.0 (LICENSE)
+Applies to: pillow 13.0.0 (LICENSE)
 
-```text
+````text
 The Python Imaging Library (PIL) is
 
     Copyright © 1997-2011 by Secret Labs AB
@@ -4867,11 +4867,11 @@ LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
 ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-```
+````
 
 ### Text 44
 
-Applies to: propcache 0.5.2 (NOTICE); yarl 1.24.2 (NOTICE)
+Applies to: propcache 0.5.2 (NOTICE); yarl 1.25.1 (NOTICE)
 
 ```text
 Copyright 2016-2021, Andrew Svetlov and aio-libs team
@@ -5402,7 +5402,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 
 ### Text 49
 
-Applies to: pyasn1 0.6.4 (LICENSE.rst); pyasn1_modules 0.4.2 (LICENSE.txt)
+Applies to: pyasn1 0.6.5 (LICENSE.rst); pyasn1_modules 0.4.2 (LICENSE.txt)
 
 ```text
 Copyright (c) 2005-2020, Ilya Etingof <etingof@gmail.com>
@@ -5551,7 +5551,7 @@ SOFTWARE.
 
 ### Text 54
 
-Applies to: PyJWT 2.14.0 (LICENSE)
+Applies to: PyJWT 2.15.1 (LICENSE)
 
 ```text
 The MIT License (MIT)
