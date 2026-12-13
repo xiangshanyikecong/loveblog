@@ -13,10 +13,10 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | --- | --- | --- | --- | --- |
 | @alloc/quick-lru | 5.2.0 | MIT | Not declared | sindresorhus/quick-lru |
 | @babel/code-frame | 7.29.7 | MIT | Not declared | <https://github.com/babel/babel> |
-| @babel/helper-string-parser | 7.27.1 | MIT | Not declared | <https://github.com/babel/babel> |
-| @babel/helper-validator-identifier | 7.29.7 | MIT | Not declared | <https://github.com/babel/babel> |
-| @babel/parser | 7.29.2 | MIT | Not declared | <https://github.com/babel/babel> |
-| @babel/types | 7.29.0 | MIT | Not declared | <https://github.com/babel/babel> |
+| @babel/helper-string-parser | 7.29.17 | MIT | Not declared | <https://github.com/babel/babel> |
+| @babel/helper-validator-identifier | 7.29.17 | MIT | Not declared | <https://github.com/babel/babel> |
+| @babel/parser | 7.29.19 | MIT | Not declared | <https://github.com/babel/babel> |
+| @babel/types | 7.29.18 | MIT | Not declared | <https://github.com/babel/babel> |
 | @cacheable/memory | 2.2.0 | MIT | Not declared | <https://github.com/jaredwray/cacheable> |
 | @cacheable/utils | 2.5.0 | MIT | Not declared | <https://github.com/jaredwray/cacheable> |
 | @csstools/css-parser-algorithms | 3.0.5 | MIT | Not declared | <https://github.com/csstools/postcss-plugins> |
@@ -42,9 +42,10 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | @humanfs/types | 0.15.0 | Apache-2.0 | Not declared | <https://github.com/humanwhocodes/humanfs> |
 | @humanwhocodes/module-importer | 1.0.1 | Apache-2.0 | Not declared | <https://github.com/humanwhocodes/module-importer> |
 | @humanwhocodes/retry | 0.4.3 | Apache-2.0 | Not declared | <https://github.com/humanwhocodes/retry> |
-| @intlify/core-base | 9.14.5 | MIT | Not declared | <https://github.com/intlify/vue-i18n> |
-| @intlify/message-compiler | 9.14.5 | MIT | Not declared | <https://github.com/intlify/vue-i18n> |
-| @intlify/shared | 9.14.5 | MIT | Not declared | <https://github.com/intlify/vue-i18n> |
+| @intlify/core-base | 11.4.29 | MIT | Not declared | <https://github.com/intlify/vue-i18n> |
+| @intlify/devtools-types | 11.4.29 | MIT | Not declared | <https://github.com/intlify/vue-i18n> |
+| @intlify/message-compiler | 11.4.29 | MIT | Not declared | <https://github.com/intlify/vue-i18n> |
+| @intlify/shared | 11.4.29 | MIT | Not declared | <https://github.com/intlify/vue-i18n> |
 | @jridgewell/gen-mapping | 0.3.13 | MIT | Not declared | <https://github.com/jridgewell/sourcemaps> |
 | @jridgewell/resolve-uri | 3.1.2 | MIT | Not declared | <https://github.com/jridgewell/resolve-uri> |
 | @jridgewell/sourcemap-codec | 1.5.5 | MIT | Not declared | <https://github.com/jridgewell/sourcemaps> |
@@ -58,7 +59,7 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | @nodelib/fs.walk | 1.2.8 | MIT | Not declared | <https://github.com/nodelib/nodelib/tree/master/packages/fs/fs.walk> |
 | @oxc-project/types | 0.139.0 | MIT | Not declared | <https://github.com/oxc-project/oxc> |
 | @rolldown/binding-android-arm64 | 1.1.5 | MIT | Not declared | <https://registry.npmjs.org/@rolldown/binding-android-arm64/-/binding-android-arm64-1.1.5.tgz> |
-| @rolldown/binding-darwin-arm64 | 1.1.5 | MIT | Not declared | <https://github.com/rolldown/rolldown> |
+| @rolldown/binding-darwin-arm64 | 1.1.5 | MIT | Not declared | <https://registry.npmjs.org/@rolldown/binding-darwin-arm64/-/binding-darwin-arm64-1.1.5.tgz> |
 | @rolldown/binding-darwin-x64 | 1.1.5 | MIT | Not declared | <https://registry.npmjs.org/@rolldown/binding-darwin-x64/-/binding-darwin-x64-1.1.5.tgz> |
 | @rolldown/binding-freebsd-x64 | 1.1.5 | MIT | Not declared | <https://registry.npmjs.org/@rolldown/binding-freebsd-x64/-/binding-freebsd-x64-1.1.5.tgz> |
 | @rolldown/binding-linux-arm-gnueabihf | 1.1.5 | MIT | Not declared | <https://registry.npmjs.org/@rolldown/binding-linux-arm-gnueabihf/-/binding-linux-arm-gnueabihf-1.1.5.tgz> |
@@ -71,7 +72,7 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | @rolldown/binding-openharmony-arm64 | 1.1.5 | MIT | Not declared | <https://registry.npmjs.org/@rolldown/binding-openharmony-arm64/-/binding-openharmony-arm64-1.1.5.tgz> |
 | @rolldown/binding-wasm32-wasi | 1.1.5 | MIT | Not declared | <https://registry.npmjs.org/@rolldown/binding-wasm32-wasi/-/binding-wasm32-wasi-1.1.5.tgz> |
 | @rolldown/binding-win32-arm64-msvc | 1.1.5 | MIT | Not declared | <https://registry.npmjs.org/@rolldown/binding-win32-arm64-msvc/-/binding-win32-arm64-msvc-1.1.5.tgz> |
-| @rolldown/binding-win32-x64-msvc | 1.1.5 | MIT | Not declared | <https://registry.npmjs.org/@rolldown/binding-win32-x64-msvc/-/binding-win32-x64-msvc-1.1.5.tgz> |
+| @rolldown/binding-win32-x64-msvc | 1.1.5 | MIT | Not declared | <https://github.com/rolldown/rolldown> |
 | @rolldown/pluginutils | 1.0.1 | MIT | Not declared | <https://github.com/rolldown/plugins> |
 | @standard-schema/spec | 1.1.0 | MIT | Not declared | <https://github.com/standard-schema/standard-schema> |
 | @tybys/wasm-util | 0.10.3 | MIT | Not declared | <https://registry.npmjs.org/@tybys/wasm-util/-/wasm-util-0.10.3.tgz> |
@@ -88,16 +89,16 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | @vitest/snapshot | 4.1.11 | MIT | Not declared | <https://github.com/vitest-dev/vitest> |
 | @vitest/spy | 4.1.11 | MIT | Not declared | <https://github.com/vitest-dev/vitest> |
 | @vitest/utils | 4.1.11 | MIT | Not declared | <https://github.com/vitest-dev/vitest> |
-| @vue/compiler-core | 3.5.32 | MIT | Not declared | <https://github.com/vuejs/core> |
-| @vue/compiler-dom | 3.5.32 | MIT | Not declared | <https://github.com/vuejs/core> |
-| @vue/compiler-sfc | 3.5.32 | MIT | Not declared | <https://github.com/vuejs/core> |
-| @vue/compiler-ssr | 3.5.32 | MIT | Not declared | <https://github.com/vuejs/core> |
+| @vue/compiler-core | 3.5.47 | MIT | Not declared | <https://github.com/vuejs/core> |
+| @vue/compiler-dom | 3.5.47 | MIT | Not declared | <https://github.com/vuejs/core> |
+| @vue/compiler-sfc | 3.5.47 | MIT | Not declared | <https://github.com/vuejs/core> |
+| @vue/compiler-ssr | 3.5.47 | MIT | Not declared | <https://github.com/vuejs/core> |
 | @vue/devtools-api | 6.6.4 | MIT | Not declared | <https://github.com/vuejs/vue-devtools> |
-| @vue/reactivity | 3.5.32 | MIT | Not declared | <https://github.com/vuejs/core> |
-| @vue/runtime-core | 3.5.32 | MIT | Not declared | <https://github.com/vuejs/core> |
-| @vue/runtime-dom | 3.5.32 | MIT | Not declared | <https://github.com/vuejs/core> |
-| @vue/server-renderer | 3.5.32 | MIT | Not declared | <https://github.com/vuejs/core> |
-| @vue/shared | 3.5.32 | MIT | Not declared | <https://github.com/vuejs/core> |
+| @vue/reactivity | 3.5.47 | MIT | Not declared | <https://github.com/vuejs/core> |
+| @vue/runtime-core | 3.5.47 | MIT | Not declared | <https://github.com/vuejs/core> |
+| @vue/runtime-dom | 3.5.47 | MIT | Not declared | <https://github.com/vuejs/core> |
+| @vue/server-renderer | 3.5.47 | MIT | Not declared | <https://github.com/vuejs/core> |
+| @vue/shared | 3.5.47 | MIT | Not declared | <https://github.com/vuejs/core> |
 | acorn | 8.17.0 | MIT | Not declared | <https://github.com/acornjs/acorn> |
 | acorn-jsx | 5.3.2 | MIT | Not declared | <https://github.com/acornjs/acorn-jsx> |
 | agent-base | 6.0.2 | MIT | Not declared | <https://github.com/TooTallNate/node-agent-base> |
@@ -114,7 +115,7 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | astral-regex | 2.0.0 | MIT | Not declared | kevva/astral-regex |
 | asynckit | 0.4.0 | MIT | Not declared | <https://github.com/alexindigo/asynckit> |
 | autoprefixer | 10.5.0 | MIT | Not declared | postcss/autoprefixer |
-| axios | 1.20.0 | MIT | Not declared | <https://github.com/axios/axios> |
+| axios | 1.22.0 | MIT | Not declared | <https://github.com/axios/axios> |
 | balanced-match | 1.0.2 | MIT | Not declared | <https://github.com/juliangruber/balanced-match> |
 | balanced-match | 2.0.0 | MIT | Not declared | <https://github.com/juliangruber/balanced-match> |
 | baseline-browser-mapping | 2.11.27 | Apache-2.0 | Not declared | <https://github.com/web-platform-dx/baseline-browser-mapping> |
@@ -143,7 +144,7 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | css-functions-list | 3.3.3 | MIT | Not declared | <https://github.com/niksy/css-functions-list> |
 | css-tree | 3.2.1 | MIT | Not declared | csstree/csstree |
 | cssesc | 3.0.0 | MIT | Not declared | <https://github.com/mathiasbynens/cssesc> |
-| csstype | 3.2.3 | MIT | Not declared | <https://github.com/frenic/csstype> |
+| csstype | 3.2.4 | MIT | Not declared | <https://github.com/frenic/csstype> |
 | debug | 4.4.3 | MIT | Not declared | <https://github.com/debug-js/debug> |
 | deep-is | 0.1.4 | MIT | Not declared | <http://github.com/thlorenz/deep-is> |
 | delayed-stream | 1.0.0 | MIT | Not declared | <https://github.com/felixge/node-delayed-stream> |
@@ -155,7 +156,7 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | dom-serializer | 2.0.0 | MIT | Not declared | <https://github.com/cheeriojs/dom-serializer> |
 | domelementtype | 2.3.0 | BSD-2-Clause | Not declared | <https://github.com/fb55/domelementtype> |
 | domhandler | 5.0.3 | BSD-2-Clause | Not declared | <https://github.com/fb55/domhandler> |
-| dompurify | 3.4.16 | (MPL-2.0 OR Apache-2.0) | Not declared | <https://github.com/cure53/DOMPurify> |
+| dompurify | 3.5.1 | (MPL-2.0 OR Apache-2.0) | Not declared | <https://github.com/cure53/DOMPurify> |
 | domutils | 3.2.2 | BSD-2-Clause | Not declared | <https://github.com/fb55/domutils> |
 | dunder-proto | 1.0.1 | MIT | Not declared | <https://github.com/es-shims/dunder-proto> |
 | electron-to-chromium | 1.5.444 | ISC | Not declared | <https://github.com/Kilian/electron-to-chromium> |
@@ -204,10 +205,10 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | flat-cache | 4.0.1 | MIT | Not declared | jaredwray/flat-cache |
 | flat-cache | 6.1.23 | MIT | Not declared | <https://github.com/jaredwray/cacheable> |
 | flatted | 3.4.3 | ISC | Not declared | <https://github.com/WebReflection/flatted> |
-| follow-redirects | 1.16.0 | MIT | Not declared | ssh://git@github.com/follow-redirects/follow-redirects |
+| follow-redirects | 1.16.3 | MIT | Not declared | ssh://git@github.com/follow-redirects/follow-redirects |
 | form-data | 4.0.6 | MIT | Not declared | <https://github.com/form-data/form-data> |
 | fraction.js | 5.3.4 | MIT | Not declared | ssh://git@github.com/rawify/Fraction.js |
-| fsevents | 2.3.3 | MIT | Not declared | <https://github.com/fsevents/fsevents> |
+| fsevents | 2.3.3 | MIT | Not declared | <https://registry.npmjs.org/fsevents/-/fsevents-2.3.3.tgz> |
 | function-bind | 1.1.2 | MIT | Not declared | <https://github.com/Raynos/function-bind> |
 | get-intrinsic | 1.3.0 | MIT | Not declared | <https://github.com/ljharb/get-intrinsic> |
 | get-proto | 1.0.1 | MIT | Not declared | <https://github.com/ljharb/get-proto> |
@@ -264,7 +265,7 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | levn | 0.4.1 | MIT | Not declared | <https://github.com/gkz/levn> |
 | lightningcss | 1.32.0 | MPL-2.0 | Not declared | <https://github.com/parcel-bundler/lightningcss> |
 | lightningcss-android-arm64 | 1.32.0 | MPL-2.0 | Not declared | <https://registry.npmjs.org/lightningcss-android-arm64/-/lightningcss-android-arm64-1.32.0.tgz> |
-| lightningcss-darwin-arm64 | 1.32.0 | MPL-2.0 | Not declared | <https://github.com/parcel-bundler/lightningcss> |
+| lightningcss-darwin-arm64 | 1.32.0 | MPL-2.0 | Not declared | <https://registry.npmjs.org/lightningcss-darwin-arm64/-/lightningcss-darwin-arm64-1.32.0.tgz> |
 | lightningcss-darwin-x64 | 1.32.0 | MPL-2.0 | Not declared | <https://registry.npmjs.org/lightningcss-darwin-x64/-/lightningcss-darwin-x64-1.32.0.tgz> |
 | lightningcss-freebsd-x64 | 1.32.0 | MPL-2.0 | Not declared | <https://registry.npmjs.org/lightningcss-freebsd-x64/-/lightningcss-freebsd-x64-1.32.0.tgz> |
 | lightningcss-linux-arm-gnueabihf | 1.32.0 | MPL-2.0 | Not declared | <https://registry.npmjs.org/lightningcss-linux-arm-gnueabihf/-/lightningcss-linux-arm-gnueabihf-1.32.0.tgz> |
@@ -273,7 +274,7 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | lightningcss-linux-x64-gnu | 1.32.0 | MPL-2.0 | Not declared | <https://registry.npmjs.org/lightningcss-linux-x64-gnu/-/lightningcss-linux-x64-gnu-1.32.0.tgz> |
 | lightningcss-linux-x64-musl | 1.32.0 | MPL-2.0 | Not declared | <https://registry.npmjs.org/lightningcss-linux-x64-musl/-/lightningcss-linux-x64-musl-1.32.0.tgz> |
 | lightningcss-win32-arm64-msvc | 1.32.0 | MPL-2.0 | Not declared | <https://registry.npmjs.org/lightningcss-win32-arm64-msvc/-/lightningcss-win32-arm64-msvc-1.32.0.tgz> |
-| lightningcss-win32-x64-msvc | 1.32.0 | MPL-2.0 | Not declared | <https://registry.npmjs.org/lightningcss-win32-x64-msvc/-/lightningcss-win32-x64-msvc-1.32.0.tgz> |
+| lightningcss-win32-x64-msvc | 1.32.0 | MPL-2.0 | Not declared | <https://github.com/parcel-bundler/lightningcss> |
 | lilconfig | 3.1.3 | MIT | Not declared | <https://github.com/antonk52/lilconfig> |
 | lines-and-columns | 1.2.4 | MIT | Not declared | <https://github.com/eventualbuddha/lines-and-columns> |
 | locate-path | 6.0.0 | MIT | Not declared | sindresorhus/locate-path |
@@ -332,7 +333,6 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | postcss-value-parser | 4.2.0 | MIT | Not declared | <https://github.com/TrySound/postcss-value-parser> |
 | prelude-ls | 1.2.1 | MIT | Not declared | <https://github.com/gkz/prelude-ls> |
 | prettier | 3.9.6 | MIT | Not declared | prettier/prettier |
-| proxy-from-env | 2.1.0 | MIT | Not declared | <https://github.com/Rob--W/proxy-from-env> |
 | punycode | 2.3.1 | MIT | Not declared | <https://github.com/mathiasbynens/punycode.js> |
 | qified | 0.10.1 | MIT | Not declared | <https://github.com/jaredwray/qified> |
 | queue-microtask | 1.2.3 | MIT | Not declared | <https://github.com/feross/queue-microtask> |
@@ -352,7 +352,7 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | signal-exit | 4.1.0 | ISC | Not declared | <https://github.com/tapjs/signal-exit> |
 | slash | 3.0.0 | MIT | Not declared | sindresorhus/slash |
 | slice-ansi | 4.0.0 | MIT | Not declared | chalk/slice-ansi |
-| source-map-js | 1.2.1 | BSD-3-Clause | Not declared | 7rulnik/source-map-js |
+| source-map-js | 1.3.0 | BSD-3-Clause | Not declared | 7rulnik/source-map-js |
 | stackback | 0.0.2 | MIT | Not declared | <https://github.com/shtylman/node-stackback> |
 | std-env | 4.2.0 | MIT | Not declared | unjs/std-env |
 | string-width | 4.2.3 | MIT | Not declared | sindresorhus/string-width |
@@ -383,9 +383,9 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | vditor | 3.11.2 | MIT | Not declared | <https://github.com/Vanessa219/vditor> |
 | vite | 8.1.5 | MIT | Not declared | <https://github.com/vitejs/vite> |
 | vitest | 4.1.11 | MIT | Not declared | <https://github.com/vitest-dev/vitest> |
-| vue | 3.5.32 | MIT | Not declared | <https://github.com/vuejs/core> |
+| vue | 3.5.47 | MIT | Not declared | <https://github.com/vuejs/core> |
 | vue-eslint-parser | 9.4.3 | MIT | Not declared | <https://github.com/vuejs/vue-eslint-parser> |
-| vue-i18n | 9.14.5 | MIT | Not declared | <https://github.com/intlify/vue-i18n> |
+| vue-i18n | 11.4.29 | MIT | Not declared | <https://github.com/intlify/vue-i18n> |
 | vue-router | 4.6.4 | MIT | Not declared | <https://github.com/vuejs/router> |
 | which | 1.3.1 | ISC | Not declared | <https://github.com/isaacs/node-which> |
 | which | 2.0.2 | ISC | Not declared | <https://github.com/isaacs/node-which> |
@@ -415,7 +415,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### Text 2
 
-Applies to: @babel/code-frame 7.29.7 (LICENSE); @babel/helper-string-parser 7.27.1 (LICENSE); @babel/helper-validator-identifier 7.29.7 (LICENSE); @babel/types 7.29.0 (LICENSE)
+Applies to: @babel/code-frame 7.29.7 (LICENSE); @babel/helper-string-parser 7.29.17 (LICENSE); @babel/helper-validator-identifier 7.29.17 (LICENSE); @babel/types 7.29.18 (LICENSE)
 
 ```text
 MIT License
@@ -444,7 +444,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### Text 3
 
-Applies to: @babel/parser 7.29.2 (LICENSE)
+Applies to: @babel/parser 7.29.19 (LICENSE)
 
 ```text
 Copyright (C) 2012-2014 by various contributors (see AUTHORS)
@@ -657,7 +657,7 @@ SOFTWARE.
 
 ### Text 9
 
-Applies to: @eslint/config-array 0.21.2 (LICENSE); @eslint/config-helpers 0.4.2 (LICENSE); @eslint/core 0.17.0 (LICENSE); @eslint/object-schema 2.1.7 (LICENSE); @eslint/plugin-kit 0.4.1 (LICENSE); @humanfs/core 0.19.2 (LICENSE); @humanfs/node 0.16.8 (LICENSE); @humanwhocodes/module-importer 1.0.1 (LICENSE); @humanwhocodes/retry 0.4.3 (LICENSE); baseline-browser-mapping 2.11.27 (LICENSE.txt); diff-match-patch 1.0.5 (LICENSE); dompurify 3.4.16 (LICENSE)
+Applies to: @eslint/config-array 0.21.2 (LICENSE); @eslint/config-helpers 0.4.2 (LICENSE); @eslint/core 0.17.0 (LICENSE); @eslint/object-schema 2.1.7 (LICENSE); @eslint/plugin-kit 0.4.1 (LICENSE); @humanfs/core 0.19.2 (LICENSE); @humanfs/node 0.16.8 (LICENSE); @humanwhocodes/module-importer 1.0.1 (LICENSE); @humanwhocodes/retry 0.4.3 (LICENSE); baseline-browser-mapping 2.11.27 (LICENSE.txt); diff-match-patch 1.0.5 (LICENSE); dompurify 3.5.1 (LICENSE)
 
 ```text
 Apache License
@@ -891,7 +891,7 @@ THE SOFTWARE.
 
 ### Text 11
 
-Applies to: @intlify/core-base 9.14.5 (LICENSE); @intlify/message-compiler 9.14.5 (LICENSE); @intlify/shared 9.14.5 (LICENSE); vue-i18n 9.14.5 (LICENSE)
+Applies to: @intlify/core-base 11.4.29 (LICENSE); @intlify/message-compiler 11.4.29 (LICENSE); @intlify/shared 11.4.29 (LICENSE); vue-i18n 11.4.29 (LICENSE)
 
 ```text
 The MIT License (MIT)
@@ -918,6 +918,33 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### Text 12
 
+Applies to: @intlify/devtools-types 11.4.29 (LICENSE)
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2024 kazuya kawaguchi
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+### Text 13
+
 Applies to: @jridgewell/gen-mapping 0.3.13 (LICENSE); @jridgewell/sourcemap-codec 1.5.5 (LICENSE); @jridgewell/trace-mapping 0.3.31 (LICENSE)
 
 ```text
@@ -942,7 +969,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 13
+### Text 14
 
 Applies to: @jridgewell/resolve-uri 3.1.2 (LICENSE)
 
@@ -968,7 +995,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 14
+### Text 15
 
 Applies to: @keyv/bigmap 1.3.1 (LICENSE)
 
@@ -996,7 +1023,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 15
+### Text 16
 
 Applies to: @keyv/serialize 1.1.1 (LICENSE); keyv 5.6.0 (LICENSE); keyv 5.6.0 (LICENSE); keyv 5.6.0 (LICENSE)
 
@@ -1025,7 +1052,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 16
+### Text 17
 
 Applies to: @lucide/vue 1.24.0 (LICENSE)
 
@@ -1075,7 +1102,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 17
+### Text 18
 
 Applies to: @nodelib/fs.scandir 2.1.5 (LICENSE); @nodelib/fs.stat 2.0.5 (LICENSE); @nodelib/fs.walk 1.2.8 (LICENSE); fast-glob 3.3.3 (LICENSE)
 
@@ -1103,7 +1130,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 18
+### Text 19
 
 Applies to: @oxc-project/types 0.139.0 (LICENSE)
 
@@ -1132,7 +1159,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 19
+### Text 20
 
 Applies to: @rolldown/pluginutils 1.0.1 (LICENSE)
 
@@ -1160,7 +1187,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 20
+### Text 21
 
 Applies to: @standard-schema/spec 1.1.0 (LICENSE)
 
@@ -1188,7 +1215,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 21
+### Text 22
 
 Applies to: @types/chai 5.2.3 (LICENSE); @types/deep-eql 4.0.2 (LICENSE); @types/estree 1.0.8 (LICENSE); @types/json-schema 7.0.15 (LICENSE); @types/trusted-types 2.0.7 (LICENSE)
 
@@ -1216,7 +1243,7 @@ MIT License
     SOFTWARE
 ```
 
-### Text 22
+### Text 23
 
 Applies to: @vitejs/plugin-vue 6.0.8 (LICENSE)
 
@@ -1244,7 +1271,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 23
+### Text 24
 
 Applies to: @vitest/expect 4.1.11 (LICENSE); @vitest/mocker 4.1.11 (LICENSE); @vitest/pretty-format 4.1.11 (LICENSE); @vitest/runner 4.1.11 (LICENSE); @vitest/snapshot 4.1.11 (LICENSE); @vitest/spy 4.1.11 (LICENSE); @vitest/utils 4.1.11 (LICENSE)
 
@@ -1272,9 +1299,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 24
+### Text 25
 
-Applies to: @vue/compiler-core 3.5.32 (LICENSE); @vue/compiler-dom 3.5.32 (LICENSE); @vue/compiler-sfc 3.5.32 (LICENSE); @vue/compiler-ssr 3.5.32 (LICENSE); @vue/reactivity 3.5.32 (LICENSE); @vue/runtime-core 3.5.32 (LICENSE); @vue/runtime-dom 3.5.32 (LICENSE); @vue/server-renderer 3.5.32 (LICENSE); @vue/shared 3.5.32 (LICENSE); vue 3.5.32 (LICENSE)
+Applies to: @vue/compiler-core 3.5.47 (LICENSE); @vue/compiler-dom 3.5.47 (LICENSE); @vue/compiler-sfc 3.5.47 (LICENSE); @vue/compiler-ssr 3.5.47 (LICENSE); @vue/reactivity 3.5.47 (LICENSE); @vue/runtime-core 3.5.47 (LICENSE); @vue/runtime-dom 3.5.47 (LICENSE); @vue/server-renderer 3.5.47 (LICENSE); @vue/shared 3.5.47 (LICENSE); vue 3.5.47 (LICENSE)
 
 ```text
 The MIT License (MIT)
@@ -1300,7 +1327,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 25
+### Text 26
 
 Applies to: acorn 8.17.0 (LICENSE)
 
@@ -1328,7 +1355,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 26
+### Text 27
 
 Applies to: acorn-jsx 5.3.2 (LICENSE)
 
@@ -1354,7 +1381,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 27
+### Text 28
 
 Applies to: ajv 6.15.0 (LICENSE)
 
@@ -1382,7 +1409,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 28
+### Text 29
 
 Applies to: ajv 8.20.0 (LICENSE)
 
@@ -1410,7 +1437,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 29
+### Text 30
 
 Applies to: any-promise 1.3.0 (LICENSE)
 
@@ -1436,7 +1463,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 30
+### Text 31
 
 Applies to: anymatch 3.1.3 (LICENSE)
 
@@ -1458,7 +1485,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
 IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### Text 31
+### Text 32
 
 Applies to: arg 5.0.2 (LICENSE.md)
 
@@ -1486,7 +1513,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 32
+### Text 33
 
 Applies to: argparse 2.0.1 (LICENSE)
 
@@ -1747,7 +1774,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT
 OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### Text 33
+### Text 34
 
 Applies to: assertion-error 2.0.1 (LICENSE)
 
@@ -1775,7 +1802,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 34
+### Text 35
 
 Applies to: astral-regex 2.0.0 (license); dir-glob 3.0.1 (license); shebang-command 2.0.0 (license)
 
@@ -1791,7 +1818,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 35
+### Text 36
 
 Applies to: asynckit 0.4.0 (LICENSE)
 
@@ -1819,7 +1846,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 36
+### Text 37
 
 Applies to: autoprefixer 10.5.0 (LICENSE); postcss 8.5.26 (LICENSE)
 
@@ -1846,9 +1873,9 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 37
+### Text 38
 
-Applies to: axios 1.20.0 (LICENSE)
+Applies to: axios 1.22.0 (LICENSE)
 
 ```text
 # Copyright (c) 2014-present Matt Zabriskie & Collaborators
@@ -1860,7 +1887,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 38
+### Text 39
 
 Applies to: balanced-match 1.0.2 (LICENSE.md); balanced-match 2.0.0 (LICENSE.md)
 
@@ -1888,7 +1915,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 39
+### Text 40
 
 Applies to: binary-extensions 2.3.0 (license)
 
@@ -1905,7 +1932,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 40
+### Text 41
 
 Applies to: brace-expansion 1.1.21 (LICENSE)
 
@@ -1933,7 +1960,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 41
+### Text 42
 
 Applies to: braces 3.0.3 (LICENSE); fill-range 7.1.1 (LICENSE); is-number 7.0.0 (LICENSE); micromatch 4.0.8 (LICENSE)
 
@@ -1961,7 +1988,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 42
+### Text 43
 
 Applies to: browserslist 4.29.3 (LICENSE)
 
@@ -1988,7 +2015,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 43
+### Text 44
 
 Applies to: call-bind-apply-helpers 1.0.2 (LICENSE); es-define-property 1.0.1 (LICENSE); es-errors 1.3.0 (LICENSE); es-object-atoms 1.1.1 (LICENSE)
 
@@ -2016,7 +2043,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 44
+### Text 45
 
 Applies to: camelcase-css 2.0.1 (license)
 
@@ -2044,7 +2071,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 45
+### Text 46
 
 Applies to: caniuse-lite 1.0.30001814 (LICENSE)
 
@@ -2446,7 +2473,7 @@ public licenses.
 Creative Commons may be contacted at creativecommons.org.
 ```
 
-### Text 46
+### Text 47
 
 Applies to: chai 6.3.0 (LICENSE)
 
@@ -2474,7 +2501,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 47
+### Text 48
 
 Applies to: chokidar 3.6.0 (LICENSE)
 
@@ -2502,7 +2529,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 48
+### Text 49
 
 Applies to: color-convert 2.0.1 (LICENSE)
 
@@ -2529,7 +2556,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 49
+### Text 50
 
 Applies to: color-name 1.1.4 (LICENSE)
 
@@ -2544,7 +2571,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 50
+### Text 51
 
 Applies to: colord 2.10.0 (LICENSE.md)
 
@@ -2572,7 +2599,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 51
+### Text 52
 
 Applies to: combined-stream 1.0.8 (License); delayed-stream 1.0.0 (License)
 
@@ -2598,7 +2625,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 52
+### Text 53
 
 Applies to: commander 4.1.1 (LICENSE)
 
@@ -2627,7 +2654,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 53
+### Text 54
 
 Applies to: concat-map 0.0.1 (LICENSE); json-stable-stringify-without-jsonify 1.0.1 (LICENSE)
 
@@ -2652,7 +2679,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 54
+### Text 55
 
 Applies to: convert-source-map 2.0.0 (LICENSE)
 
@@ -2682,7 +2709,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 55
+### Text 56
 
 Applies to: cosmiconfig 9.0.2 (LICENSE)
 
@@ -2710,7 +2737,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 56
+### Text 57
 
 Applies to: cross-spawn 7.0.6 (LICENSE)
 
@@ -2738,7 +2765,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 57
+### Text 58
 
 Applies to: css-functions-list 3.3.3 (LICENSE.md)
 
@@ -2761,7 +2788,7 @@ OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 58
+### Text 59
 
 Applies to: css-tree 3.2.1 (LICENSE)
 
@@ -2787,7 +2814,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 59
+### Text 60
 
 Applies to: cssesc 3.0.0 (LICENSE-MIT.txt); emoji-regex 8.0.0 (LICENSE-MIT.txt); punycode 2.3.1 (LICENSE-MIT.txt)
 
@@ -2814,9 +2841,9 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 60
+### Text 61
 
-Applies to: csstype 3.2.3 (LICENSE)
+Applies to: csstype 3.2.4 (LICENSE)
 
 ```text
 Copyright (c) 2017-2018 Fredrik Nicol
@@ -2840,7 +2867,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 61
+### Text 62
 
 Applies to: debug 4.4.3 (LICENSE)
 
@@ -2866,7 +2893,7 @@ WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN 
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 62
+### Text 63
 
 Applies to: deep-is 0.1.4 (LICENSE)
 
@@ -2895,7 +2922,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 63
+### Text 64
 
 Applies to: detect-libc 2.1.2 (LICENSE); ts-interface-checker 0.1.13 (LICENSE)
 
@@ -3103,7 +3130,7 @@ Apache License
    limitations under the License.
 ```
 
-### Text 64
+### Text 65
 
 Applies to: didyoumean 1.2.2 (LICENSE)
 
@@ -3124,7 +3151,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### Text 65
+### Text 66
 
 Applies to: dom-serializer 2.0.0 (LICENSE)
 
@@ -3142,7 +3169,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 66
+### Text 67
 
 Applies to: domelementtype 2.3.0 (LICENSE); domhandler 5.0.3 (LICENSE); domutils 3.2.2 (LICENSE); entities 4.5.0 (LICENSE); entities 4.5.0 (LICENSE); entities 7.0.1 (LICENSE); nth-check 2.1.1 (LICENSE)
 
@@ -3160,9 +3187,9 @@ THIS IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRE
 EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 67
+### Text 68
 
-Applies to: dompurify 3.4.16 (LICENSE-MPL)
+Applies to: dompurify 3.5.1 (LICENSE-MPL)
 
 ```text
 Mozilla Public License Version 2.0
@@ -3540,7 +3567,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 ```
 
-### Text 68
+### Text 69
 
 Applies to: dunder-proto 1.0.1 (LICENSE); math-intrinsics 1.1.0 (LICENSE)
 
@@ -3568,7 +3595,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 69
+### Text 70
 
 Applies to: electron-to-chromium 1.5.444 (LICENSE)
 
@@ -3580,7 +3607,7 @@ Permission to use, copy, modify, and/or distribute this software for any purpose
 THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### Text 70
+### Text 71
 
 Applies to: error-ex 1.3.4 (LICENSE); is-arrayish 0.2.1 (LICENSE)
 
@@ -3608,7 +3635,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 71
+### Text 72
 
 Applies to: es-module-lexer 2.3.1 (LICENSE)
 
@@ -3625,7 +3652,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 72
+### Text 73
 
 Applies to: es-set-tostringtag 2.1.0 (LICENSE)
 
@@ -3653,7 +3680,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 73
+### Text 74
 
 Applies to: escalade 3.2.0 (license)
 
@@ -3669,7 +3696,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 74
+### Text 75
 
 Applies to: escape-string-regexp 4.0.0 (license); find-up 5.0.0 (license); globals 13.24.0 (license); globals 14.0.0 (license); globals 15.15.0 (license); html-tags 3.3.1 (license); import-fresh 3.3.1 (license); locate-path 6.0.0 (license); meow 13.2.0 (license); p-limit 3.1.0 (license); p-locate 5.0.0 (license); parse-json 5.2.0 (license); strip-json-comments 3.1.1 (license); yocto-queue 0.1.0 (license)
 
@@ -3685,7 +3712,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 75
+### Text 76
 
 Applies to: eslint-config-prettier 10.1.8 (LICENSE)
 
@@ -3713,7 +3740,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 76
+### Text 77
 
 Applies to: eslint-plugin-vue 9.33.0 (LICENSE)
 
@@ -3741,7 +3768,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 77
+### Text 78
 
 Applies to: eslint-scope 7.2.2 (LICENSE); eslint-scope 8.4.0 (LICENSE)
 
@@ -3770,7 +3797,7 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 78
+### Text 79
 
 Applies to: eslint-visitor-keys 3.4.3 (LICENSE); eslint-visitor-keys 3.4.3 (LICENSE); eslint-visitor-keys 4.2.1 (LICENSE)
 
@@ -3978,7 +4005,7 @@ Apache License
    limitations under the License.
 ```
 
-### Text 79
+### Text 80
 
 Applies to: espree 10.4.0 (LICENSE); espree 9.6.1 (LICENSE)
 
@@ -4010,7 +4037,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 80
+### Text 81
 
 Applies to: esquery 1.7.0 (license.txt)
 
@@ -4041,7 +4068,7 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 81
+### Text 82
 
 Applies to: estraverse 5.3.0 (LICENSE.BSD); esutils 2.0.3 (LICENSE.BSD)
 
@@ -4067,7 +4094,7 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 82
+### Text 83
 
 Applies to: estree-walker 2.0.2 (LICENSE); estree-walker 3.0.3 (LICENSE)
 
@@ -4081,7 +4108,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 83
+### Text 84
 
 Applies to: expect-type 1.4.0 (LICENSE)
 
@@ -4279,7 +4306,7 @@ Copyright 2024 Misha Kaletsky
    END OF TERMS AND CONDITIONS
 ```
 
-### Text 84
+### Text 85
 
 Applies to: fast-deep-equal 3.1.3 (LICENSE); json-schema-traverse 0.4.1 (LICENSE); json-schema-traverse 1.0.0 (LICENSE)
 
@@ -4307,7 +4334,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 85
+### Text 86
 
 Applies to: fast-json-stable-stringify 2.1.0 (LICENSE)
 
@@ -4335,7 +4362,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 86
+### Text 87
 
 Applies to: fast-levenshtein 2.0.6 (LICENSE.md)
 
@@ -4366,7 +4393,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 87
+### Text 88
 
 Applies to: fast-uri 3.1.8 (LICENSE)
 
@@ -4403,7 +4430,7 @@ The complete list of contributors can be found at:
 - https://github.com/garycourt/uri-js/graphs/contributors
 ```
 
-### Text 88
+### Text 89
 
 Applies to: fastest-levenshtein 1.0.16 (LICENSE.md)
 
@@ -4431,7 +4458,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 89
+### Text 90
 
 Applies to: fastq 1.20.1 (LICENSE)
 
@@ -4451,7 +4478,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### Text 90
+### Text 91
 
 Applies to: fdir 6.5.0 (LICENSE)
 
@@ -4465,7 +4492,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 91
+### Text 92
 
 Applies to: file-entry-cache 8.0.0 (LICENSE)
 
@@ -4493,7 +4520,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 92
+### Text 93
 
 Applies to: flat-cache 4.0.1 (LICENSE)
 
@@ -4521,7 +4548,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 93
+### Text 94
 
 Applies to: flatted 3.4.3 (LICENSE)
 
@@ -4543,9 +4570,9 @@ OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### Text 94
+### Text 95
 
-Applies to: follow-redirects 1.16.0 (LICENSE)
+Applies to: follow-redirects 1.16.3 (LICENSE)
 
 ```text
 Copyright 2014–present Olivier Lalonde <olalonde@gmail.com>, James Talmage <james@talmage.io>, Ruben Verborgh
@@ -4568,7 +4595,7 @@ WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 95
+### Text 96
 
 Applies to: form-data 4.0.6 (License)
 
@@ -4594,7 +4621,7 @@ Copyright (c) 2012 Felix Geisendörfer (felix@debuggable.com) and contributors
  THE SOFTWARE.
 ```
 
-### Text 96
+### Text 97
 
 Applies to: fraction.js 5.3.4 (LICENSE)
 
@@ -4620,35 +4647,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-```
-
-### Text 97
-
-Applies to: fsevents 2.3.3 (LICENSE)
-
-```text
-MIT License
------------
-
-Copyright (C) 2010-2020 by Philipp Dunkel, Ben Noordhuis, Elan Shankar, Paul Miller
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
 ```
 
 ### Text 98
@@ -5405,7 +5403,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 
 ### Text 126
 
-Applies to: lightningcss 1.32.0 (LICENSE); lightningcss-darwin-arm64 1.32.0 (LICENSE)
+Applies to: lightningcss 1.32.0 (LICENSE); lightningcss-win32-x64-msvc 1.32.0 (LICENSE)
 
 ```text
 Mozilla Public License Version 2.0
@@ -6926,33 +6924,6 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### Text 161
 
-Applies to: proxy-from-env 2.1.0 (LICENSE)
-
-```text
-The MIT License
-
-Copyright (C) 2016-2018 Rob Wu <rob@robwu.nl>
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of
-this software and associated documentation files (the "Software"), to deal in
-the Software without restriction, including without limitation the rights to
-use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
-of the Software, and to permit persons to whom the Software is furnished to do
-so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
-FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
-COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
-IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
-CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-```
-
-### Text 162
-
 Applies to: queue-microtask 1.2.3 (LICENSE); run-parallel 1.2.0 (LICENSE)
 
 ```text
@@ -6978,7 +6949,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 163
+### Text 162
 
 Applies to: read-cache 1.0.0 (LICENSE)
 
@@ -7005,7 +6976,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 164
+### Text 163
 
 Applies to: readdirp 3.6.0 (LICENSE)
 
@@ -7033,7 +7004,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 165
+### Text 164
 
 Applies to: require-from-string 2.0.2 (license)
 
@@ -7061,7 +7032,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 166
+### Text 165
 
 Applies to: resolve 1.22.12 (LICENSE)
 
@@ -7089,7 +7060,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 167
+### Text 166
 
 Applies to: reusify 1.1.0 (LICENSE)
 
@@ -7117,7 +7088,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 168
+### Text 167
 
 Applies to: rolldown 1.1.5 (LICENSE)
 
@@ -7149,7 +7120,7 @@ end of terms and conditions
 The licenses of externally maintained libraries from which parts of the Software is derived are listed [here](https://github.com/rolldown/rolldown/blob/main/THIRD-PARTY-LICENSE).
 ```
 
-### Text 169
+### Text 168
 
 Applies to: siginfo 2.0.0 (LICENSE)
 
@@ -7169,7 +7140,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### Text 170
+### Text 169
 
 Applies to: signal-exit 4.1.0 (LICENSE.txt)
 
@@ -7192,7 +7163,7 @@ WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
 ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### Text 171
+### Text 170
 
 Applies to: slice-ansi 4.0.0 (license)
 
@@ -7209,9 +7180,9 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 172
+### Text 171
 
-Applies to: source-map-js 1.2.1 (LICENSE)
+Applies to: source-map-js 1.3.0 (LICENSE)
 
 ```text
 Copyright (c) 2009-2011, Mozilla Foundation and contributors
@@ -7243,7 +7214,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 173
+### Text 172
 
 Applies to: stylelint 16.26.1 (LICENSE)
 
@@ -7270,7 +7241,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 174
+### Text 173
 
 Applies to: sucrase 3.35.1 (LICENSE)
 
@@ -7298,7 +7269,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 175
+### Text 174
 
 Applies to: supports-hyperlinks 3.2.0 (license)
 
@@ -7315,7 +7286,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 176
+### Text 175
 
 Applies to: supports-preserve-symlinks-flag 1.0.0 (LICENSE)
 
@@ -7343,7 +7314,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 177
+### Text 176
 
 Applies to: svg-tags 1.0.0 (LICENSE)
 
@@ -7371,7 +7342,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 178
+### Text 177
 
 Applies to: table 6.9.0 (LICENSE)
 
@@ -7402,7 +7373,7 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 179
+### Text 178
 
 Applies to: tailwindcss 3.4.19 (LICENSE)
 
@@ -7430,7 +7401,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 180
+### Text 179
 
 Applies to: thenify 3.3.1 (LICENSE)
 
@@ -7458,7 +7429,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 181
+### Text 180
 
 Applies to: thenify-all 1.6.0 (LICENSE)
 
@@ -7486,7 +7457,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 182
+### Text 181
 
 Applies to: tinybench 2.9.0 (LICENSE); tinyrainbow 3.2.0 (LICENCE)
 
@@ -7514,7 +7485,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 183
+### Text 182
 
 Applies to: tinyexec 1.2.4 (LICENSE)
 
@@ -7542,7 +7513,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 184
+### Text 183
 
 Applies to: tinyglobby 0.2.17 (LICENSE)
 
@@ -7570,7 +7541,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 185
+### Text 184
 
 Applies to: type-fest 0.20.2 (license)
 
@@ -7586,7 +7557,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 186
+### Text 185
 
 Applies to: update-browserslist-db 1.3.3 (LICENSE)
 
@@ -7613,7 +7584,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 187
+### Text 186
 
 Applies to: uri-js 4.4.1 (LICENSE)
 
@@ -7631,7 +7602,7 @@ THIS SOFTWARE IS PROVIDED BY GARY COURT "AS IS" AND ANY EXPRESS OR IMPLIED WARRA
 The views and conclusions contained in the software and documentation are those of the authors and should not be interpreted as representing official policies, either expressed or implied, of Gary Court.
 ```
 
-### Text 188
+### Text 187
 
 Applies to: util-deprecate 1.0.2 (LICENSE)
 
@@ -7662,7 +7633,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 189
+### Text 188
 
 Applies to: vditor 3.11.2 (LICENSE)
 
@@ -7690,7 +7661,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 190
+### Text 189
 
 Applies to: vite 8.1.5 (LICENSE.md)
 
@@ -9984,7 +9955,7 @@ Repository: https://github.com/websockets/ws
 > CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 191
+### Text 190
 
 Applies to: vitest 4.1.11 (LICENSE.md)
 
@@ -10802,7 +10773,7 @@ Repository: git+https://github.com/websockets/ws.git
 > CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 192
+### Text 191
 
 Applies to: vue-eslint-parser 9.4.3 (LICENSE)
 
@@ -10830,7 +10801,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 193
+### Text 192
 
 Applies to: vue-router 4.6.4 (LICENSE)
 
@@ -10858,7 +10829,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 194
+### Text 193
 
 Applies to: why-is-node-running 2.3.0 (LICENSE)
 
@@ -10886,7 +10857,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 195
+### Text 194
 
 Applies to: write-file-atomic 5.0.1 (LICENSE.md)
 
@@ -10898,7 +10869,7 @@ Permission to use, copy, modify, and/or distribute this software for any purpose
 THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### Text 196
+### Text 195
 
 Applies to: xml-name-validator 4.0.0 (LICENSE.txt)
 
