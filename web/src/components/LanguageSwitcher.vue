@@ -141,4 +141,30 @@ onBeforeUnmount(() => document.removeEventListener("click", handleClickOutside))
   font-size: 1rem;
   line-height: 1;
 }
+
+/* 窄屏（页头空间最紧的一段）把语言切换器收成纯图标，给搜索/通知/隐私/菜单/管理/
+   退出腾出位置。文案用「视觉隐藏」而不是 display: none：按钮的可访问名称仍然来自
+   可见文字本身，语音控制用户念屏幕上那个词就能点到它（WCAG 2.5.3），读屏也依旧播报
+   当前语言，不会退化成「未命名按钮」。 */
+@media (max-width: 560px) {
+  .lang-switcher-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .lang-switcher-btn {
+    min-width: 40px;
+    min-height: 40px;
+    padding: 0 0.5rem;
+    justify-content: center;
+    gap: 0;
+  }
+}
 </style>

@@ -127,7 +127,7 @@ onMounted(() => loadPage(1));
 }
 
 .history-back:hover {
-  border-color: rgb(201 87 126 / 0.6);
+  border-color: rgb(var(--brand-rgb) / 0.6);
   color: var(--text-main);
 }
 
@@ -169,6 +169,6 @@ onMounted(() => loadPage(1));
   margin: 0;
   text-align: center;
   font-size: 0.84rem;
-  color: #dc2626;
+  color: var(--danger);
 }
 </style>

@@ -302,14 +302,20 @@ async function load({ password = "" } = {}) {
   const generation = ++loadGeneration;
   loading.value = true;
   loadError.value = "";
+  // 每次重新拉取都先摘掉"离线数据"标记，成功/失败路径再各自重设：留着上一次
+  // 路由或上一次密码解锁前的时间戳，会让界面显示实时内容却写着离线提示。
+  staleFrom.value = null;
   try {
+    // 封口判据要用它（§7.1）：这份响应的密级只代表「请求发出那一刻」的状态，
+    // 之后用户把内容改成密码保护时，还在途的旧响应必须写不进快照。
+    const requestedAt = Date.now();
     const data = await fetchArticle(route.params.aid, { password });
     if (generation !== loadGeneration) return;
     article.value = data;
-    // 密码保护内容永不落盘（设计 §8 隐私边界）：仅无密码的成功拉取入快照。
+    // 落盘才是只有无密码的成功拉取才做的事（密码保护内容永不落盘，设计 §8 隐私
+    // 边界）；上面的 staleFrom 清零与密码无关，实时数据就不该再挂着离线提示。
     if (!password) {
-      await saveSnapshot(`article:${route.params.aid}`, data);
-      staleFrom.value = null;
+      await saveSnapshot(`article:${route.params.aid}`, data, { issuedAt: requestedAt });
     }
     requiresPassword.value = false;
     accessError.value = "";
@@ -416,8 +422,8 @@ watch(() => route.params.aid, resetForRoute);
   font-weight: 600;
 }
 .status-badge--draft {
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--warning-soft);
+  color: var(--amber-800);
   border: 1px solid #fcd34d;
 }
 
@@ -588,7 +594,7 @@ watch(() => route.params.aid, resetForRoute);
 .loading-spinner {
   width: 36px;
   height: 36px;
-  border: 3px solid rgb(201 87 126 / 0.2);
+  border: 3px solid rgb(var(--brand-rgb) / 0.2);
   border-top-color: var(--brand);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
@@ -629,7 +635,7 @@ watch(() => route.params.aid, resetForRoute);
 }
 .access-error {
   margin: 0;
-  color: #b91c1c;
+  color: var(--red-700);
   font-size: 0.84rem;
 }
 
@@ -674,7 +680,7 @@ watch(() => route.params.aid, resetForRoute);
 .markdown-content :deep(a) {
   color: var(--brand);
   text-decoration: none;
-  border-bottom: 1px solid rgb(201 87 126 / 0.35);
+  border-bottom: 1px solid rgb(var(--brand-rgb) / 0.35);
   transition: all 0.2s;
 }
 
@@ -805,7 +811,7 @@ watch(() => route.params.aid, resetForRoute);
 
 .input-mini:focus {
   border-color: var(--brand);
-  box-shadow: 0 0 0 2px rgb(201 87 126 / 0.14);
+  box-shadow: 0 0 0 2px rgb(var(--brand-rgb) / 0.14);
 }
 
 .text-btn-mini {

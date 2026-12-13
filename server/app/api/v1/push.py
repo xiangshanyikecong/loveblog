@@ -16,6 +16,7 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -49,12 +50,45 @@ from app.services.notification_delivery import (
 router = APIRouter(prefix="/push", tags=["push"])
 
 
+def _serialize_device_cap(db: Session, model, user_id: int) -> None:
+    """Serialize the count-and-insert for one account + destination table.
+
+    On PostgreSQL the default isolation level lets two concurrent
+    registrations both observe a count below the cap and each insert a
+    distinct endpoint/token, so the stored rows can exceed the limit — the
+    uniqueness constraints only guard identical destinations. A transaction
+    advisory lock keyed on table+account makes the second writer wait until
+    the first commits, so its recount sees the new row; the xact lock is
+    released automatically at commit/rollback. SQLite (tests/dev) is
+    single-writer, so the lock is skipped there.
+    """
+    engine = db.get_bind()
+    if engine.dialect.name != "postgresql":
+        return
+    db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"),
+        {"lock_key": f"{model.__tablename__}:{user_id}"},
+    )
+
+
 def _enforce_device_cap(db: Session, model, user_id: int) -> None:
     """Refuse registrations beyond ``push_max_devices_per_user``.
 
     Delivery fans out to every stored destination, so an unbounded table is
     both an amplification vector and an SSRF payload multiplier.
+
+    Rows delivery has already deactivated (expired FCM tokens, unsafe
+    endpoints) no longer stand for a real device, so they are pruned before
+    counting: otherwise an account whose ten tokens expired one by one would
+    keep hitting HTTP 409 on every new registration and push would never
+    recover. The cap stays fully enforced while the stored destinations are
+    still usable.
     """
+    _serialize_device_cap(db, model, user_id)
+    db.query(model).filter(
+        model.user_id == user_id,
+        model.is_active.is_(False),
+    ).delete(synchronize_session=False)
     cap = max(1, int(settings.push_max_devices_per_user))
     current = db.query(model).filter(model.user_id == user_id).count()
     if current >= cap:
@@ -173,9 +207,15 @@ def upsert_push_subscription(
         # deliver attacker-controlled notification content to the victim's
         # device — a ready-made phishing channel.
         if item.user_id != current_user.id:
+            # 机器可读 code：切换账号后浏览器里还留着上一个账号的订阅，客户端若
+            # 只是重试会永远 409。web 端据此注销本地订阅并申请一个全新的，服务端
+            # 的归属保护不变——绝不把他人 endpoint 改绑到当前账号。
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="Push endpoint is already registered to another account",
+                detail={
+                    "code": "push_endpoint_owned_by_other_account",
+                    "message": "Push endpoint is already registered to another account",
+                },
             )
         item.p256dh = payload.keys.p256dh
         item.auth = payload.keys.auth

@@ -32,7 +32,13 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.api.deps import get_current_user
 from app.api.v1.albums import create_album, patch_album, update_album
 from app.api.v1.audit_logs import list_audit_logs
-from app.api.v1.articles import create_article, delete_article, patch_article, update_article
+from app.api.v1.articles import (
+    create_article,
+    delete_article,
+    patch_article,
+    rollback_article_version,
+    update_article,
+)
 from app.api.v1.auth import bootstrap_register, login, register, update_partner, update_visitor
 from app.api.v1.cottage_plans import complete_plan, create_plan, list_plans
 from app.api.v1.cottage_questions import answer_question, create_question, get_today_question
@@ -43,7 +49,7 @@ from app.api.v1.messages import create_message, delete_message, list_messages
 from app.api.v1.recycle_bin import permanently_delete_item
 from app.api.v1.search import search_content
 from app.api.v1.settings import update_settings
-from app.api.v1.timeline import create_comment, list_moments
+from app.api.v1.timeline import create_comment, get_moment, list_memories, list_moments
 from app.api.v1.uploads import _collect_referenced_upload_paths
 from app.core.config import settings
 from app.core.security import create_access_token, get_password_hash
@@ -457,7 +463,9 @@ class AuthFlowRegressionTests(DatabaseTestCase):
 
         token = create_access_token(visitor.uid, session_version=visitor.session_version)
         with self.assertRaises(HTTPException) as auth_ctx:
-            get_current_user(db=self.db, token=token)
+            # get_current_user 现在先过一遍离线队列归属校验，需要真实 Request。
+            # 这里不带 X-Offline-Owner 头，校验直通，断言的仍是封号账号返回 401。
+            get_current_user(request=_make_request(), db=self.db, token=token)
         self.assertEqual(auth_ctx.exception.status_code, 401)
 
     def test_update_visitor_keeps_ban_flags_in_sync(self) -> None:
@@ -1162,11 +1170,11 @@ class ContentProtectionRegressionTests(DatabaseTestCase):
             aid=created.aid,
             payload=ArticleCreateRequest(
                 title="Blocky article v2",
-                # 第一个 block 回传服务端签发的 bid：作者归属保留路径；
-                # 第二个不带 bid：按新块处理。
+                # 第一个 block 回传服务端签发的 bid：作者归属重算到当前用户，
+                # bid 认回原值；第二个不带 bid：按新块处理，服务端签发新标识。
                 blocks=[
-                    ArticleBlockCreateRequest(bid=created.blocks[0].bid, content="第一段改"),
-                    ArticleBlockCreateRequest(content="新增段"),
+                    ArticleBlockCreateRequest(bid=created.blocks[0].bid, content="第一段改", sort_order=0),
+                    ArticleBlockCreateRequest(content="新增段", sort_order=1),
                 ],
             ),
             db=self.db,
@@ -1176,7 +1184,271 @@ class ContentProtectionRegressionTests(DatabaseTestCase):
         )
         self.assertEqual(updated.title, "Blocky article v2")
         self.assertEqual([b.content for b in updated.blocks], ["第一段改", "新增段"])
-        # 设计语义：bid 只用于匹配旧块的作者归属，PUT 是全文重写、会签发新 bid。
+        # 设计语义：bid 是段落的稳定标识。PUT 虽然全文重写，匹配上的段落必须保留
+        # 原 bid，否则客户端每保存一次就找不到"哪一段是哪一段"（协作高亮、离线
+        # 草稿对齐、评论锚点都按 bid 记账）。没匹配上的才签发新值。
+        self.assertEqual(updated.blocks[0].bid, created.blocks[0].bid)
+        self.assertNotEqual(updated.blocks[1].bid, created.blocks[1].bid)
+
+    def test_article_update_without_bid_keeps_each_block_author(self) -> None:
+        # Web 编辑器提交的是拍平后的 markdown，段落里没有 bid。若 PUT 一律把每个块归给
+        # 当前保存者，作者一次普通保存就会抹掉伴侣那一段的署名，协作标记也跟着失真。
+        # 服务端得能为"不带 bid 的现有客户端"保住作者：逐字相同的段落沿用原行。
+        author = self.create_user(username="bidless_author", role=UserRole.partner_a, nickname="Author")
+        partner = self.create_user(username="bidless_partner", role=UserRole.partner_b, nickname="Partner")
+        created = create_article(
+            payload=ArticleCreateRequest(
+                title="Shared draft",
+                partner_can_edit=True,
+                blocks=[ArticleBlockCreateRequest(content="作者写的段落", sort_order=0)],
+            ),
+            db=self.db,
+            current_user=author,
+        )
+
+        # 伴侣追加一段（回传时同样不带 bid）：旧段落仍是作者的，新段落归伴侣。
+        partner_saved = update_article(
+            aid=created.aid,
+            payload=ArticleCreateRequest(
+                title="Shared draft",
+                blocks=[
+                    ArticleBlockCreateRequest(content="作者写的段落", sort_order=0),
+                    ArticleBlockCreateRequest(content="伴侣写的段落", sort_order=1),
+                ],
+            ),
+            db=self.db,
+            current_user=partner,
+            response=Response(),
+            if_match=str(created.version),
+        )
+        self.assertEqual(
+            [b.author_uid for b in partner_saved.blocks], [author.uid, partner.uid]
+        )
+        partner_bids = [b.bid for b in partner_saved.blocks]
+
+        # 作者随后保存，把新段落改成自己的话：伴侣那段没动，署名必须留着，
+        # bid 也必须是同一批（客户端拿它做锚点）。
+        author_saved = update_article(
+            aid=created.aid,
+            payload=ArticleCreateRequest(
+                title="Shared draft v3",
+                blocks=[
+                    ArticleBlockCreateRequest(content="作者写的段落", sort_order=0),
+                    ArticleBlockCreateRequest(content="伴侣写的段落", sort_order=1),
+                    ArticleBlockCreateRequest(content="作者新增段", sort_order=2),
+                ],
+            ),
+            db=self.db,
+            current_user=author,
+            response=Response(),
+            if_match=str(partner_saved.version),
+        )
+        self.assertEqual(
+            [b.author_uid for b in author_saved.blocks], [author.uid, partner.uid, author.uid]
+        )
+        self.assertEqual([b.bid for b in author_saved.blocks][:2], partner_bids)
+
+        # 真正改写伴侣那一段时，署名要落到当前用户（不能靠"内容相似"替别人保留）。
+        rewritten = update_article(
+            aid=created.aid,
+            payload=ArticleCreateRequest(
+                title="Shared draft v4",
+                blocks=[
+                    ArticleBlockCreateRequest(content="作者写的段落", sort_order=0),
+                    ArticleBlockCreateRequest(content="作者替伴侣改了这一段", sort_order=1),
+                    ArticleBlockCreateRequest(content="作者新增段", sort_order=2),
+                ],
+            ),
+            db=self.db,
+            current_user=author,
+            response=Response(),
+            if_match=str(author_saved.version),
+        )
+        self.assertEqual(
+            [b.author_uid for b in rewritten.blocks], [author.uid, author.uid, author.uid]
+        )
+
+    def test_article_update_reuses_each_bid_at_most_once(self) -> None:
+        # bid 在全表唯一。payload 里重复回传同一个 bid、或回传别篇文章的 bid 时，
+        # 一律认回去会直接撞 unique 约束（500），或把别篇段落的标识搬到本篇来。
+        partner = self.create_user(username="bid_reuse", role=UserRole.partner_a, nickname="Bid Reuse")
+        created = create_article(
+            payload=ArticleCreateRequest(
+                title="Bid reuse",
+                blocks=[ArticleBlockCreateRequest(content="唯一段", sort_order=0)],
+            ),
+            db=self.db,
+            current_user=partner,
+        )
+        other = create_article(
+            payload=ArticleCreateRequest(
+                title="Other article",
+                blocks=[ArticleBlockCreateRequest(content="别篇段落", sort_order=0)],
+            ),
+            db=self.db,
+            current_user=partner,
+        )
+        original_bid = created.blocks[0].bid
+        foreign_bid = other.blocks[0].bid
+
+        updated = update_article(
+            aid=created.aid,
+            payload=ArticleCreateRequest(
+                title="Bid reuse v2",
+                blocks=[
+                    ArticleBlockCreateRequest(bid=original_bid, content="第一段", sort_order=0),
+                    ArticleBlockCreateRequest(bid=original_bid, content="同一 bid 重复提交", sort_order=1),
+                    ArticleBlockCreateRequest(bid=foreign_bid, content="别篇的标识", sort_order=2),
+                ],
+            ),
+            db=self.db,
+            current_user=partner,
+            response=Response(),
+            if_match=str(created.version),
+        )
+        self.assertEqual([b.sort_order for b in updated.blocks], [0, 1, 2])
+        bids = [b.bid for b in updated.blocks]
+        self.assertEqual(len(set(bids)), 3, "同一个 bid 最多复用一次")
+        self.assertEqual(bids[0], original_bid)
+        self.assertNotIn(foreign_bid, bids, "别篇文章的 bid 不能被本篇认走")
+        # 别篇那一行原封不动：全局唯一标识不会因为一次 PUT 就搬家。
+        # create_article 返回的是响应对象（只有 aid），行主键要从库里查回去比对。
+        foreign_block = self.db.query(ArticleBlock).filter(ArticleBlock.bid == foreign_bid).first()
+        self.assertIsNotNone(foreign_block, "别篇段落的行不能被本篇的 PUT 删掉")
+        foreign_owner = self.db.query(Article).filter(Article.id == foreign_block.article_id).first()
+        self.assertEqual(foreign_owner.aid, other.aid)
+
+    def test_article_update_reserves_explicit_bid_before_content_fallback(self) -> None:
+        # 同一次 PUT 里先提交一个不带 bid、内容逐字等于旧段落 X 的块，再提交一个
+        # bid=X 的修改块：内容回退匹配必须把 X 留给显式回传的那一块，否则 X 的锚点
+        # 被前一块抢走，客户端指向 X 的评论/高亮/离线草稿全部错位。
+        author = self.create_user(username="bid_priority_author", role=UserRole.partner_a, nickname="A")
+        editor = self.create_user(username="bid_priority_editor", role=UserRole.partner_b, nickname="B")
+        created = create_article(
+            payload=ArticleCreateRequest(
+                title="Anchor priority",
+                partner_can_edit=True,
+                blocks=[
+                    ArticleBlockCreateRequest(content="甲段", sort_order=0),
+                    ArticleBlockCreateRequest(content="乙段", sort_order=1),
+                ],
+            ),
+            db=self.db,
+            current_user=author,
+        )
+        first_bid = created.blocks[0].bid
+        second_bid = created.blocks[1].bid
+
+        updated = update_article(
+            aid=created.aid,
+            payload=ArticleCreateRequest(
+                title="Anchor priority v2",
+                blocks=[
+                    ArticleBlockCreateRequest(content="甲段", sort_order=0),
+                    ArticleBlockCreateRequest(bid=first_bid, content="甲段改", sort_order=1),
+                    ArticleBlockCreateRequest(content="乙段", sort_order=2),
+                ],
+            ),
+            db=self.db,
+            current_user=editor,
+            response=Response(),
+            if_match=str(created.version),
+        )
+        clone = [b for b in updated.blocks if b.content == "甲段"]
+        moved = [b for b in updated.blocks if b.content == "甲段改"]
+        kept = [b for b in updated.blocks if b.content == "乙段"]
+        self.assertEqual((len(clone), len(moved), len(kept)), (1, 1, 1))
+        self.assertEqual(moved[0].bid, first_bid, "显式回传的 bid 必须被认回")
+        self.assertNotEqual(clone[0].bid, first_bid, "逐字相同的无 bid 块不能顶掉显式锚点")
+        # 无 bid 又不撞显式标识的未改动段落，仍然靠内容匹配保住原 bid 与原作者。
+        self.assertEqual(kept[0].bid, second_bid)
+        self.assertEqual(kept[0].author_uid, author.uid)
+
+    def test_article_duplicate_bid_does_not_copy_the_original_author(self) -> None:
+        # 同一个旧 bid 被回传两次、内容都没改：只有第一块真正继承了旧段落，第二块
+        # 领的是新标识，也就不能挂着旧段落的作者署名——否则凭空多出的一段会被记成
+        # 伴侣写的，collaborator_uids 与逐段署名一起被污染。
+        author = self.create_user(username="dup_bid_author", role=UserRole.partner_a, nickname="A")
+        editor = self.create_user(username="dup_bid_editor", role=UserRole.partner_b, nickname="B")
+        created = create_article(
+            payload=ArticleCreateRequest(
+                title="Duplicate bid",
+                partner_can_edit=True,
+                blocks=[ArticleBlockCreateRequest(content="同一段", sort_order=0)],
+            ),
+            db=self.db,
+            current_user=author,
+        )
+        old_bid = created.blocks[0].bid
+
+        updated = update_article(
+            aid=created.aid,
+            payload=ArticleCreateRequest(
+                title="Duplicate bid v2",
+                blocks=[
+                    ArticleBlockCreateRequest(bid=old_bid, content="同一段", sort_order=0),
+                    ArticleBlockCreateRequest(bid=old_bid, content="同一段", sort_order=1),
+                ],
+            ),
+            db=self.db,
+            current_user=editor,
+            response=Response(),
+            if_match=str(created.version),
+        )
+        blocks = sorted(updated.blocks, key=lambda b: b.sort_order)
+        self.assertEqual(len({b.bid for b in blocks}), 2, "重复 bid 的第二块必须领新标识")
+        self.assertEqual(blocks[0].bid, old_bid)
+        self.assertEqual([b.author_uid for b in blocks], [author.uid, editor.uid])
+
+    def test_article_rollback_demotes_a_previously_public_cover_reference(self) -> None:
+        # /uploads 的"可进共享缓存"判定只看上传引用自带的 visibility，不回查文章。
+        # 所以回滚这条路径也必须同步引用：从公开版本回滚到私密版本后，封面若还留着
+        # public，服务端会给一张已经不再公开的图签公开缓存证明，Service Worker 就把
+        # 它长期留在本机。
+        author = self.create_user(username="rollback_ref_author", role=UserRole.partner_a, nickname="A")
+        created = create_article(
+            payload=ArticleCreateRequest(
+                title="Rollback refs",
+                visibility=ContentVisibility.private,
+                cover_url="/uploads/rollback-cover.jpg",
+                blocks=[ArticleBlockCreateRequest(content="第一段", sort_order=0)],
+            ),
+            db=self.db,
+            current_user=author,
+        )
+        update_article(
+            aid=created.aid,
+            payload=ArticleCreateRequest(
+                title="Rollback refs",
+                visibility=ContentVisibility.public,
+                cover_url="/uploads/rollback-cover.jpg",
+                blocks=[ArticleBlockCreateRequest(content="第一段", sort_order=0)],
+            ),
+            db=self.db,
+            current_user=author,
+            response=Response(),
+            if_match=str(created.version),
+        )
+        self.db.expire_all()
+        cover_ref = (
+            self.db.query(UploadReference)
+            .filter_by(file_path="/uploads/rollback-cover.jpg", content_kind="article")
+            .one()
+        )
+        self.assertEqual(cover_ref.visibility, ContentVisibility.public.value)
+
+        rollback_article_version(aid=created.aid, version=1, db=self.db, current_user=author)
+        self.db.expire_all()
+        cover_ref = (
+            self.db.query(UploadReference)
+            .filter_by(file_path="/uploads/rollback-cover.jpg", content_kind="article")
+            .one()
+        )
+        self.assertEqual(
+            cover_ref.visibility,
+            ContentVisibility.private.value,
+            "回滚到私密版本后封面引用不能再是 public，否则会被当作公开缓存",
+        )
 
     def test_article_versions_keep_password_protection_data_but_hide_hash_in_response(self) -> None:
         partner = self.create_user(username="article_history", role=UserRole.partner_a, nickname="Article History")
@@ -1539,6 +1811,41 @@ class TimelineRegressionTests(DatabaseTestCase):
         self.assertEqual(comment.target_type, CommentTargetType.moment)
         self.assertEqual(comment.target_id, moment.mid)
 
+    def test_single_moment_get_returns_comment_tree_and_enforces_visibility(self) -> None:
+        # 离线写队列在幂等冲突后要复查"赢家那条评论到底在不在"，走的是
+        # GET /v1/timeline/<mid>（见 web/src/lib/offline/outbox.js 的
+        # completeResolvedComment）。这条路由必须真的存在、必须带评论树，而且可见性
+        # 要与时间轴列表同源——不能为了"复查一下"开出一个能越权读评论的口子。
+        author = self.create_user(username="moment_get_author", role=UserRole.partner_a, nickname="Get Author")
+        visitor = self.create_user(username="moment_get_visitor", role=UserRole.visitor, nickname="Get Visitor")
+        moment = Moment(
+            author_id=author.id,
+            content="partners only moment",
+            media_urls=[],
+            visibility=MomentVisibility.partners_only,
+        )
+        self.db.add(moment)
+        self.db.commit()
+        self.db.refresh(moment)
+        create_comment(
+            mid=moment.mid,
+            payload=CommentCreateRequest(content="评论正文"),
+            db=self.db,
+            current_user=author,
+        )
+
+        seen = get_moment(mid=moment.mid, db=self.db, current_user=author)
+        self.assertEqual(seen.mid, moment.mid)
+        self.assertEqual([c.content for c in seen.comments], ["评论正文"])
+
+        # 读不到就是 404，不是"200 但评论为空"：后者会把"这条动态存在"泄露出去。
+        with self.assertRaises(HTTPException) as ctx:
+            get_moment(mid=moment.mid, db=self.db, current_user=visitor)
+        self.assertEqual(ctx.exception.status_code, 404)
+
+        # 路径参数路由不能把 /memories 吞成一条 mid（声明顺序回归）。
+        self.assertIsInstance(list_memories(db=self.db, current_user=author), list)
+
     def test_list_moments_pushes_visibility_and_pagination_to_sql(self) -> None:
         author = self.create_user(username="timeline_admin", role=UserRole.partner_a, nickname="Timeline Admin")
 
@@ -1788,12 +2095,27 @@ class FrontendRegressionTests(unittest.TestCase):
 
     def test_auth_store_clears_state_on_logout_and_unauthorized(self) -> None:
         auth_store = (self.PROJECT_ROOT / "web" / "src" / "stores" / "auth.js").read_text(encoding="utf-8")
-        self.assertIn("setUnauthorizedHandler(clearAuthState)", auth_store)
-        self.assertIn("clearAuthState({ disposeResources: true })", auth_store)
+        self.assertIn(
+            "setUnauthorizedHandler(() => clearAuthState({ wipeOffline: false }))",
+            auth_store,
+        )
+        # 全局 401 属于被动过期：直接传 clearAuthState 会按默认参数把离线写队列和
+        # 草稿一起清掉，而这些正是用户重新登录后最想保住的内容。默认参数本身也要
+        # 站在保数据这一侧——漏传 wipeOffline 的调用方等同于被动清场，不该删库。
+        self.assertNotIn("setUnauthorizedHandler(clearAuthState)", auth_store)
+        self.assertIn("wipeOffline = false } = {}", auth_store)
+        self.assertIn("if (wipeOffline) {", auth_store)
+        # 下面比的是完整调用文本而不是 `disposeResources` 那一小截：显式登出那次
+        # 必须带上 `wipeOffline: true`，自 a118f6a 起源码里已没有只带 disposeResources
+        # 的写法。
+        self.assertIn("clearAuthState({ disposeResources: true, wipeOffline: true })", auth_store)
         self.assertIn('localStorage.setItem(LOGOUT_PENDING_KEY, "true")', auth_store)
         self.assertIn("pendingLogoutPromise = logoutApi()", auth_store)
         self.assertLess(
-            auth_store.index("clearAuthState({ disposeResources: true })", auth_store.index("async function logout()")),
+            auth_store.index(
+                "clearAuthState({ disposeResources: true, wipeOffline: true })",
+                auth_store.index("async function logout()"),
+            ),
             auth_store.index("return retryPendingLogout()", auth_store.index("async function logout()")),
         )
         self.assertIn("return true", auth_store)

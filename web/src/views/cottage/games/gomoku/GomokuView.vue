@@ -308,9 +308,9 @@ onBeforeUnmount(() => {
 .head-row h2 { margin: 0; font-size: 1.15rem; }
 .back-link { color: var(--text-soft); text-decoration: none; font-size: 0.86rem; }
 .ghost-btn {
-  border: 1px solid rgb(201 87 126 / 0.5);
+  border: 1px solid rgb(var(--brand-rgb) / 0.5);
   background: rgba(255, 255, 255, 0.6);
-  color: var(--mint);
+  color: var(--mint-deep);
   border-radius: 999px;
   padding: 0.34rem 0.85rem;
   font-size: 0.8rem;
@@ -335,8 +335,8 @@ onBeforeUnmount(() => {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .player-card.active {
-  border-color: rgb(201 87 126 / );
-  box-shadow: 0 6px 16px rgb(201 87 126 / );
+  border-color: rgb(var(--brand-rgb) / 0.8);
+  box-shadow: 0 6px 16px rgb(var(--brand-rgb) / 0.25);
 }
 .seat-dot {
   width: 18px;
@@ -372,7 +372,7 @@ onBeforeUnmount(() => {
   background: #cbd5e1;
   display: inline-block;
 }
-.online-dot.on { background: #34d399; }
+.online-dot.on { background: var(--emerald-400); }
 .player-sub { margin: 0; font-size: 0.74rem; color: var(--text-soft); }
 .vs { font-weight: 700; color: var(--text-soft); font-size: 0.8rem; }
 
@@ -383,7 +383,7 @@ onBeforeUnmount(() => {
   color: var(--text-soft);
 }
 .status-line.your-turn { color: var(--brand); font-weight: 600; }
-.status-line.win { color: #16a34a; font-weight: 700; }
+.status-line.win { color: var(--success); font-weight: 700; }
 
 .board-wrap { padding: 1rem; }
 .extras-wrap { padding: 0.9rem 1rem 1.1rem; }
@@ -404,7 +404,7 @@ onBeforeUnmount(() => {
 .primary-btn {
   background: var(--brand-strong);
   color: #fff;
-  box-shadow: 0 8px 16px rgb(201 87 126 / 0.3);
+  box-shadow: 0 8px 16px rgb(var(--brand-rgb) / 0.3);
 }
 .danger-btn {
   background: rgba(255, 255, 255, 0.7);

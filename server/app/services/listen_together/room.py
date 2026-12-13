@@ -339,6 +339,9 @@ def _apply_event_unlocked(
 
         if type_ == "PLAY":
             position_ms = _safe_int(payload.get("position_ms"))
+            # 广播归一化后的值，保持与 Redis 存储一致（"1e4" 会被 web 端读成 10000，
+            # 而存储的是 0，导致各端进度分叉）。
+            broadcast_payload["position_ms"] = position_ms
             song_id = str(payload.get("song_id") or "")
             # Store song_meta in Redis if provided (for better state recovery)
             song_meta_json = ""
@@ -370,6 +373,7 @@ def _apply_event_unlocked(
             )
         elif type_ == "PAUSE":
             position_ms = _safe_int(payload.get("position_ms"))
+            broadcast_payload["position_ms"] = position_ms
             redis_client.hset(
                 ROOM_CURRENT,
                 mapping={
@@ -381,6 +385,7 @@ def _apply_event_unlocked(
             )
         elif type_ == "SEEK":
             position_ms = _safe_int(payload.get("position_ms"))
+            broadcast_payload["position_ms"] = position_ms
             redis_client.hset(
                 ROOM_CURRENT,
                 mapping={
@@ -465,6 +470,9 @@ def _apply_event_unlocked(
                 # expects to play next); instead we reject the append at the
                 # boundary and tell the partner their track was dropped. The
                 # trim first also shrinks a legacy queue that predates the cap.
+                # 约定：被拒绝的 QUEUE_APPEND 事件仍会广播（便于两端对齐队列），
+                # 但调用方必须以 payload["queue_full"] 判定是否真正入队，
+                # 例如 play_playlist 只统计被接受的追加。
                 _trim_queue(redis_client)
                 if _queue_length(redis_client) >= MAX_QUEUE_LENGTH:
                     broadcast_payload["queue_full"] = True

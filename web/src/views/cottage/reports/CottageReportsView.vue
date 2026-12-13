@@ -231,13 +231,13 @@ onMounted(load);
 }
 .mood-row strong {
   margin-left: auto;
-  color: var(--mint);
+  color: var(--mint-deep);
 }
 .kind-pill {
   flex: 0 0 auto;
   border-radius: 999px;
   padding: 0.18rem 0.55rem;
-  background: rgb(201 87 126 / 0.12);
+  background: rgb(var(--brand-rgb) / 0.12);
   color: var(--brand-strong);
   font-size: 0.72rem;
 }

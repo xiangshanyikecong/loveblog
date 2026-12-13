@@ -105,7 +105,8 @@ import { useI18n } from "vue-i18n";
 import { CircleCheck, LogIn } from "@lucide/vue";
 import { api } from "../lib/api";
 import { parseError } from "../utils/helpers";
-import { useAuth } from "../stores/auth";
+import { previousAccountUid, rememberLastUid, useAuth, wipeAfterAccountSwitch } from "../stores/auth";
+import { resumeOutboxAfterAuth } from "../lib/offline/outbox";
 
 const { t } = useI18n();
 const showMessage = inject("showMessage");
@@ -142,7 +143,13 @@ async function completeLogin(payload) {
   //
   // 代价是 /me 失败时草稿暂时落到匿名 key。这比串账号安全：匿名 key 的内容
   // 不会被当成别人的。等 /me 成功后再写回正确 uid。
+  // 摘 key 之前先把旧 uid 抄下来：会话过期后的"同一个人重新登录"必须保住他还没
+  // 同步出去的队列与草稿（§6.2），只有确认换了别人才清库（下面的 wipeAfterAccountSwitch）。
+  // 用 previousAccountUid() 而不是直接读 love_uid：A 的会话被动过期时 love_uid 已被删，
+  // 那份标识只剩 love_last_uid，直接读 love_uid 会让"过期后换人登录"认不出换过人。
+  let previousUid = null;
   try {
+    previousUid = previousAccountUid();
     window.localStorage.removeItem("love_outbox_uid");
     window.localStorage.removeItem("love_uid");
   } catch (_) {
@@ -155,12 +162,22 @@ async function completeLogin(payload) {
     if (me?.data?.uid) {
       window.localStorage.setItem("love_uid", me.data.uid);
       window.localStorage.setItem("love_outbox_uid", me.data.uid);
+      rememberLastUid(me.data.uid);
+      // 换了人 = 这台电脑上的隐私边界重新生效，主动登出之外唯一允许清库的一条路。
+      wipeAfterAccountSwitch(previousUid, me.data.uid);
     }
   } catch (_) {
     // uid 不是登录的硬性依赖；拿不到时草稿退回匿名 key，不阻塞登录。
     // 两个 key 都保持为空：队列项一律不派发（见 outbox.belongsToCurrentAccount），
     // 宁可暂不同步，也不能把上一个账号的内容用当前会话提交。
   }
+
+  // 重新登录成功就是"解除 401 暂停"的唯一时机：光把会话救回来不会自动
+  // 恢复重放——authPaused 之前只有队列面板的「立即同步」会清除，用户被动
+  // 过期后重新登录，队列会一直显示暂停、每轮 flush 直接返回。
+  // 换账号也走这里：归属校验（belongsToCurrentAccount）在派发时逐条把关，
+  // 别人的队列项不会用当前会话发出去，只是不再整体卡住。
+  resumeOutboxAfterAuth();
 
   showMessage(canManageContent.value ? t("auth.loginSuccess") : t("auth.loginSuccessLimited"));
 
@@ -279,7 +296,7 @@ async function handleLogout() {
   border: 1px solid var(--mint-soft);
   padding: 0.8rem 1rem;
   font-size: 0.88rem;
-  color: var(--mint);
+  color: var(--mint-deep);
   font-weight: 500;
   text-align: center;
 }
@@ -292,7 +309,7 @@ async function handleLogout() {
 
 .totp-hint {
   font-size: 0.82rem;
-  color: var(--text-muted, #6b7280);
+  color: var(--text-soft);
   line-height: 1.55;
   margin: 0 0 0.2rem;
 }
@@ -310,12 +327,12 @@ async function handleLogout() {
 .recovery-form {
   margin-top: 0.6rem;
   padding-top: 0.9rem;
-  border-top: 1px dashed var(--border-color, rgba(0, 0, 0, 0.08));
+  border-top: 1px dashed var(--border-subtle);
 }
 
 .recovery-hint {
   font-size: 0.82rem;
-  color: var(--text-muted, #6b7280);
+  color: var(--text-soft);
   line-height: 1.55;
   margin: 0 0 0.2rem;
 }

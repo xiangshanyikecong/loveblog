@@ -273,7 +273,7 @@ async function handleLogout() {
 .text-btn {
   background: transparent;
   border: none;
-  color: #ef4444;
+  color: var(--red-500);
   cursor: pointer;
   font-weight: 500;
 }

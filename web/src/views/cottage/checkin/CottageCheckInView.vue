@@ -98,7 +98,7 @@ onMounted(loadLatest);
 }
 
 .cottage-checkin-history:hover {
-  border-color: rgb(201 87 126 / 0.6);
+  border-color: rgb(var(--brand-rgb) / 0.6);
   color: var(--text-main);
 }
 </style>

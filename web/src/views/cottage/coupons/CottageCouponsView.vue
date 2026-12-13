@@ -259,7 +259,7 @@ onMounted(load);
 }
 .cp-icon-pick:hover { transform: translateY(-2px); }
 .cp-icon-pick.active {
-  border-color: rgb(201 87 126 / 0.7);
+  border-color: rgb(var(--brand-rgb) / 0.7);
   background: rgba(167, 139, 250, 0.18);
 }
 .min-h-16 { min-height: 4rem; resize: vertical; }
@@ -275,7 +275,7 @@ onMounted(load);
   cursor: pointer;
 }
 .cp-tab.active {
-  border-color: rgb(201 87 126 / 0.6);
+  border-color: rgb(var(--brand-rgb) / 0.6);
   background: var(--brand-soft);
   color: var(--text-main);
   font-weight: 600;
@@ -321,7 +321,7 @@ onMounted(load);
   font-size: 0.76rem;
   color: var(--text-soft);
 }
-.cp-used-text { color: #16a34a; }
+.cp-used-text { color: var(--success); }
 .cp-card-actions {
   flex: 0 0 auto;
   display: flex;

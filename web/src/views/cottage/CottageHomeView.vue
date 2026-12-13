@@ -512,7 +512,12 @@ onBeforeUnmount(() => {
   text-decoration: none;
   color: var(--brand-strong);
   background: var(--brand-soft);
-  border: 1px solid #efc3d1;
+  border: 1px solid rgb(var(--brand-rgb) / 0.35);
+}
+
+/* 改版前这里靠位移+投影做反馈，换成令牌后至少保留一次可感知的悬停变化。 */
+.cottage-reminder-btn:hover {
+  background: rgb(var(--brand-rgb) / 0.14);
 }
 
 .link-peer {
@@ -560,7 +565,7 @@ onBeforeUnmount(() => {
   font-size: 0.78rem;
   color: var(--text-soft);
 }
-.link-status.online { color: var(--mint); }
+.link-status.online { color: var(--mint-deep); }
 .link-clock {
   margin: 0.1rem 0 0;
   display: flex;
@@ -725,7 +730,7 @@ onBeforeUnmount(() => {
   display: grid;
   place-items: center;
   border-radius: 8px;
-  color: var(--mint);
+  color: var(--mint-deep);
   background: var(--mint-soft);
 }
 .cottage-row-copy {

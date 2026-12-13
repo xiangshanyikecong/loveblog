@@ -101,7 +101,8 @@
     "networkError": "Cannot connect to server, please check the URL or make sure the service is running",
     "requestTimeout": "Request timed out, please try again later",
     "genericError": "Operation failed, please try again later",
-    "genericRetryError": "Operation failed, please check and try again"
+    "genericRetryError": "Operation failed, please check and try again",
+    "outboxQueued": "Queued for offline sync — it will be sent automatically once you are back online"
   },
   "auth": {
     "logoutSuccess": "Logged out",
@@ -132,14 +133,10 @@
   },
   "layout": {
     "appName": "Love Journal",
-    "appSubtitle": "LOVE JOURNAL",
-    "heroKicker": "A private space just for the two of you",
-    "heroTitle": "Keep your everyday love stories here",
-    "heroDesc": "Save the days worth looking back on with diaries, albums, and memories."
+    "appSubtitle": "LOVE JOURNAL"
   },
   "dashboard": {
     "greetingSub": "Welcome back to your private little world",
-    "togetherDays": "We've been together for {n} days",
     "titlePartner": "Our Home",
     "titleGuest": "Overview",
     "introPartner": "Record your little moments and jump back to what's happening anytime.",
@@ -158,19 +155,6 @@
     "hours": "hrs",
     "minutes": "min",
     "seconds": "sec",
-    "focusTitle": "Quick Links",
-    "focusContentLabel": "Stories",
-    "focusContentTitle": "Diaries & Albums",
-    "focusContentDesc": "Write, browse, and organize shared memories.",
-    "focusMemoriesLabel": "Memories",
-    "focusMemoriesTitle": "Anniversaries & Timeline",
-    "focusMemoriesDesc": "View important dates and leave words for the future.",
-    "focusMessagesLabel": "Interact",
-    "focusMessagesTitle": "Messages & Notifications",
-    "focusMessagesDesc": "Quickly jump back to what's happening.",
-    "focusCottageLabel": "Cottage",
-    "focusCottageTitle": "Just for You Two",
-    "focusCottageDesc": "Check-ins, listen together, and your private space.",
     "recentEventsTitle": "Recent Anniversaries",
     "eventImportant": "Important",
     "eventYearly": "Yearly",
@@ -200,7 +184,6 @@
   },
   "cottage": {
     "hub": "Our Cottage",
-    "heroDesc": "This is a private space just for the two of you. Pick something to start with.",
     "noPartner": "No partner yet",
     "onlineStatus": "In the cottage · Online",
     "offlineStatus": "Offline · They'll be notified of your interactions",
@@ -307,10 +290,6 @@
     "pickupReminderCreated": "Pickup reminder added (1 hour before arrival)"
   },
   "events": {
-    "tabAriaLabel": "Memories module navigation",
-    "tabMemories": "Memories",
-    "tabTimeline": "Timeline",
-    "tabCapsules": "Time Capsule",
     "timelineTitle": "Anniversary Timeline",
     "refresh": "Refresh",
     "titlePlaceholder": "Event title",
@@ -325,10 +304,8 @@
     "createSuccess": "Event created successfully"
   },
   "articles": {
-    "tabAriaLabel": "Content module navigation",
     "tabArticles": "Articles",
     "tabAlbums": "Albums",
-    "tabSearch": "Search",
     "publishedTab": "Published",
     "draftsTab": "Drafts",
     "newDraftTitle": "New Draft",
@@ -380,10 +357,8 @@
     "articlePublished": "Article published successfully"
   },
   "albums": {
-    "tabAriaLabel": "Content module navigation",
     "tabArticles": "Articles",
     "tabAlbums": "Albums",
-    "tabSearch": "Search",
     "title": "Albums",
     "refresh": "Refresh",
     "titlePlaceholder": "Album title",
@@ -419,9 +394,6 @@
     "createSuccess": "Album created successfully"
   },
   "messages": {
-    "tabAriaLabel": "Interaction module navigation",
-    "tabMessages": "Messages",
-    "tabNotifications": "Notifications",
     "messageBoard": "Message Board"
   },
   "cottageVault": {
@@ -751,7 +723,6 @@
     "deletedToast": "Deleted"
   },
   "notifications": {
-    "navLabel": "Interaction module navigation",
     "title": "Notification Center",
     "desc": "Comments, mentions, anniversary reminders, and backup results are all gathered here.",
     "unreadOnly": "Unread only",
@@ -1278,6 +1249,16 @@
     "back": "Back",
     "titlePlaceholder": "Enter article title...",
     "unsaved": "● Unsaved",
+    "localDraftFound": "Found a local draft that never reached the server ({time}). Restore it?",
+    "localDraftHint": "Saved on this device only, not yet synced to the server",
+    "localSaved": "Saved locally {time}",
+    "draftNotStored": "No local draft for this article",
+    "draftNotStoredHint": "Password-protected or encrypted content is never written to this device: closing the editor without saving loses these changes.",
+    "restore": "Restore draft",
+    "discard": "Delete draft (cannot be undone)",
+    "localDraftsFound": "Found {count} local drafts that never reached the server. Continue editing one of them?",
+    "keepWritingNewDraft": "Keep writing a new one",
+    "untitledDraft": "(Untitled draft)",
     "saved": "✓ Saved",
     "settings": "Settings",
     "saving": "Saving...",
@@ -1320,8 +1301,11 @@
     "saveSuccess": "Saved successfully!",
     "reloadAborted": "Local changes discarded, reloading the latest version.",
     "conflictCancelled": "Save cancelled: version conflict.",
+    "conflictStaleRetry": "The editor changed while the conflict dialog was open, so the overwrite was not retried. Check the current article and save again.",
+    "reloadStaleAborted": "The editor changed while the conflict dialog was open, so nothing was reloaded. Check the current article and try again.",
     "saveFailed": "Save failed, please try again later",
     "saveFailedWithReason": "Save failed: {reason}",
+    "saveQueuedNotice": "Added to the sync queue; it will be replayed in order once you are back online. Until then this device still holds the only copy.",
     "conflictMessage": "This article was updated while you were editing (v{expected} -> v{current}).\nPlease choose how to proceed:\n· Overwrite: Replace their changes with yours (their changes will be lost)\n· Reload: Discard your unsaved changes and reload the latest version\n· Cancel: Keep editing and save later",
     "overwrite": "Overwrite",
     "reload": "Reload",
@@ -1475,6 +1459,7 @@
     "encryptFailed": "Encryption failed, message not sent",
     "chatLocked": "Encrypted chat is locked, please enter the passphrase to unlock first",
     "futureSent": "Written to the future, will appear automatically at {time}",
+    "textTooLong": "Message is longer than {limit} characters, please shorten it before sending",
     "voiceFutureSent": "Voice sent to the future, will appear automatically at {time}",
     "imageFutureSent": "Image sent to the future, will appear automatically at {time}",
     "recordingUnsupported": "Your browser doesn't support recording. Please upload a voice file instead.",
@@ -1486,7 +1471,10 @@
     "e2eSetupToast": "🔐 Encrypted chat enabled",
     "e2eUnlockToast": "🔐 Encrypted chat unlocked",
     "e2eRekeyToast": "🔐 Switched to new passphrase",
-    "e2eDisabledToast": "Encryption temporarily disabled (you'll need to re-enter the passphrase after restarting the browser)"
+    "e2eDisabledToast": "Encryption temporarily disabled (you'll need to re-enter the passphrase after restarting the browser)",
+    "legacyDraftPrompt": "An unsent draft left over from before the upgrade was found. Restore it into the composer for the current account? Cancelling keeps the old draft and asks again next time.",
+    "legacyDraftRestore": "Restore draft",
+    "legacyDraftDiscard": "Discard old draft"
   },
   "privacyCenter": {
     "title": "Privacy Center",
@@ -1679,7 +1667,8 @@
     "swUnsupported": "Your browser doesn't support Service Worker",
     "pushUnsupported": "Your browser doesn't support Web Push",
     "pushServerOff": "The server hasn't enabled Web Push",
-    "permissionDenied": "Browser notification permission is not granted"
+    "permissionDenied": "Browser notification permission is not granted",
+    "swDisabledInDev": "The Service Worker is not registered in development builds; push is only available in production builds"
   },
   "privacyRecovery": {
     "codeInvalid": "Invalid recovery code format",
@@ -2268,9 +2257,6 @@
   },
   "capsules": {
     "tabAriaLabel": "Memories module navigation",
-    "tabMemories": "Memories",
-    "tabTimeline": "Timeline",
-    "tabCapsules": "Time Capsule",
     "buryTitle": "Bury a Time Capsule",
     "contentPlaceholder": "Write to the future... (voice/video only is fine)",
     "unlockDateLabel": "Unlock date:",
@@ -2286,10 +2272,6 @@
     "buriedSuccess": "Capsule buried"
   },
   "search": {
-    "tabAriaLabel": "Content module navigation",
-    "tabArticles": "Articles",
-    "tabAlbums": "Albums",
-    "tabSearch": "Search",
     "title": "Universal Search",
     "searching": "Searching...",
     "refresh": "Refresh",
@@ -2323,10 +2305,6 @@
     "typeMessage": "Messages"
   },
   "timelineView": {
-    "tabAriaLabel": "Memories module navigation",
-    "tabMemories": "Memories",
-    "tabTimeline": "Timeline",
-    "tabCapsules": "Time Capsule",
     "postTitle": "Post a Moment",
     "refresh": "Refresh",
     "contentPlaceholder": "Record this moment... (voice only is fine)",
@@ -2573,5 +2551,5 @@
     "en-US": "English",
     "ja-JP": "日本語"
   },
-  "offline": {"offlineBanner": "Offline · edits are saved on this device", "pending": "{count} pending sync", "syncNow": "Sync now", "syncing": "Syncing…", "authPaused": "Session expired — sign in again to resume syncing", "queueTitle": "Offline sync queue", "empty": "Queue is empty. Everything is synced.", "lastSync": "Last sync {time}", "pendingLabel": "Pending", "conflict": "Version conflict", "dead": "Failed", "overwrite": "Overwrite server", "retry": "Retry", "copy": "Copy content", "copied": "Copied", "drop": "Discard", "staleNotice": "Offline data · saved {time}", "kind": {"article.create": "Create article", "article.update": "Update article", "article.delete": "Delete article", "moment.create": "Post moment", "moment.delete": "Delete moment", "moment.comment": "Moment comment", "checkin.create": "Check-in"}}
+  "offline": {"offlineBanner": "Offline · edits are saved on this device", "pending": "{count} pending sync", "blocked": "{count} item needs your action", "blockedNote": "{count} item is paused by a version conflict or a failed send. The same entry syncs in strict order, so handle it below (retry or discard). Other content keeps syncing.", "syncNow": "Sync now", "syncing": "Syncing…", "authPaused": "Session expired — sign in again to resume syncing", "queueTitle": "Offline sync queue", "empty": "Queue is empty. Everything is synced.", "lastSync": "Last sync {time}", "pendingLabel": "Pending", "conflict": "Version conflict", "dead": "Failed", "overwrite": "Overwrite server", "retry": "Retry", "copy": "Copy content", "copied": "Copied", "drop": "Discard", "staleNotice": "Offline data · saved {time}", "kind": {"article": {"create": "Create article", "update": "Update article", "delete": "Delete article"}, "moment": {"create": "Post moment", "delete": "Delete moment", "comment": "Moment comment"}, "checkin": {"create": "Check-in"}}}
 }

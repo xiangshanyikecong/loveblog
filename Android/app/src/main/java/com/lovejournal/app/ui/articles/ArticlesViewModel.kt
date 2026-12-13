@@ -68,17 +68,39 @@ class ArticlesViewModel @Inject constructor(
         }
     }
 
+    /**
+     * 详情请求的代次编号。open/closeDetail 都会推进它，晚到的回调只有在编号
+     * 仍是当前那次请求时才允许写状态：进程重建后 `open(A)` 还在飞行中，用户
+     * 取消加载并点「写文章」，若此时 A 的响应落进 `detail`，新建流程就会拿着
+     * A 去 save()，把新文章内容覆盖到旧文章上。
+     */
+    private var detailGeneration = 0
+
     fun open(aid: String) {
+        val generation = ++detailGeneration
         _state.value = _state.value.copy(detailLoading = true, detailError = null, detail = null)
         viewModelScope.launch {
             repository.detail(aid).fold(
-                onSuccess = { _state.value = _state.value.copy(detailLoading = false, detail = it) },
-                onFailure = { _state.value = _state.value.copy(detailLoading = false, detailError = it.message ?: "加载失败") },
+                onSuccess = {
+                    if (generation == detailGeneration) {
+                        _state.value = _state.value.copy(detailLoading = false, detail = it)
+                    }
+                },
+                onFailure = {
+                    if (generation == detailGeneration) {
+                        _state.value = _state.value.copy(
+                            detailLoading = false,
+                            detailError = it.message ?: "加载失败",
+                        )
+                    }
+                },
             )
         }
     }
 
     fun closeDetail() {
+        // 作废进行中的详情请求，之后的回调一律丢弃。
+        detailGeneration++
         _state.value = _state.value.copy(detail = null, detailError = null, detailLoading = false, versions = emptyList())
     }
 

@@ -108,7 +108,13 @@ def validate_web_push_endpoint(endpoint: str) -> str:
     if not raw:
         raise PushEndpointError("Endpoint cannot be blank")
 
-    parts = urlsplit(raw)
+    # urlsplit itself raises ValueError on malformed hosts (e.g. ``https://[``
+    # -> "Invalid IPv6 URL"); translate it into a policy rejection so the
+    # registration endpoint answers 400 instead of crashing with 500.
+    try:
+        parts = urlsplit(raw)
+    except ValueError as exc:
+        raise PushEndpointError("Endpoint is not a valid URL") from exc
     if parts.scheme != "https":
         raise PushEndpointError("Endpoint must use https://")
     if parts.username or parts.password:
@@ -162,7 +168,12 @@ def is_deliverable_web_push_endpoint(endpoint: str) -> bool:
     raw = (endpoint or "").strip()
     if not raw:
         return False
-    parts = urlsplit(raw)
+    try:
+        parts = urlsplit(raw)
+    except ValueError:
+        # Malformed URL in a legacy/restored row: undeliverable, but it must
+        # not abort delivery to the later subscriptions in the loop.
+        return False
     if parts.scheme != "https" or parts.username or parts.password:
         return False
     host = (parts.hostname or "").strip().lower().rstrip(".")

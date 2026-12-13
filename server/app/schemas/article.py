@@ -29,7 +29,9 @@ if TYPE_CHECKING:
 class ArticleBlockCreateRequest(BaseModel):
     # Optional server-issued block id: clients echoing it back (from a prior
     # GET detail) let update_article preserve per-block authorship across
-    # full-document rewrites. A missing bid means "new block" — the field
+    # full-document rewrites, and a matched block keeps this same bid so
+    # client-side block bookkeeping (comment anchors, offline draft alignment)
+    # survives a save. A missing bid means "new block" — the field
     # must exist on the model, otherwise update_article's `item.bid` lookup
     # raises AttributeError and every block-bearing PUT 500s.
     bid: str | None = Field(default=None, max_length=36)
@@ -101,6 +103,10 @@ class ArticleSummaryResponse(BaseModel):
     aid: str
     title: str
     excerpt: str | None
+    # 编辑器把封面地址当作可编辑字段回显并在 PUT 时原样提交；响应里缺这个字段
+    # 会让前端在加载时丢掉它（保存即清空），也让离线写队列的 409 消歧无法比对
+    # 该字段（见 docs/design/WEB_OFFLINE_WEAK_NETWORK_DESIGN.md §6.3）。
+    cover_url: str | None = None
     status: ArticleStatus
     is_encrypted: bool
     is_co_created: bool = False

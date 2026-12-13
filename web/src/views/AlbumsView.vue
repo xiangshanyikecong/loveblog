@@ -165,9 +165,12 @@ const albumUploadPreview = reactive({
 
 async function loadAlbums() {
   try {
+    // 封口判据要用它（§7.1）：这份响应的密级只代表「请求发出那一刻」的状态，
+    // 之后用户把内容改成密码保护时，还在途的旧响应必须写不进快照。
+    const requestedAt = Date.now();
     const data = await fetchAlbums();
     albums.value = data.items || [];
-    await saveSnapshot("albums", data);
+    await saveSnapshot("albums", data, { issuedAt: requestedAt });
     staleFrom.value = null;
   } catch (error) {
     // 离线/请求失败时退回最近一份快照，明确标注数据时间。

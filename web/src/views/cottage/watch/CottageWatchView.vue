@@ -925,6 +925,7 @@ async function onDeleteSource(s) {
 // ---------------------------------------------------------------------------
 
 /** Stable gradient per title so posters without a cover still look distinct. */
+// 数据色板，保持字面量：换主题不该改变海报配色（理由见 CONTRIBUTING 颜色一节）。
 function fallbackStyle(title) {
   const palettes = [
     ["#f472b6", "#fb7185"],
@@ -1190,7 +1191,7 @@ onBeforeUnmount(() => {
 }
 
 .presence-dot.online {
-  color: #15803d;
+  color: var(--green-700);
   background: rgba(34, 197, 94, 0.14);
 }
 
@@ -1250,8 +1251,8 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: 0.55rem 0.85rem;
   border-radius: 10px;
-  background: rgba(252, 165, 165, 0.18);
-  color: #b91c1c;
+  background: rgb(var(--red-300-rgb) / 0.18);
+  color: var(--red-700);
   font-size: 0.85rem;
   text-align: center;
 }
@@ -1341,7 +1342,7 @@ onBeforeUnmount(() => {
   padding: 0.1rem 0.45rem;
   border-radius: 999px;
   background: rgba(34, 197, 94, 0.14);
-  color: #15803d;
+  color: var(--green-700);
 }
 
 .watch-section-subtitle {

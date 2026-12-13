@@ -21,19 +21,6 @@ export function pad2(num) {
   return String(num).padStart(2, "0");
 }
 
-export function eventGradient(index) {
-  const palettes = [
-    ["#ff6b81", "#ff9aa2"],
-    ["#4ecdc4", "#7ee8df"],
-    ["#3b82f6", "#60a5fa"],
-    ["#fb923c", "#fdba74"],
-    ["#a855f7", "#c4b5fd"],
-    ["#14b8a6", "#5eead4"]
-  ];
-  const [start, end] = palettes[index % palettes.length];
-  return { background: `linear-gradient(135deg, ${start} 0%, ${end} 100%)` };
-}
-
 export function eventStatusText(item) {
   if (!item?.date) {
     return "";
@@ -194,6 +181,17 @@ export function parseTags(raw) {
       return true;
     })
     .slice(0, 12);
+}
+
+/**
+ * 按 Unicode 码点计长度，而不是按 UTF-16 码元。
+ *
+ * 服务端的 pydantic `max_length` 数的是码点，`String.prototype.length` 数的是码元：
+ * 一个 emoji 在这里是 2、在那里是 1。客户端拿码元判上限，就会把服务端本来接受的正文
+ * 误判成超长而拦下（草稿原地留着，用户却发不出去）。要和后端用同一把尺子。
+ */
+export function countCodePoints(value) {
+  return Array.from(String(value ?? "")).length;
 }
 
 export function formatFileSize(size) {

@@ -210,6 +210,7 @@ import {
   updateBackupSchedule,
 } from "../lib/api";
 import { confirmDialog } from "../lib/dialog";
+import { ensureBrowserSubscriptionRegistered } from "../lib/pwa";
 import { t } from "../locales";
 import { formatFileSize, parseError } from "../utils/helpers";
 
@@ -424,6 +425,11 @@ async function doRestore() {
   try {
     restoreResult.value = await restoreBackup(restoreFile.value);
     showMessage?.(t("adminExport.restoreDone"));
+    // 归档里的 push 凭据出于安全从不导入，恢复完成后服务端就不认识浏览器里现存的
+    // 订阅了：界面显示已开启，推送却永久失效。这里立刻补登记一次。
+    if (!restoreResult.value?.database_error) {
+      await ensureBrowserSubscriptionRegistered().catch(() => false);
+    }
     await loadHistory();
   } catch (error) {
     showMessage?.(parseError(error));
@@ -488,7 +494,7 @@ onMounted(() => {
 }
 
 .danger-btn {
-  background: #dc2626;
+  background: var(--danger);
 }
 
 .primary-btn:hover:not(:disabled),
@@ -552,8 +558,8 @@ button:disabled {
 }
 
 .version-badge--danger {
-  background: rgb(254 226 226 / 0.92);
-  color: #b91c1c;
+  background: rgb(var(--danger-soft-rgb) / 0.92);
+  color: var(--red-700);
 }
 
 .export-desc {
@@ -674,8 +680,8 @@ button:disabled {
 }
 
 .report-fail {
-  background: rgb(254 242 242 / 0.9);
-  border: 1px solid #fca5a5;
+  background: rgb(var(--red-50-rgb) / 0.9);
+  border: 1px solid var(--red-300);
 }
 
 .report-title,
@@ -686,12 +692,12 @@ button:disabled {
 }
 
 .restore-result--fail {
-  background: rgb(254 242 242 / 0.9);
-  border: 1px solid #fca5a5;
+  background: rgb(var(--red-50-rgb) / 0.9);
+  border: 1px solid var(--red-300);
 }
 
 .result-fail {
-  color: #b91c1c;
+  color: var(--red-700);
   font-size: 0.9rem;
   font-weight: 800;
   margin: 0;
@@ -736,7 +742,7 @@ button:disabled {
 }
 
 .import-created {
-  color: #047857;
+  color: var(--emerald-700);
   font-weight: 700;
 }
 
@@ -752,12 +758,12 @@ button:disabled {
 
 .err-item,
 .error-text {
-  color: #dc2626;
+  color: var(--danger);
   font-size: 0.82rem;
 }
 
 .warn-item {
-  color: #b45309;
+  color: var(--amber-700);
   font-size: 0.82rem;
 }
 

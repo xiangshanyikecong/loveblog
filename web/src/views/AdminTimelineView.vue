@@ -135,7 +135,7 @@ onMounted(load);
   align-items: center;
   justify-content: center;
   font-weight: 700;
-  color: var(--text-soft);
+  color: var(--text-main);
   font-size: 0.8rem;
 }
 .user-name {
@@ -185,7 +185,7 @@ onMounted(load);
   color: var(--text-soft);
 }
 .btn-danger-text {
-  color: #ef4444;
+  color: var(--red-500);
   background: none;
   border: none;
   font-weight: 600;

@@ -135,7 +135,7 @@
         <button class="ghost-btn" @click="loadSettings">{{ t("admin.refresh") }}</button>
       </div>
 
-      <form class="form-grid" @submit.prevent="saveSettings">
+      <form class="settings-form-grid" @submit.prevent="saveSettings">
         <label class="field-label col-1">
           {{ t("admin.siteName") }}
           <input v-model="settingsForm.site_name" class="input" :placeholder="t('admin.siteNamePlaceholder')" />
@@ -900,10 +900,12 @@ onMounted(() => {
   color: var(--text-soft);
 }
 
-/* Form grid */
-.form-grid {
+/* 这里原本是 .form-grid，与 styles.css 的全局同名规则重复：全局那份写到 ≤768px 折单列、
+   gap 0.7rem，本表单写的是 ≤640px、gap 0.75rem，谁生效取决于 scoped 属性选择器的特异性。
+   改名（模板仅一处引用）并把列写法换成 minmax(0, 1fr)，让本表单的断点意图显式成立。 */
+.settings-form-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.75rem;
 }
 .field-label {
@@ -1052,9 +1054,9 @@ onMounted(() => {
   align-items: center;
   gap: 2rem;
   padding: 1.5rem;
-  background: linear-gradient(135deg, rgb(201 87 126 / 0.08), rgb(201 87 126 / ));
+  background: linear-gradient(135deg, rgb(var(--brand-rgb) / 0.08), rgb(var(--brand-rgb) / 0.08));
   border-radius: 16px;
-  border: 1px solid rgb(201 87 126 / 0.2);
+  border: 1px solid rgb(var(--brand-rgb) / 0.2);
 }
 
 .score-circle {
@@ -1082,8 +1084,8 @@ onMounted(() => {
 }
 
 .score-excellent {
-  background: linear-gradient(135deg, #10b981, #059669);
-  color: #10b981;
+  background: linear-gradient(135deg, var(--emerald-500), var(--emerald-600));
+  color: var(--emerald-500);
 }
 
 .score-good {
@@ -1092,13 +1094,13 @@ onMounted(() => {
 }
 
 .score-warning {
-  background: linear-gradient(135deg, #f59e0b, #d97706);
-  color: #f59e0b;
+  background: linear-gradient(135deg, var(--warning), var(--amber-600));
+  color: var(--warning);
 }
 
 .score-critical {
-  background: linear-gradient(135deg, #ef4444, #dc2626);
-  color: #ef4444;
+  background: linear-gradient(135deg, var(--red-500), var(--danger));
+  color: var(--red-500);
 }
 
 .score-value {
@@ -1133,18 +1135,18 @@ onMounted(() => {
 }
 
 .status-healthy {
-  background: linear-gradient(135deg, #d1fae5, #a7f3d0);
-  color: #065f46;
+  background: linear-gradient(135deg, var(--emerald-100), var(--emerald-200));
+  color: var(--emerald-800);
 }
 
 .status-degraded {
-  background: linear-gradient(135deg, #fef3c7, #fde68a);
-  color: #92400e;
+  background: linear-gradient(135deg, var(--warning-soft), var(--amber-200));
+  color: var(--amber-800);
 }
 
 .status-unhealthy {
-  background: linear-gradient(135deg, #fee2e2, #fecaca);
-  color: #991b1b;
+  background: linear-gradient(135deg, var(--danger-soft), var(--red-200));
+  color: var(--red-800);
 }
 
 .uptime-text {
@@ -1155,7 +1157,7 @@ onMounted(() => {
 
 .checks-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
   gap: 1rem;
 }
 
@@ -1174,17 +1176,17 @@ onMounted(() => {
 
 .check-ok {
   border-color: #86efac;
-  background: linear-gradient(135deg, rgba(134, 239, 172, 0.1), rgba(167, 243, 208, 0.05));
+  background: linear-gradient(135deg, rgba(134, 239, 172, 0.1), rgb(var(--emerald-200-rgb) / 0.05));
 }
 
 .check-warning {
   border-color: #fcd34d;
-  background: linear-gradient(135deg, rgba(252, 211, 77, 0.1), rgba(253, 230, 138, 0.05));
+  background: linear-gradient(135deg, rgba(252, 211, 77, 0.1), rgb(var(--amber-200-rgb) / 0.05));
 }
 
 .check-error {
-  border-color: #fca5a5;
-  background: linear-gradient(135deg, rgba(252, 165, 165, 0.1), rgba(254, 202, 202, 0.05));
+  border-color: var(--red-300);
+  background: linear-gradient(135deg, rgb(var(--red-300-rgb) / 0.1), rgb(var(--red-200-rgb) / 0.05));
 }
 
 .check-header {
@@ -1213,18 +1215,18 @@ onMounted(() => {
 }
 
 .badge-ok {
-  background: #d1fae5;
-  color: #065f46;
+  background: var(--emerald-100);
+  color: var(--emerald-800);
 }
 
 .badge-warning {
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--warning-soft);
+  color: var(--amber-800);
 }
 
 .badge-error {
-  background: #fee2e2;
-  color: #991b1b;
+  background: var(--danger-soft);
+  color: var(--red-800);
 }
 
 .check-message {
@@ -1314,9 +1316,9 @@ onMounted(() => {
   stroke-linejoin: round;
   stroke-linecap: round;
 }
-.trend-dot.status-healthy { fill: #16a34a; }
-.trend-dot.status-degraded { fill: #f59e0b; }
-.trend-dot.status-unhealthy { fill: #dc2626; }
+.trend-dot.status-healthy { fill: var(--success); }
+.trend-dot.status-degraded { fill: var(--warning); }
+.trend-dot.status-unhealthy { fill: var(--danger); }
 .health-trend-legend {
   display: flex;
   gap: 0.85rem;
@@ -1331,9 +1333,9 @@ onMounted(() => {
   border-radius: 50%;
   display: inline-block;
 }
-.legend-dot.status-healthy { background: #16a34a; }
-.legend-dot.status-degraded { background: #f59e0b; }
-.legend-dot.status-unhealthy { background: #dc2626; }
+.legend-dot.status-healthy { background: var(--success); }
+.legend-dot.status-degraded { background: var(--warning); }
+.legend-dot.status-unhealthy { background: var(--danger); }
 .legend-dot.remediated {
   background: transparent;
   border: 2px solid var(--brand);
@@ -1346,7 +1348,7 @@ onMounted(() => {
   padding: 0.55rem 0.85rem;
   border-radius: 10px;
   background: var(--brand-soft);
-  border: 1px dashed rgb(201 87 126 / 0.45);
+  border: 1px dashed rgb(var(--brand-rgb) / 0.45);
   color: var(--brand-strong);
   font-size: 0.82rem;
 }
@@ -1354,7 +1356,7 @@ onMounted(() => {
 /* Couple Avatars Admin Section */
 .couple-avatars-admin {
   background: linear-gradient(135deg, rgba(255, 182, 193, 0.08), rgba(173, 216, 230, 0.08));
-  border: 1px solid rgb(201 87 126 / );
+  border: 1px solid rgb(var(--brand-rgb) / 0.2);
   border-radius: 14px;
   padding: 1.5rem;
   margin-bottom: 0.75rem;
@@ -1392,7 +1394,7 @@ onMounted(() => {
   border-radius: 50%;
   overflow: hidden;
   border: 3px solid #fff;
-  box-shadow: 0 4px 12px rgb(201 87 126 / 0.2);
+  box-shadow: 0 4px 12px rgb(var(--brand-rgb) / 0.2);
 }
 
 .avatar-preview {
@@ -1436,7 +1438,7 @@ onMounted(() => {
 
 .btn-upload:hover:not(:disabled) {
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgb(201 87 126 / 0.3);
+  box-shadow: 0 4px 12px rgb(var(--brand-rgb) / 0.3);
 }
 
 .btn-upload:disabled {
@@ -1451,9 +1453,9 @@ onMounted(() => {
 }
 
 .btn-clear:hover:not(:disabled) {
-  background: #fee2e2;
-  color: #dc2626;
-  border-color: #fca5a5;
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-color: var(--red-300);
 }
 
 .btn-clear:disabled {
@@ -1482,7 +1484,7 @@ onMounted(() => {
 .qq-input:focus {
   outline: none;
   border-color: var(--brand);
-  box-shadow: 0 0 0 2px rgb(201 87 126 / 0.2);
+  box-shadow: 0 0 0 2px rgb(var(--brand-rgb) / 0.2);
 }
 
 .btn-qq {
@@ -1516,7 +1518,7 @@ onMounted(() => {
 }
 
 @media (max-width: 640px) {
-  .form-grid { grid-template-columns: 1fr; }
+  .settings-form-grid { grid-template-columns: minmax(0, 1fr); }
   .col-2 { grid-column: span 1; }
   .policy-grid { grid-template-columns: 1fr; }
   .policy-card--wide { grid-column: span 1; }

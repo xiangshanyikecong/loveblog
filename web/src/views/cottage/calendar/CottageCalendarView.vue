@@ -380,7 +380,7 @@ onMounted(() => {
 .cal-dot-event { background: #fcd34d; }
 .cal-dot-checkin { background: #60a5fa; }
 .cal-dot-plan { background: #a78bfa; }
-.cal-dot-reminder { background: #34d399; }
+.cal-dot-reminder { background: var(--emerald-400); }
 
 .cal-weekdays {
   display: grid;
@@ -415,12 +415,12 @@ onMounted(() => {
   cursor: default;
 }
 .cal-cell.today {
-  border-color: rgb(201 87 126 / 0.75);
-  box-shadow: inset 0 0 0 1px rgb(201 87 126 / 0.5);
+  border-color: rgb(var(--brand-rgb) / 0.75);
+  box-shadow: inset 0 0 0 1px rgb(var(--brand-rgb) / 0.5);
 }
 .cal-cell.selected {
   background: var(--brand-soft);
-  border-color: rgb(201 87 126 / 0.7);
+  border-color: rgb(var(--brand-rgb) / 0.7);
 }
 .cal-cell-day {
   font-size: 0.7rem;

@@ -94,12 +94,12 @@ const cellsView = computed(() => {
   color: #fff;
   font-size: 1.5rem;
   cursor: pointer;
-  box-shadow: 0 6px 14px rgb(201 87 126 / 0.25);
+  box-shadow: 0 6px 14px rgb(var(--brand-rgb) / 0.25);
   transition: transform 0.12s ease;
 }
 .memory-cell:disabled { cursor: default; opacity: 0.85; }
 .memory-cell.up { background: rgba(255, 255, 255, 0.92); color: var(--text-main); }
-.memory-cell.matched { background: rgba(52, 211, 153, 0.2); color: #166534; }
+.memory-cell.matched { background: rgb(var(--emerald-400-rgb) / 0.2); color: var(--green-800); }
 .memory-cell:not(:disabled):hover { transform: translateY(-2px); }
 .back { font-weight: 700; }
 .face { font-size: 1.6rem; }

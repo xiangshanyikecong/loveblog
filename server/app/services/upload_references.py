@@ -284,7 +284,7 @@ def register_pending_upload(db: Session, *, file_url: str, owner_user_id: int) -
         UploadReference.file_path == file_path,
         UploadReference.content_kind == "pending",
         UploadReference.owner_user_id == owner_user_id,
-    ).delete(synchronize_session=False)
+    ).delete(synchronize_session="fetch")
     db.add(
         UploadReference(
             file_path=file_path,
@@ -304,7 +304,7 @@ def _consume_pending_uploads(db: Session, rows: Iterable[UploadReference]) -> No
     db.query(UploadReference).filter(
         UploadReference.content_kind == "pending",
         UploadReference.file_path.in_(paths),
-    ).delete(synchronize_session=False)
+    ).delete(synchronize_session="fetch")
 
 
 def _site_setting_ref_rows(setting: SiteSetting) -> list[UploadReference]:
@@ -348,11 +348,19 @@ def _watch_source_ref_rows(source: WatchSource) -> list[UploadReference]:
     ]
 
 
+# 下面这组 sync_*（以及上面的 register_pending_upload / _consume_pending_uploads）
+# 都是"同一个 Session 里先删旧行、再插新行"。这里传 `synchronize_session="fetch"`
+# 而不是 `False`：批量删除不会惊动 Session 的 identity map，那些已加载的旧
+# UploadReference 对象还留在里面，而 SQLite 删完再插会把刚用掉的 rowid 原样发回来
+# （PostgreSQL 的序列不会，所以只在测试里最常见）。新对象与旧对象撞同一主键时，
+# flush 只能替换身份映射并发 SAWarning，被替换掉的那个对象还可能挂在别的关系上——
+# 判据就取决于"Session 什么时候过期"，而不是可见性规则本身。`rebuild_upload_references`
+# 早已按同样的理由用 fetch，这里保持一致；纯删除、不回填的入口继续用 False。
 def sync_album_upload_references(db: Session, album: Album) -> None:
     db.query(UploadReference).filter(
         UploadReference.content_kind == "album",
         UploadReference.content_id == album.id,
-    ).delete(synchronize_session=False)
+    ).delete(synchronize_session="fetch")
     rows = _album_ref_rows(album)
     _consume_pending_uploads(db, rows)
     if rows:
@@ -363,7 +371,7 @@ def sync_article_upload_references(db: Session, article: Article) -> None:
     db.query(UploadReference).filter(
         UploadReference.content_kind == "article",
         UploadReference.content_id == article.id,
-    ).delete(synchronize_session=False)
+    ).delete(synchronize_session="fetch")
     rows = _article_ref_rows(article)
     _consume_pending_uploads(db, rows)
     if rows:
@@ -374,7 +382,7 @@ def sync_moment_upload_references(db: Session, moment: Moment) -> None:
     db.query(UploadReference).filter(
         UploadReference.content_kind == "moment",
         UploadReference.content_id == moment.id,
-    ).delete(synchronize_session=False)
+    ).delete(synchronize_session="fetch")
     rows = _moment_ref_rows(moment)
     _consume_pending_uploads(db, rows)
     if rows:
@@ -390,7 +398,7 @@ def sync_checkin_upload_references(db: Session, checkin: CheckIn) -> None:
     db.query(UploadReference).filter(
         UploadReference.content_kind == "checkin",
         UploadReference.content_id == checkin.id,
-    ).delete(synchronize_session=False)
+    ).delete(synchronize_session="fetch")
     rows = _checkin_ref_rows(checkin)
     _consume_pending_uploads(db, rows)
     if rows:
@@ -406,7 +414,7 @@ def sync_chat_message_upload_references(db: Session, message: ChatMessage) -> No
     db.query(UploadReference).filter(
         UploadReference.content_kind == "chat",
         UploadReference.content_id == message.id,
-    ).delete(synchronize_session=False)
+    ).delete(synchronize_session="fetch")
     rows = _chat_message_ref_rows(message)
     _consume_pending_uploads(db, rows)
     if rows:
@@ -418,7 +426,7 @@ def sync_capsule_upload_references(db: Session, capsule: Capsule) -> None:
     db.query(UploadReference).filter(
         UploadReference.content_kind == "capsule",
         UploadReference.content_id == capsule.id,
-    ).delete(synchronize_session=False)
+    ).delete(synchronize_session="fetch")
     rows = _capsule_ref_rows(capsule)
     _consume_pending_uploads(db, rows)
     if rows:
@@ -429,7 +437,7 @@ def sync_site_setting_upload_references(db: Session, setting: SiteSetting) -> No
     db.query(UploadReference).filter(
         UploadReference.content_kind == "site_setting",
         UploadReference.content_id == setting.id,
-    ).delete(synchronize_session=False)
+    ).delete(synchronize_session="fetch")
     rows = _site_setting_ref_rows(setting)
     _consume_pending_uploads(db, rows)
     if rows:
@@ -440,7 +448,7 @@ def sync_watch_source_upload_references(db: Session, source: WatchSource) -> Non
     db.query(UploadReference).filter(
         UploadReference.content_kind == "watch",
         UploadReference.content_id == source.id,
-    ).delete(synchronize_session=False)
+    ).delete(synchronize_session="fetch")
     rows = _watch_source_ref_rows(source)
     _consume_pending_uploads(db, rows)
     if rows:

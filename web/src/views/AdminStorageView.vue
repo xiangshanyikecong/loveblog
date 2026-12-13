@@ -202,7 +202,7 @@ button:disabled {
 
 .storage-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
   gap: 0.9rem;
 }
 
@@ -318,7 +318,7 @@ button:disabled {
 }
 
 .error-text {
-  color: #dc2626;
+  color: var(--danger);
   font-size: 0.82rem;
   margin: 0.5rem 0;
 }

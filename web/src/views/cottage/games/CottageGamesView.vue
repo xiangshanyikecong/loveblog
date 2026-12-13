@@ -278,12 +278,12 @@ onMounted(async () => {
   padding: 0.15rem 0.5rem;
   border-radius: 999px;
   background: var(--border-subtle);
-  color: var(--text-soft);
+  color: var(--text-main);
   white-space: nowrap;
 }
 .game-badge.live {
-  background: rgba(52, 211, 153, 0.2);
-  color: #16a34a;
+  background: rgb(var(--emerald-400-rgb) / 0.2);
+  color: var(--success);
 }
 .game-sub { margin: 0.35rem 0 0; font-size: 0.82rem; color: var(--text-soft); line-height: 1.5; }
 .game-foot {
@@ -292,7 +292,7 @@ onMounted(async () => {
   align-items: center;
   justify-content: space-between;
 }
-.record { font-size: 0.8rem; color: var(--mint); font-weight: 600; }
+.record { font-size: 0.8rem; color: var(--mint-deep); font-weight: 600; }
 .enter { font-size: 0.82rem; color: var(--brand); font-weight: 600; }
 
 .recent { padding: 1rem 1.2rem; }
@@ -309,8 +309,8 @@ onMounted(async () => {
 .recent-item:last-child { border-bottom: none; }
 .recent-game {
   font-size: 0.7rem;
-  color: var(--mint);
-  background: rgb(43 137 125 / 0.12);
+  color: var(--mint-deep);
+  background: rgb(var(--mint-rgb) / 0.12);
   border-radius: 6px;
   padding: 0.1rem 0.4rem;
   white-space: nowrap;

@@ -448,8 +448,8 @@ onMounted(() => {
   font-weight: 700;
 }
 .status-on {
-  background: rgba(52, 211, 153, 0.18);
-  color: #047857;
+  background: rgb(var(--emerald-400-rgb) / 0.18);
+  color: var(--emerald-700);
 }
 .status-off {
   background: var(--surface-subtle);
@@ -484,9 +484,9 @@ onMounted(() => {
   cursor: pointer;
 }
 .btn:disabled { cursor: not-allowed; opacity: 0.65; }
-.btn.danger { background: #dc2626; }
+.btn.danger { background: var(--danger); }
 .btn.danger-outline {
-  border: 1px solid rgb(201 87 126 / 0.5);
+  border: 1px solid rgb(var(--brand-rgb) / 0.5);
   background: rgba(255, 255, 255, 0.8);
   color: var(--brand-strong);
 }
@@ -500,8 +500,8 @@ onMounted(() => {
   cursor: pointer;
 }
 .btn-small.ghost {
-  background: rgb(201 87 126 / 0.15);
-  border: 1px solid rgb(201 87 126 / 0.4);
+  background: rgb(var(--brand-rgb) / 0.15);
+  border: 1px solid rgb(var(--brand-rgb) / 0.4);
   color: var(--brand-strong);
 }
 .btn-small:disabled { cursor: not-allowed; opacity: 0.6; }
@@ -564,7 +564,7 @@ onMounted(() => {
 
 .input.invalid {
   border-color: var(--brand-strong);
-  box-shadow: 0 0 0 2px rgb(201 87 126 / 0.18);
+  box-shadow: 0 0 0 2px rgb(var(--brand-rgb) / 0.18);
 }
 
 .wizard-actions {

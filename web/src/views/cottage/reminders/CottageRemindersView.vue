@@ -279,7 +279,7 @@ onMounted(load);
   border-radius: 16px;
 }
 .reminder-card.due {
-  border-color: rgb(201 87 126 / 0.35);
+  border-color: rgb(var(--brand-rgb) / 0.35);
   background: rgba(255, 244, 248, 0.82);
 }
 .reminder-card.done { opacity: 0.7; }

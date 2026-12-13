@@ -295,8 +295,8 @@ onMounted(load);
   font-size: 0.78rem;
 }
 .reveal-pill.revealed {
-  background: rgba(52, 211, 153, 0.18);
-  color: #059669;
+  background: rgb(var(--emerald-400-rgb) / 0.18);
+  color: var(--emerald-600);
 }
 .reveal-pill.small {
   font-size: 0.72rem;

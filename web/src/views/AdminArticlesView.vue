@@ -247,7 +247,9 @@ async function submitEdit() {
       payload.password = editForm.password;
     }
     
-    await patchArticle(currentEditId, payload);
+    // 管理面板改的是**别人**的文章，列表响应不带 `is_encrypted`，加密状态无法确认
+    // （§2.1 默认拒绝）：一律按受保护处理，离线时不入本机队列，联网后由管理员重发。
+    await patchArticle(currentEditId, payload, { protection: true });
     showMessage?.(t("adminArticles.saveSuccess"));
     showModal.value = false;
     await loadArticles();
@@ -389,7 +391,7 @@ onMounted(loadArticles);
 }
 
 .btn-danger-text {
-  color: #dc2626;
+  color: var(--danger);
 }
 
 .status-stack {
@@ -406,8 +408,8 @@ onMounted(loadArticles);
 }
 
 .status-public {
-  background: #dcfce7;
-  color: #166534;
+  background: var(--success-soft);
+  color: var(--green-800);
 }
 
 .status-guest {
@@ -426,8 +428,8 @@ onMounted(loadArticles);
 }
 
 .status-password {
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--warning-soft);
+  color: var(--amber-800);
 }
 
 .status-info {
@@ -436,8 +438,8 @@ onMounted(loadArticles);
 }
 
 .status-encrypted {
-  background: #fee2e2;
-  color: #991b1b;
+  background: var(--danger-soft);
+  color: var(--red-800);
 }
 
 .status-tag {

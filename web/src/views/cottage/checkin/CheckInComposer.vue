@@ -403,7 +403,7 @@ async function submit() {
 }
 
 .composer-add:hover {
-  border-color: rgb(201 87 126 / 0.7);
+  border-color: rgb(var(--brand-rgb) / 0.7);
   color: var(--text-main);
 }
 
@@ -451,7 +451,7 @@ async function submit() {
 .composer-error {
   margin: 0;
   font-size: 0.84rem;
-  color: #dc2626;
+  color: var(--danger);
 }
 
 .composer-location-hint {
@@ -459,7 +459,7 @@ async function submit() {
   padding: 0.55rem 0.75rem;
   border-radius: 10px;
   background: rgba(252, 211, 77, 0.18);
-  color: #92400e;
+  color: var(--amber-800);
   font-size: 0.8rem;
   line-height: 1.55;
 }
@@ -467,7 +467,7 @@ async function submit() {
 .composer-success {
   margin: 0;
   font-size: 0.84rem;
-  color: #047857;
+  color: var(--emerald-700);
 }
 
 .composer-actions {
@@ -485,7 +485,7 @@ async function submit() {
   font-size: 0.9rem;
   font-weight: 600;
   cursor: pointer;
-  box-shadow: 0 8px 18px rgb(201 87 126 / 0.32);
+  box-shadow: 0 8px 18px rgb(var(--brand-rgb) / 0.32);
 }
 
 .composer-submit:disabled {

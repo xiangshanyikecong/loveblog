@@ -954,8 +954,8 @@ onBeforeUnmount(() => {
 .activity-item { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; align-items: center; gap: 0.7rem; padding: 0.7rem 0; }
 .activity-item + .activity-item { border-top: 1px solid var(--border-subtle); }
 .activity-mark { width: 8px; height: 8px; border-radius: 50%; }
-.activity-mark--ok { background: #2b897d; }
-.activity-mark--fail { background: #c9577e; }
+.activity-mark--ok { background: var(--mint); }
+.activity-mark--fail { background: var(--brand); }
 .activity-body { min-width: 0; }
 .activity-body div { display: flex; align-items: baseline; gap: 0.55rem; }
 .activity-body strong { color: var(--text-main); font-size: 0.8rem; }

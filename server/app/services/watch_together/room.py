@@ -191,6 +191,11 @@ def _apply_event_unlocked(
     seq = next_event_seq(redis_client)
     now = _now_ms()
     broadcast_payload = dict(payload)
+    # 广播归一化后的播放位置：房间存的是 _safe_int(...) 的结果（非法值归零），
+    # 若把原始 "abc"/"1e4" 直接广播，web 端会算出 NaN/不同进度，与重连后
+    # 从快照读到的位置不一致。
+    if type_ in WATCH_EVENT_TYPES:
+        broadcast_payload["position_ms"] = _safe_int(payload.get("position_ms"))
 
     if type_ == "LOAD":
         redis_client.hset(

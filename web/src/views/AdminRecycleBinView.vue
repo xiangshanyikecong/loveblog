@@ -215,16 +215,16 @@ onMounted(() => {
 
 .btn-secondary { background-color: var(--surface-subtle); color: var(--text-soft); border: none; padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer; font-size: 0.875rem; }
 .btn-secondary:hover { background-color: var(--border-subtle); }
-.btn-danger-outline { background: transparent; border: 1px solid #dc2626; color: #dc2626; padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer; font-size: 0.875rem; }
-.btn-danger-outline:hover { background: #fef2f2; }
-.btn-danger { background-color: #dc2626; color: white; border: none; padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer; font-size: 0.875rem; }
-.btn-danger:hover { background-color: #b91c1c; }
+.btn-danger-outline { background: transparent; border: 1px solid var(--danger); color: var(--danger); padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer; font-size: 0.875rem; }
+.btn-danger-outline:hover { background: var(--red-50); }
+.btn-danger { background-color: var(--danger); color: white; border: none; padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer; font-size: 0.875rem; }
+.btn-danger:hover { background-color: var(--red-700); }
 
 .btn-small { padding: 0.25rem 0.5rem; border: none; border-radius: 4px; cursor: pointer; font-size: 0.75rem; margin-right: 0.25rem; }
-.btn-restore { background: #dcfce7; color: #166534; }
-.btn-restore:hover { background: #bbf7d0; }
-.btn-delete { background: #fee2e2; color: #991b1b; }
-.btn-delete:hover { background: #fecaca; }
+.btn-restore { background: var(--success-soft); color: var(--green-800); }
+.btn-restore:hover { background: var(--green-200); }
+.btn-delete { background: var(--danger-soft); color: var(--red-800); }
+.btn-delete:hover { background: var(--red-200); }
 
 .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 50; }
 .modal-content { background: white; padding: 2rem; border-radius: 12px; width: 100%; max-width: 400px; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1); }

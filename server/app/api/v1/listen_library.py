@@ -490,12 +490,15 @@ async def play_playlist(
 
     Per-track failures (Redis hiccup, lock timeout, …) skip that song so one
     bad entry never blocks the rest; the response reports how many made it.
+    Queue-full rejections are still broadcast (so both players reconcile) but
+    are only counted in ``queue_full_rejected``, never in ``queued``.
     """
     ensure_partner(current_user)
     playlist = _get_playlist_or_404(db, pid)
     tracks = _playlist_tracks(db, playlist.id)
 
     queued = 0
+    rejected = 0
     for track in tracks:
         try:
             event = await asyncio.to_thread(
@@ -524,7 +527,13 @@ async def play_playlist(
             continue
         if event is None:
             continue
-        queued += 1
+        # 队列已满时 room.apply_event 仍返回广播事件，但 track 并未入队
+        # （payload 带 queue_full 标记）。只有被接受的追加才计入 queued，
+        # 否则接口会向发送方虚报成功（例如 200 满队时返回 {"queued": 1}）。
+        if (event.get("payload") or {}).get("queue_full"):
+            rejected += 1
+        else:
+            queued += 1
         try:
             await ws_manager.broadcast(event)
         except Exception:
@@ -533,4 +542,7 @@ async def play_playlist(
             logger.warning(
                 "[cottage-listen] failed to broadcast QUEUE_APPEND", exc_info=True
             )
-    return {"queued": queued}
+    result = {"queued": queued}
+    if rejected:
+        result["queue_full_rejected"] = rejected
+    return result
