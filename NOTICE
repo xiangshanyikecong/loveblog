@@ -9,7 +9,7 @@ AI-assisted compilation and review limitation: These notices were assembled with
 Included resolved dependency inventories:
 - Android client release runtime: 160 packages
 - Web client: 385 packages
-- Python server: 82 packages
+- Python server: 83 packages
 - NetEase API helper: 290 packages
 
 The Love Journal project's original code is separate from these third-party works.

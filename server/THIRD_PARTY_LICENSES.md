@@ -87,6 +87,7 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | starlette | 1.3.1 | BSD-3-Clause | Not declared | <https://github.com/Kludex/starlette> |
 | typing-inspection | 0.4.2 | MIT | Not declared | <https://github.com/pydantic/typing-inspection> |
 | typing_extensions | 4.16.0 | PSF-2.0 | Not declared | <https://github.com/python/typing_extensions> |
+| tzdata | 2026.6 | Apache-2.0 | Not declared | <https://github.com/python/tzdata> |
 | urllib3 | 2.8.0 | MIT | Not declared | <https://github.com/urllib3/urllib3> |
 | uvicorn | 0.30.6 | BSD-3-Clause | Not declared | <https://github.com/encode/uvicorn> |
 | watchfiles | 1.2.0 | MIT | Not declared | <https://github.com/samuelcolvin/watchfiles> |
@@ -1685,7 +1686,7 @@ THE SOFTWARE.
 
 ### Text 23
 
-Applies to: firebase_admin 7.5.0 (LICENSE); google-api-core 2.32.0 (LICENSE); google-auth 2.56.0 (LICENSE); google-cloud-core 2.6.0 (LICENSE); google-cloud-firestore 2.28.0 (LICENSE); google-cloud-storage 3.13.0 (LICENSE); google-crc32c 1.8.0 (LICENSE); google-resumable-media 2.10.0 (LICENSE); googleapis-common-protos 1.75.0 (LICENSE); propcache 0.5.2 (LICENSE); proto-plus 1.28.1 (LICENSE); python-multipart 0.0.32 (LICENSE.txt); yarl 1.25.1 (LICENSE)
+Applies to: firebase_admin 7.5.0 (LICENSE); google-api-core 2.32.0 (LICENSE); google-auth 2.56.0 (LICENSE); google-cloud-core 2.6.0 (LICENSE); google-cloud-firestore 2.28.0 (LICENSE); google-cloud-storage 3.13.0 (LICENSE); google-crc32c 1.8.0 (LICENSE); google-resumable-media 2.10.0 (LICENSE); googleapis-common-protos 1.75.0 (LICENSE); propcache 0.5.2 (LICENSE); proto-plus 1.28.1 (LICENSE); python-multipart 0.0.32 (LICENSE.txt); tzdata 2026.6 (LICENSE_APACHE); yarl 1.25.1 (LICENSE)
 
 ```text
 Apache License
@@ -6107,6 +6108,29 @@ SOFTWARE.
 
 ### Text 67
 
+Applies to: tzdata 2026.6 (LICENSE)
+
+```text
+Apache Software License 2.0
+
+Copyright (c) 2020, Paul Ganssle (Google)
+Copyright (c) 2026, Stan Ulbrych
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+```
+
+### Text 68
+
 Applies to: urllib3 2.8.0 (LICENSE.txt)
 
 ```text
@@ -6133,7 +6157,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 68
+### Text 69
 
 Applies to: uvicorn 0.30.6 (LICENSE.md)
 
@@ -6167,7 +6191,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 69
+### Text 70
 
 Applies to: watchfiles 1.2.0 (LICENSE)
 
@@ -6195,7 +6219,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 70
+### Text 71
 
 Applies to: websockets 16.1 (LICENSE)
 
@@ -6226,7 +6250,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 71
+### Text 72
 
 Applies to: wrapt 2.2.2 (LICENSE)
 

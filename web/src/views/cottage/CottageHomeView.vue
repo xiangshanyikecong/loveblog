@@ -94,7 +94,7 @@
           </span>
         </div>
         <p class="link-prefs-hint">{{ t('cottage.quietHint') }}</p>
-        <button class="btn" type="submit" :disabled="prefsSaving">
+        <button class="btn" type="submit" :disabled="prefsSaving || !prefsReady">
           {{ prefsSaving ? t('cottage.savingPreferences') : t('cottage.savePreferences') }}
         </button>
       </form>
@@ -279,6 +279,7 @@ const pokeBusy = ref(false);
 const pokeFlash = ref(null);
 const prefsOpen = ref(false);
 const prefsSaving = ref(false);
+const prefsReady = ref(false);
 const nowTs = ref(Date.now());
 const prefs = reactive({ timezone: "", quiet_start: "", quiet_end: "" });
 
@@ -310,6 +311,7 @@ const timezoneOptions = [
 let socket = null;
 let pokeFlashTimer = null;
 let clockTimer = null;
+let disposed = false;
 
 function partnerLocalMinutes() {
   if (!partnerTimezone.value) return null;
@@ -366,13 +368,18 @@ async function togglePrefs() {
     prefsOpen.value = false;
     return;
   }
+  prefsReady.value = false;
   try {
     const me = await fetchMe();
     prefs.timezone = me.timezone || "";
     prefs.quiet_start = me.quiet_hours_start || "";
     prefs.quiet_end = me.quiet_hours_end || "";
-  } catch (_) {
-    /* keep last values */
+    prefsReady.value = true;
+  } catch (error) {
+    // Never open a saveable empty form: saving it would silently clear the
+    // partner's existing quiet-hours window.
+    showMessage(parseError(error));
+    return;
   }
   prefsOpen.value = true;
 }
@@ -470,8 +477,14 @@ if (import.meta.env.DEV) {
 }
 
 onMounted(async () => {
+  // Start the clock synchronously so unmount always has a timer to clear,
+  // even if the user navigates away while the state request is in flight.
+  clockTimer = setInterval(() => {
+    nowTs.value = Date.now();
+  }, 15000);
   try {
     const state = await fetchChatState();
+    if (disposed) return;
     partnerUid.value = state.partner_uid || "";
     partnerName.value = state.partner_nickname || "";
     partnerOnline.value = !!state.partner_online;
@@ -482,13 +495,12 @@ onMounted(async () => {
   } catch (_) {
     /* ignore */
   }
+  if (disposed) return;
   socket = createCottageSocket({ onEvent: handleEvent });
-  clockTimer = setInterval(() => {
-    nowTs.value = Date.now();
-  }, 15000);
 });
 
 onBeforeUnmount(() => {
+  disposed = true;
   if (socket) socket.close();
   if (pokeFlashTimer) clearTimeout(pokeFlashTimer);
   if (clockTimer) clearInterval(clockTimer);

@@ -569,8 +569,14 @@ def deliver_notification_payload(
     if in_quiet_hours(recipient):
         return False
 
+    # Re-check before each channel: a slow synchronous email can cross the
+    # quiet-hours boundary and must stop the channels that haven't started.
     _deliver_email(recipient, payload)
+    if in_quiet_hours(recipient):
+        return False
     _deliver_web_push(db, recipient, payload)
+    if in_quiet_hours(recipient):
+        return False
     _deliver_fcm_push(db, recipient, payload)
     return True
 

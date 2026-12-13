@@ -56,7 +56,8 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _coerce_utc(value: datetime) -> datetime:
+def _ensure_utc(value: datetime) -> datetime:
+    """Attach UTC to naive values read from plain DateTime columns (SQLite)."""
     if value.tzinfo is None:
         return value.replace(tzinfo=timezone.utc)
     return value
@@ -68,18 +69,17 @@ def _to_response(meetup: CottageMeetup, now: datetime | None = None) -> MeetupRe
         rid=meetup.rid,
         title=meetup.title,
         location=meetup.location,
-        # SQLite hands datetimes back naive; re-attach UTC so the JSON carries
-        # an explicit offset (the web client renders in the viewer's timezone).
-        meet_at=_coerce_utc(meetup.meet_at),
-        end_at=_coerce_utc(meetup.end_at) if meetup.end_at else None,
+        # UTCDateTime columns already return aware UTC datetimes.
+        meet_at=meetup.meet_at,
+        end_at=meetup.end_at,
         note=meetup.note,
         segments=meetup.segments or [],
         linked_wish_ids=meetup.linked_wish_ids or [],
         creator_uid=meetup.creator.uid if meetup.creator else "",
         creator_nickname=meetup.creator.nickname if meetup.creator else "",
-        is_past=_coerce_utc(meetup.meet_at) < current_time,
-        created_at=_coerce_utc(meetup.created_at),
-        updated_at=_coerce_utc(meetup.updated_at),
+        is_past=meetup.meet_at < current_time,
+        created_at=_ensure_utc(meetup.created_at),
+        updated_at=_ensure_utc(meetup.updated_at),
         version=meetup.version,
     )
 
@@ -94,6 +94,38 @@ def _load_meetup(db: Session, rid: str) -> CottageMeetup:
     if meetup is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Meetup not found")
     return meetup
+
+
+def _load_idempotent_meetup(db: Session, creator_id: int, key: str) -> CottageMeetup | None:
+    """Find a create replay by key, including soft-deleted rows.
+
+    The unique constraint still covers deleted rows, so filtering them out here
+    would turn a replay into an unrecoverable 500 after the row was deleted.
+    """
+    return (
+        db.query(CottageMeetup)
+        .options(joinedload(CottageMeetup.creator))
+        .filter(
+            CottageMeetup.creator_id == creator_id,
+            CottageMeetup.client_idempotency_key == key,
+        )
+        .first()
+    )
+
+
+def _replay_idempotent(db: Session, creator_id: int, key: str) -> MeetupResponse:
+    existing = _load_idempotent_meetup(db, creator_id, key)
+    if existing is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Idempotency-Key conflicts with an existing record",
+        )
+    if existing.deleted_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Idempotency-Key was already used by a deleted meetup; use a new key",
+        )
+    return _to_response(existing)
 
 
 def _segments_to_storage(value) -> list[dict]:
@@ -112,18 +144,9 @@ def create_meetup(
         idempotency_key = idempotency_key.strip()
         if not idempotency_key or len(idempotency_key) > 128:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid Idempotency-Key")
-        existing = (
-            db.query(CottageMeetup)
-            .options(joinedload(CottageMeetup.creator))
-            .filter(
-                CottageMeetup.creator_id == current_user.id,
-                CottageMeetup.client_idempotency_key == idempotency_key,
-                CottageMeetup.deleted_at.is_(None),
-            )
-            .first()
-        )
+        existing = _load_idempotent_meetup(db, current_user.id, idempotency_key)
         if existing is not None:
-            return _to_response(existing)
+            return _replay_idempotent(db, current_user.id, idempotency_key)
     meetup = CottageMeetup(
         creator_id=current_user.id,
         title=payload.title,
@@ -137,25 +160,16 @@ def create_meetup(
     )
     db.add(meetup)
     try:
-        db.commit()
+        # Flush to assign ``rid`` before the notification references it. The
+        # plan and its in-app notification then commit atomically: a failed
+        # notification write rolls the plan back too, and a replay can never
+        # return a plan whose notification was silently dropped.
+        db.flush()
     except IntegrityError:
         db.rollback()
         if idempotency_key is None:
             raise
-        existing = (
-            db.query(CottageMeetup)
-            .options(joinedload(CottageMeetup.creator))
-            .filter(
-                CottageMeetup.creator_id == current_user.id,
-                CottageMeetup.client_idempotency_key == idempotency_key,
-                CottageMeetup.deleted_at.is_(None),
-            )
-            .first()
-        )
-        if existing is None:
-            raise
-        return _to_response(existing)
-    db.refresh(meetup)
+        return _replay_idempotent(db, current_user.id, idempotency_key)
 
     notify_partners(
         db,
@@ -186,7 +200,7 @@ def list_meetups(
         .all()
     )
     next_meetup = next(
-        (item for item in items if _coerce_utc(item.meet_at) >= now),
+        (item for item in items if item.meet_at >= now),
         None,
     )
     return MeetupListResponse(
@@ -216,14 +230,23 @@ def update_meetup(
     meetup = _load_meetup(db, rid)
 
     data = payload.model_dump(exclude_unset=True)
+    expected_version = data.pop("version", None)
+    if expected_version is not None and expected_version != meetup.version:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Meetup was modified by your partner "
+                f"(current version {meetup.version}, expected {expected_version})"
+            ),
+        )
     if "segments" in data and data["segments"] is not None:
         data["segments"] = _segments_to_storage(payload.segments or [])
     for field in ("title", "location", "meet_at", "end_at", "note", "segments", "linked_wish_ids"):
         if field in data:
             setattr(meetup, field, data[field])
 
-    meet_at = _coerce_utc(meetup.meet_at)
-    if meetup.end_at is not None and _coerce_utc(meetup.end_at) < meet_at:
+    meet_at = meetup.meet_at
+    if meetup.end_at is not None and meetup.end_at < meet_at:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="end_at must not be earlier than meet_at",

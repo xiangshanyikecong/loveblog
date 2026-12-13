@@ -43,6 +43,7 @@ from zipfile import BadZipFile, ZipFile, ZIP_DEFLATED
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
+from pydantic import ValidationError
 from sqlalchemy.orm import Session, joinedload
 from starlette.background import BackgroundTask
 
@@ -83,9 +84,11 @@ from app.models.vault import VaultEntry, VaultMeta
 from app.models.watch import WatchSource
 from app.models.wish import Wish
 from app.schemas.backup import AutoBackupRunResponse, BackupScheduleResponse, BackupScheduleUpdateRequest
+from app.schemas.cottage_meetup import MeetupSegment
 from app.schemas.site_setting import validate_storage_path
 from app.services.audit import write_audit_log
 from app.services.notifications import notify_partners, partner_recipients
+from app.services.timezones import normalize_hhmm, normalize_timezone
 from app.services.upload_references import rebuild_upload_references
 
 logger = logging.getLogger(__name__)
@@ -1050,6 +1053,7 @@ def _build_json_payload(data: dict, manifest: dict) -> dict:
                 "note": m.note,
                 "segments": m.segments or [],
                 "linked_wish_ids": m.linked_wish_ids or [],
+                "client_idempotency_key": m.client_idempotency_key,
                 "created_at": _iso(m.created_at),
                 "updated_at": _iso(m.updated_at),
             }
@@ -1683,6 +1687,20 @@ def _restore_users(db: Session, users_data: list[dict], index: dict[str, User]) 
         if db.query(User).filter(User.username == username).first() is not None:
             # Username taken by a different account — suffix to stay unique.
             username = f"{username}_{uid[:6]}"
+        # Backups are untrusted input: drop invalid timezone / quiet-hours
+        # values instead of persisting something that would crash the
+        # quiet-hours check on every notification delivery.
+        try:
+            timezone_value = normalize_timezone(str(u.get("timezone") or ""))
+        except ValueError:
+            timezone_value = None
+        try:
+            start_value = normalize_hhmm(str(u.get("quiet_hours_start") or ""))
+            end_value = normalize_hhmm(str(u.get("quiet_hours_end") or ""))
+        except ValueError:
+            start_value = end_value = None
+        if (start_value is None) != (end_value is None):
+            start_value = end_value = None
         user = User(
             uid=uid,
             username=username,
@@ -1690,9 +1708,9 @@ def _restore_users(db: Session, users_data: list[dict], index: dict[str, User]) 
             avatar=u.get("avatar"),
             role=_safe_enum(UserRole, u.get("role"), UserRole.partner_a),
             password_hash=get_password_hash(secrets.token_urlsafe(32)),
-            timezone=u.get("timezone") or None,
-            quiet_hours_start=u.get("quiet_hours_start") or None,
-            quiet_hours_end=u.get("quiet_hours_end") or None,
+            timezone=timezone_value,
+            quiet_hours_start=start_value,
+            quiet_hours_end=end_value,
         )
         created_at = _parse_iso_dt(u.get("created_at"))
         if created_at:
@@ -2512,6 +2530,7 @@ def _import_data_json(db: Session, data_json: dict) -> dict:
 
     # ── Cottage: meetups ──────────────────────────────────────────────────
     cmt_created = cmt_skipped = 0
+    cmt_invalid_segments = 0
     for m in data_json.get("cottage_meetups") or []:
         rid = m.get("rid")
         if rid and db.query(CottageMeetup).filter(CottageMeetup.rid == rid).first():
@@ -2522,8 +2541,29 @@ def _import_data_json(db: Session, data_json: dict) -> dict:
         if creator is None or meet_at is None:
             cmt_skipped += 1
             continue
-        segments = m.get("segments")
+        # Validate every segment so one corrupt entry cannot poison the list
+        # endpoint (MeetupResponse would fail to build the whole page).
+        segments: list[dict] = []
+        raw_segments = m.get("segments")
+        if isinstance(raw_segments, list):
+            for raw in raw_segments:
+                try:
+                    segments.append(MeetupSegment.model_validate(raw).model_dump(mode="json"))
+                except ValidationError:
+                    cmt_invalid_segments += 1
         linked_wish_ids = m.get("linked_wish_ids")
+        idempotency_key = m.get("client_idempotency_key")
+        if idempotency_key:
+            key_text = str(idempotency_key)[:128]
+            clash = (
+                db.query(CottageMeetup)
+                .filter(
+                    CottageMeetup.creator_id == creator.id,
+                    CottageMeetup.client_idempotency_key == key_text,
+                )
+                .first()
+            )
+            idempotency_key = key_text if clash is None else None
         meetup = CottageMeetup(
             creator_id=creator.id,
             title=m.get("title") or "",
@@ -2531,10 +2571,11 @@ def _import_data_json(db: Session, data_json: dict) -> dict:
             meet_at=meet_at,
             end_at=_parse_iso_dt(m.get("end_at")),
             note=m.get("note"),
-            segments=segments if isinstance(segments, list) else [],
+            segments=segments,
             linked_wish_ids=(
                 [str(item) for item in linked_wish_ids] if isinstance(linked_wish_ids, list) else []
             ),
+            client_idempotency_key=idempotency_key,
         )
         if rid:
             meetup.rid = rid
@@ -2547,7 +2588,11 @@ def _import_data_json(db: Session, data_json: dict) -> dict:
         db.add(meetup)
         db.flush()
         cmt_created += 1
-    result["cottage_meetups"] = {"created": cmt_created, "skipped": cmt_skipped}
+    result["cottage_meetups"] = {
+        "created": cmt_created,
+        "skipped": cmt_skipped,
+        "invalid_segments": cmt_invalid_segments,
+    }
 
     # ── Cottage: game matches ─────────────────────────────────────────────
     gm_created = gm_skipped = 0

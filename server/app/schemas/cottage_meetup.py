@@ -140,6 +140,10 @@ class MeetupUpdateRequest(BaseModel):
     note: str | None = Field(default=None, max_length=2000)
     segments: list[MeetupSegment] | None = Field(default=None, max_length=MAX_SEGMENTS)
     linked_wish_ids: list[str] | None = Field(default=None, max_length=MAX_LINKED_WISHES)
+    # Optional optimistic-concurrency token: clients echo the version they
+    # loaded; a mismatch is rejected so concurrent edits cannot bypass the
+    # end_at >= meet_at invariant.
+    version: int | None = Field(default=None, ge=1)
 
     @field_validator("title")
     @classmethod
@@ -167,6 +171,13 @@ class MeetupUpdateRequest(BaseModel):
         if value is None:
             return None
         return _clean_wish_ids(value)
+
+    @model_validator(mode="after")
+    def reject_null_required_fields(self) -> "MeetupUpdateRequest":
+        for field in ("title", "meet_at"):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null")
+        return self
 
 
 class MeetupResponse(BaseModel):

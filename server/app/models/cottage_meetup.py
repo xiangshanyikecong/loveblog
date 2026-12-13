@@ -20,6 +20,7 @@ from sqlalchemy import DateTime, ForeignKey, Integer, JSON, String, Text, Unique
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
+from app.db.types import UTCDateTime
 
 
 class CottageMeetup(Base):
@@ -50,8 +51,9 @@ class CottageMeetup(Base):
     title: Mapped[str] = mapped_column(String(160), nullable=False)
     location: Mapped[str | None] = mapped_column(String(200), nullable=True)
     # When the couple actually meets (arrival / first moment together).
-    meet_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
-    end_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # UTCDateTime keeps SQLite and PostgreSQL round-tripping the same instant.
+    meet_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, index=True)
+    end_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     # List of {mode, code, from_city, to_city, depart_at, arrive_at, note}.
     segments: Mapped[list] = mapped_column(JSON, default=list, nullable=False)

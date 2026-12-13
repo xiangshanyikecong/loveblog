@@ -62,9 +62,17 @@ def normalize_hhmm(value: str | None) -> str | None:
     return normalized
 
 
-def _minutes_of_day(value: str) -> int:
-    hour, minute = value.split(":")
-    return int(hour) * 60 + int(minute)
+def _minutes_of_day(value: str) -> int | None:
+    """Parse ``HH:MM`` defensively; stored values may predate validation."""
+    try:
+        hour, minute = value.split(":")
+        hour_value = int(hour)
+        minute_value = int(minute)
+    except (AttributeError, TypeError, ValueError):
+        return None
+    if not (0 <= hour_value <= 23 and 0 <= minute_value <= 59):
+        return None
+    return hour_value * 60 + minute_value
 
 
 def local_now(user: User, at: datetime | None = None) -> datetime | None:
@@ -97,6 +105,8 @@ def in_quiet_hours(user: User, at: datetime | None = None) -> bool:
     minutes = local.hour * 60 + local.minute
     start_minutes = _minutes_of_day(start)
     end_minutes = _minutes_of_day(end)
+    if start_minutes is None or end_minutes is None:
+        return False
     if start_minutes < end_minutes:
         return start_minutes <= minutes < end_minutes
     return minutes >= start_minutes or minutes < end_minutes

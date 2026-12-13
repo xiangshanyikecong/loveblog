@@ -25,16 +25,16 @@
       <router-link to="/cottage" class="meetups-back">{{ t('cottageMeetups.back') }}</router-link>
     </header>
 
-    <section v-if="next" class="glass-card section-block meetup-hero">
+    <section v-if="upcomingNext" class="glass-card section-block meetup-hero">
       <p class="meetup-hero-label">{{ t('cottageMeetups.heroLabel') }}</p>
       <div class="meetup-countdown" aria-live="polite">
         <strong>{{ countdown.days }}</strong><span>{{ t('cottageMeetups.days') }}</span>
         <em>{{ countdown.clock }}</em>
       </div>
-      <h3 class="meetup-hero-title">{{ next.title }}</h3>
+      <h3 class="meetup-hero-title">{{ upcomingNext.title }}</h3>
       <p class="meetup-hero-meta">
-        <span v-if="next.location">📍 {{ next.location }}</span>
-        <span>{{ formatDateTime(next.meet_at) }}</span>
+        <span v-if="upcomingNext.location">📍 {{ upcomingNext.location }}</span>
+        <span>{{ formatDateTime(upcomingNext.meet_at) }}</span>
       </p>
     </section>
 
@@ -138,8 +138,8 @@
             <router-link to="/cottage/wishlist" class="text-action">{{ t('cottageMeetups.wishlistLink') }}</router-link>
           </div>
           <p class="meetup-hint">{{ t('cottageMeetups.wishlistHint') }}</p>
-          <p v-if="!pendingWishes.length" class="empty-text">{{ t('cottageMeetups.wishlistEmpty') }}</p>
-          <label v-for="wish in pendingWishes" :key="wish.wid" class="meetup-wish-option">
+          <p v-if="!selectableWishes.length" class="empty-text">{{ t('cottageMeetups.wishlistEmpty') }}</p>
+          <label v-for="wish in selectableWishes" :key="wish.wid" class="meetup-wish-option">
             <input v-model="form.linked_wish_ids" type="checkbox" :value="wish.wid" />
             <span>{{ wish.title }}</span>
           </label>
@@ -162,13 +162,13 @@
         v-for="item in orderedItems"
         :key="item.rid"
         class="glass-card meetup-card"
-        :class="{ past: item.is_past }"
+        :class="{ past: isPast(item) }"
       >
         <div class="meetup-card-head">
           <div>
             <h3>
               {{ item.title }}
-              <span v-if="!item.is_past" class="meetup-pill">{{ t('cottageMeetups.upcoming') }}</span>
+              <span v-if="!isPast(item)" class="meetup-pill">{{ t('cottageMeetups.upcoming') }}</span>
               <span v-else class="meetup-pill past">{{ t('cottageMeetups.past') }}</span>
             </h3>
             <p class="meetup-card-meta">
@@ -178,7 +178,7 @@
             </p>
           </div>
           <div class="meetup-card-actions">
-            <button class="btn-small" type="button" @click="startEdit(item)">
+            <button class="btn-small" type="button" :disabled="busy" @click="startEdit(item)">
               {{ t('cottageMeetups.edit') }}
             </button>
             <button class="text-action danger" type="button" @click="remove(item)">
@@ -204,7 +204,8 @@
               v-if="seg.arrive_at"
               class="text-action meetup-leg-reminder"
               type="button"
-              @click="createPickupReminder(item, seg)"
+              :disabled="reminderBusy.has(segmentKey(item, index))"
+              @click="createPickupReminder(item, seg, index)"
             >
               {{ t('cottageMeetups.pickupReminder') }}
             </button>
@@ -247,15 +248,17 @@ const showMessage = inject("showMessage", () => {});
 const segmentModes = ["flight", "train", "bus", "car", "other"];
 
 const items = ref([]);
-const next = ref(null);
 const wishes = ref([]);
 const loading = ref(true);
 const busy = ref(false);
 const formOpen = ref(false);
 const editingRid = ref(null);
+const editingVersion = ref(null);
 const now = ref(Date.now());
+const reminderBusy = reactive(new Set());
 
 let timer = null;
+let editSession = 0;
 
 const form = reactive({
   title: "",
@@ -267,21 +270,50 @@ const form = reactive({
   linked_wish_ids: [],
 });
 
-const pendingWishes = computed(() => wishes.value.filter((wish) => wish.status !== "completed"));
+// Completed wishes stay visible when they are already linked to this meetup
+// so the user can unlink them; other completed wishes cannot be newly added.
+const selectableWishes = computed(() =>
+  wishes.value.filter(
+    (wish) => wish.status !== "completed" || form.linked_wish_ids.includes(wish.wid)
+  )
+);
 const wishById = computed(() => {
   const map = {};
   for (const wish of wishes.value) map[wish.wid] = wish;
   return map;
 });
 
+function meetupTime(item) {
+  const time = new Date(item.meet_at).getTime();
+  return Number.isNaN(time) ? 0 : time;
+}
+
+function isPast(item) {
+  return meetupTime(item) < now.value;
+}
+
+const upcomingNext = computed(() => {
+  const upcoming = items.value
+    .filter((item) => !isPast(item))
+    .slice()
+    .sort((a, b) => meetupTime(a) - meetupTime(b));
+  return upcoming[0] || null;
+});
+
 const orderedItems = computed(() => {
-  const upcoming = items.value.filter((item) => !item.is_past);
-  const past = items.value.filter((item) => item.is_past).slice().reverse();
+  const upcoming = items.value
+    .filter((item) => !isPast(item))
+    .slice()
+    .sort((a, b) => meetupTime(a) - meetupTime(b));
+  const past = items.value
+    .filter((item) => isPast(item))
+    .slice()
+    .sort((a, b) => meetupTime(b) - meetupTime(a));
   return [...upcoming, ...past];
 });
 
 const countdown = computed(() => {
-  const target = next.value ? new Date(next.value.meet_at).getTime() : 0;
+  const target = upcomingNext.value ? meetupTime(upcomingNext.value) : 0;
   const diff = Math.max(0, target - now.value);
   const days = Math.floor(diff / 86400000);
   const hours = Math.floor((diff % 86400000) / 3600000);
@@ -328,7 +360,9 @@ function emptySegment() {
 }
 
 function resetForm() {
+  editSession += 1;
   editingRid.value = null;
+  editingVersion.value = null;
   form.title = "";
   form.location = "";
   form.meet_at = "";
@@ -356,7 +390,7 @@ function removeSegment(index) {
 }
 
 function buildPayload() {
-  return {
+  const payload = {
     title: form.title.trim(),
     location: form.location.trim() || null,
     meet_at: toIso(form.meet_at),
@@ -373,6 +407,10 @@ function buildPayload() {
     })),
     linked_wish_ids: form.linked_wish_ids,
   };
+  if (editingRid.value && editingVersion.value != null) {
+    payload.version = editingVersion.value;
+  }
+  return payload;
 }
 
 async function load() {
@@ -380,7 +418,6 @@ async function load() {
   try {
     const [meetupData, wishData] = await Promise.all([fetchMeetups(), fetchWishes()]);
     items.value = meetupData.items || [];
-    next.value = meetupData.next || null;
     wishes.value = wishData.items || [];
   } catch (error) {
     showMessage(parseError(error));
@@ -392,6 +429,7 @@ async function load() {
 async function submitForm() {
   if (busy.value || !form.title.trim() || !form.meet_at) return;
   busy.value = true;
+  const session = editSession;
   try {
     const payload = buildPayload();
     if (editingRid.value) {
@@ -399,18 +437,29 @@ async function submitForm() {
     } else {
       await createMeetup(payload);
     }
-    resetForm();
+    // Only clear the form that belongs to this submission; anything opened or
+    // edited while the request was in flight must survive.
+    if (editSession === session) {
+      resetForm();
+    }
     await load();
     showMessage(t("cottageMeetups.createdToast"));
   } catch (error) {
     showMessage(parseError(error));
+    if (error?.response?.status === 409) {
+      // The partner edited first — refresh versions so the next save matches.
+      await load();
+    }
   } finally {
     busy.value = false;
   }
 }
 
 function startEdit(item) {
+  if (busy.value) return;
+  editSession += 1;
   editingRid.value = item.rid;
+  editingVersion.value = item.version ?? null;
   form.title = item.title;
   form.location = item.location || "";
   form.meet_at = toLocalInput(item.meet_at);
@@ -442,15 +491,25 @@ async function remove(item) {
   }
 }
 
-async function createPickupReminder(item, segment) {
+function segmentKey(item, index) {
+  return `${item.rid}:${index}`;
+}
+
+async function createPickupReminder(item, segment, index) {
+  const key = segmentKey(item, index);
+  if (reminderBusy.has(key)) return;
   const arrive = new Date(segment.arrive_at);
   if (Number.isNaN(arrive.getTime())) return;
+  reminderBusy.add(key);
   const remindAt = new Date(arrive.getTime() - 3600000);
   try {
+    // The reminder API caps titles at 160 chars; a max-length meetup title
+    // without a flight code would otherwise make this 422.
+    const title = t("cottageMeetups.pickupReminderTitle", {
+      code: segment.code || segment.to_city || item.title,
+    }).slice(0, 160);
     await createCottageReminder({
-      title: t("cottageMeetups.pickupReminderTitle", {
-        code: segment.code || segment.to_city || item.title,
-      }),
+      title,
       note: t("cottageMeetups.pickupReminderNote", { title: item.title }),
       remind_at: remindAt.toISOString(),
       audience: "both",
@@ -458,6 +517,8 @@ async function createPickupReminder(item, segment) {
     showMessage(t("cottageMeetups.pickupReminderCreated"));
   } catch (error) {
     showMessage(parseError(error));
+  } finally {
+    reminderBusy.delete(key);
   }
 }
 

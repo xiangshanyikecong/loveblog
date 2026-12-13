@@ -16,7 +16,8 @@
 """Tests for the long-distance features: partner timezone / quiet hours and
 the cottage meetup planner (见面倒计时 + 行程协作)."""
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
 
 from pydantic import ValidationError
 from sqlalchemy import create_engine
@@ -30,6 +31,7 @@ from app.api.v1.cottage_meetups import (
     list_meetups,
     update_meetup,
 )
+from app.api.v1.export import _import_data_json
 from app.db.base import Base
 from app.models import CottageMeetup, Notification  # noqa: F401 – registers tables
 from app.models.user import User, UserRole
@@ -46,6 +48,18 @@ from app.services.timezones import in_quiet_hours, normalize_timezone
 
 def _aware(*args, **kwargs) -> datetime:
     return datetime(*args, **kwargs, tzinfo=timezone.utc)
+
+
+class _FrozenDateTime(datetime):
+    """Freeze ``datetime.now`` inside app.services.timezones for tests."""
+
+    FROZEN = _aware(2026, 12, 13, 15, 0)
+
+    @classmethod
+    def now(cls, tz=None):
+        if tz is not None:
+            return cls.FROZEN.astimezone(tz)
+        return cls.FROZEN.replace(tzinfo=None)
 
 
 class _DbTestCase(unittest.TestCase):
@@ -144,9 +158,9 @@ class TimezoneQuietHoursTests(_DbTestCase):
         self.assertEqual(state.partner_quiet_hours_start, "23:00")
 
     def test_quiet_hours_suppresses_external_delivery(self) -> None:
-        self.b.timezone = "Asia/Tokyo"
-        self.b.quiet_hours_start = "00:00"
-        self.b.quiet_hours_end = "23:59"
+        self.b.timezone = "UTC"
+        self.b.quiet_hours_start = "12:00"
+        self.b.quiet_hours_end = "23:00"
         self.db.commit()
         notification = Notification(
             recipient_id=self.b.id,
@@ -168,18 +182,28 @@ class TimezoneQuietHoursTests(_DbTestCase):
             source_type="chat",
             source_id="m1",
         )
-        self.assertFalse(deliver_notification_payload(self.db, payload))
+        # Frozen at 15:00 UTC — inside 12:00–23:00 regardless of the wall clock.
+        with patch("app.services.timezones.datetime", _FrozenDateTime):
+            self.assertFalse(deliver_notification_payload(self.db, payload))
         _persist_delivery_suppressed(self.db, payload)
         self.db.refresh(notification)
         self.assertEqual(notification.delivery_status, DELIVERY_STATUS_SUPPRESSED)
 
         # Outside the window the same payload is delivered (no channels are
         # configured in tests, which counts as success).
+        self.b.quiet_hours_start = "16:00"
         self.b.quiet_hours_end = "23:00"
-        self.b.quiet_hours_start = "12:00"
-        self.b.timezone = "UTC"
         self.db.commit()
-        self.assertFalse(in_quiet_hours(self.b, _aware(2026, 12, 13, 9, 0)))
+        with patch("app.services.timezones.datetime", _FrozenDateTime):
+            self.assertTrue(deliver_notification_payload(self.db, payload))
+            self.assertFalse(in_quiet_hours(self.b))
+
+    def test_invalid_stored_quiet_hours_do_not_raise(self) -> None:
+        self.b.timezone = "UTC"
+        self.b.quiet_hours_start = "bad"
+        self.b.quiet_hours_end = "08:00"
+        with patch("app.services.timezones.datetime", _FrozenDateTime):
+            self.assertFalse(in_quiet_hours(self.b))
 
 
 class MeetupTests(_DbTestCase):
@@ -220,7 +244,11 @@ class MeetupTests(_DbTestCase):
             linked_wish_ids=[],
         )
         future = self._create()
-        listed = list_meetups(db=self.db, current_user=self.b)
+        with patch(
+            "app.api.v1.cottage_meetups._now",
+            return_value=_aware(2026, 12, 13, 0, 0),
+        ):
+            listed = list_meetups(db=self.db, current_user=self.b)
         self.assertEqual([item.rid for item in listed.items], [past.rid, future.rid])
         self.assertIsNotNone(listed.next)
         self.assertEqual(listed.next.rid, future.rid)
@@ -305,3 +333,124 @@ class MeetupTests(_DbTestCase):
         self.assertEqual(
             self.db.query(CottageMeetup).filter(CottageMeetup.deleted_at.is_(None)).count(), 1
         )
+
+    def test_idempotent_replay_after_delete_returns_conflict(self) -> None:
+        payload = MeetupCreateRequest(title="会删掉的见面", meet_at=_aware(2027, 2, 2, 9, 0))
+        created = create_meetup(
+            payload=payload, db=self.db, current_user=self.a, idempotency_key="meetup-op-del"
+        )
+        delete_meetup(rid=created.rid, db=self.db, current_user=self.a)
+        from fastapi import HTTPException
+
+        with self.assertRaises(HTTPException) as ctx:
+            create_meetup(
+                payload=payload, db=self.db, current_user=self.a, idempotency_key="meetup-op-del"
+            )
+        self.assertEqual(ctx.exception.status_code, 409)
+
+    def test_patch_rejects_explicit_null_for_required_fields(self) -> None:
+        with self.assertRaises(ValidationError):
+            MeetupUpdateRequest(title=None)
+        with self.assertRaises(ValidationError):
+            MeetupUpdateRequest(meet_at=None)
+        # end_at can be explicitly cleared, and omitted fields stay untouched.
+        cleared = MeetupUpdateRequest(end_at=None)
+        self.assertIn("end_at", cleared.model_fields_set)
+
+    def test_optimistic_version_conflict(self) -> None:
+        created = self._create()
+        from fastapi import HTTPException
+
+        with self.assertRaises(HTTPException) as ctx:
+            update_meetup(
+                rid=created.rid,
+                payload=MeetupUpdateRequest(title="过期编辑", version=created.version + 1),
+                db=self.db,
+                current_user=self.b,
+            )
+        self.assertEqual(ctx.exception.status_code, 409)
+
+        updated = update_meetup(
+            rid=created.rid,
+            payload=MeetupUpdateRequest(title="正常编辑", version=created.version),
+            db=self.db,
+            current_user=self.b,
+        )
+        self.assertEqual(updated.version, created.version + 1)
+        self.assertEqual(updated.title, "正常编辑")
+
+    def test_aware_offset_is_stored_as_utc(self) -> None:
+        # +08:00 input must round-trip as the same instant in UTC, not shift.
+        created = create_meetup(
+            payload=MeetupCreateRequest(
+                title="时区存储",
+                meet_at=datetime(2027, 3, 1, 10, 0, tzinfo=timezone(timedelta(hours=8))),
+            ),
+            db=self.db,
+            current_user=self.a,
+            idempotency_key=None,
+        )
+        fetched = (
+            self.db.query(CottageMeetup).filter(CottageMeetup.rid == created.rid).one()
+        )
+        self.assertEqual(fetched.meet_at, _aware(2027, 3, 1, 2, 0))
+        self.assertEqual(created.meet_at, _aware(2027, 3, 1, 2, 0))
+
+
+class MeetupRestoreTests(_DbTestCase):
+    def test_restore_validates_segments_and_keeps_valid_ones(self) -> None:
+        data = {
+            "users": [],
+            "cottage_meetups": [
+                {
+                    "rid": "11111111-1111-1111-1111-111111111111",
+                    "creator_uid": self.a.uid,
+                    "title": "恢复的见面",
+                    "meet_at": "2027-05-01T10:00:00+00:00",
+                    "segments": [
+                        {"mode": "flight", "code": "MU1"},
+                        {"mode": "teleport"},
+                        None,
+                    ],
+                    "linked_wish_ids": ["w1"],
+                    "client_idempotency_key": "restore-key-1",
+                }
+            ],
+        }
+        result = _import_data_json(self.db, data)
+        self.db.commit()
+        self.assertEqual(result["cottage_meetups"]["created"], 1)
+        self.assertEqual(result["cottage_meetups"]["invalid_segments"], 2)
+        meetup = self.db.query(CottageMeetup).one()
+        self.assertEqual(len(meetup.segments), 1)
+        self.assertEqual(meetup.segments[0]["code"], "MU1")
+        self.assertEqual(meetup.client_idempotency_key, "restore-key-1")
+        # One bad segment must not poison the list endpoint.
+        listed = list_meetups(db=self.db, current_user=self.a)
+        self.assertEqual(len(listed.items), 1)
+
+    def test_restore_drops_invalid_quiet_hours_and_timezone(self) -> None:
+        data = {
+            "users": [
+                {
+                    "uid": "22222222-2222-2222-2222-222222222222",
+                    "username": "restored_b",
+                    "nickname": "B",
+                    "role": "PartnerB",
+                    "timezone": "Mars/Olympus",
+                    "quiet_hours_start": "bad",
+                    "quiet_hours_end": "08:00",
+                }
+            ],
+        }
+        result = _import_data_json(self.db, data)
+        self.db.commit()
+        self.assertEqual(result["users"]["created"], 1)
+        restored = (
+            self.db.query(User)
+            .filter(User.username == "restored_b")
+            .one()
+        )
+        self.assertIsNone(restored.timezone)
+        self.assertIsNone(restored.quiet_hours_start)
+        self.assertIsNone(restored.quiet_hours_end)
