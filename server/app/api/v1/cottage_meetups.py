@@ -33,6 +33,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
@@ -231,30 +232,61 @@ def update_meetup(
 
     data = payload.model_dump(exclude_unset=True)
     expected_version = data.pop("version", None)
-    if expected_version is not None and expected_version != meetup.version:
+    # A client that never loaded a version still edits against the row we just
+    # read; that read is what the merged window below was validated against.
+    base_version = meetup.version if expected_version is None else expected_version
+    if base_version != meetup.version:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
                 "Meetup was modified by your partner "
-                f"(current version {meetup.version}, expected {expected_version})"
+                f"(current version {meetup.version}, expected {base_version})"
             ),
         )
     if "segments" in data and data["segments"] is not None:
         data["segments"] = _segments_to_storage(payload.segments or [])
-    for field in ("title", "location", "meet_at", "end_at", "note", "segments", "linked_wish_ids"):
-        if field in data:
-            setattr(meetup, field, data[field])
 
-    meet_at = meetup.meet_at
-    if meetup.end_at is not None and meetup.end_at < meet_at:
+    meet_at = data.get("meet_at", meetup.meet_at)
+    end_at = data.get("end_at", meetup.end_at)
+    if end_at is not None and end_at < meet_at:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="end_at must not be earlier than meet_at",
         )
 
-    meetup.version += 1
+    # Write conditionally on the version the validation above was computed from:
+    # two partners editing different time fields concurrently would otherwise both
+    # pass their own check and leave a record where end_at precedes meet_at.
+    values = {
+        field: data[field]
+        for field in ("title", "location", "meet_at", "end_at", "note", "segments", "linked_wish_ids")
+        if field in data
+    }
+    values["version"] = base_version + 1
+    result = db.execute(
+        update(CottageMeetup)
+        .where(
+            CottageMeetup.id == meetup.id,
+            CottageMeetup.version == base_version,
+            CottageMeetup.deleted_at.is_(None),
+        )
+        .values(**values)
+    )
+    if result.rowcount == 0:
+        db.rollback()
+        # Column-level select: the identity map still holds the version this
+        # request validated against, so re-reading the object would not help.
+        current_version = db.query(CottageMeetup.version).filter(CottageMeetup.rid == rid).scalar()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Meetup was modified by your partner "
+                f"(current version {current_version}, expected {base_version})"
+            ),
+        )
     db.commit()
-    return _to_response(_load_meetup(db, rid))
+    db.refresh(meetup)
+    return _to_response(meetup)
 
 
 @router.delete("/{rid}", status_code=status.HTTP_204_NO_CONTENT, response_model=None)

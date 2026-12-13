@@ -414,6 +414,46 @@ class MeetupTests(_DbTestCase):
         self.assertEqual(listed.items, [])
         self.assertIsNone(listed.next)
 
+    def test_concurrent_update_cannot_persist_an_inverted_window(self) -> None:
+        from fastapi import HTTPException
+
+        created = self._create(meet_at=_aware(2027, 1, 20, 10, 0), end_at=_aware(2027, 1, 21, 18, 0))
+        # A partner's session that loaded the row before the other partner wrote
+        # still carries version 1 and the old meet_at, exactly like a long-lived
+        # request session would.
+        stale = self.Session()
+        loaded = stale.query(CottageMeetup).filter(CottageMeetup.rid == created.rid).one()
+        self.assertEqual(loaded.version, 1)
+
+        # Partner A moves the meetup later; the stored window stays valid.
+        update_meetup(
+            rid=created.rid,
+            payload=MeetupUpdateRequest(meet_at=_aware(2027, 1, 21, 17, 0), version=1),
+            db=self.db,
+            current_user=self.a,
+        )
+
+        try:
+            # Partner B shortens the trip against its stale read. Merged with the
+            # cached meet_at the window looks fine, so only the version-guarded
+            # write can keep the row from ending before it starts.
+            with self.assertRaises(HTTPException) as ctx:
+                update_meetup(
+                    rid=created.rid,
+                    payload=MeetupUpdateRequest(end_at=_aware(2027, 1, 20, 12, 0)),
+                    db=stale,
+                    current_user=self.b,
+                )
+        finally:
+            stale.close()
+
+        self.assertEqual(ctx.exception.status_code, 409)
+        self.db.expire_all()
+        row = self.db.query(CottageMeetup).filter(CottageMeetup.rid == created.rid).one()
+        self.assertEqual(row.version, 2)
+        self.assertEqual(row.meet_at, _aware(2027, 1, 21, 17, 0))
+        self.assertEqual(row.end_at, _aware(2027, 1, 21, 18, 0))
+
     def test_validation_rejects_bad_times_and_modes(self) -> None:
         with self.assertRaises(ValidationError):
             MeetupCreateRequest(
