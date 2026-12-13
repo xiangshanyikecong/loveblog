@@ -165,9 +165,11 @@ final class ListenViewModel {
     private var recoveries = 0
     private var recoverySongId: String?
     private static let maxRecoveries = 3
-    /// Delayed re-pulls, tracked so `stop()` can cancel them instead of
-    /// letting a resurrection fire after the view is gone.
-    private var recoveryTasks: [Task<Void, Never>] = []
+    /// Pending delayed re-pull, tracked so `stop()` can cancel it instead of
+    /// letting a resurrection fire after the view is gone. Only one is kept:
+    /// every recovery asks for the same thing (fresh resolve + re-anchor), so a
+    /// newer request supersedes the pending timer rather than queueing up.
+    private var recoveryTask: Task<Void, Never>?
 
     init(api: LoveAPIClient, selfUid: String?) {
         self.api = api
@@ -256,8 +258,8 @@ final class ListenViewModel {
         heartbeatTimer?.invalidate()
         heartbeatTimer = nil
         lyricTask?.cancel()
-        recoveryTasks.forEach { $0.cancel() }
-        recoveryTasks = []
+        recoveryTask?.cancel()
+        recoveryTask = nil
         itemStatusObservation?.invalidate()
         itemStatusObservation = nil
         // The view is reused across visits (`model` lives in `@State`) and the
@@ -272,6 +274,7 @@ final class ListenViewModel {
         forceItemReload = false
         waitingSince = nil
         recoveries = 0
+        recoverySongId = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         if let timeObserver {
             player.removeTimeObserver(timeObserver)
@@ -540,19 +543,20 @@ final class ListenViewModel {
         scheduleRecovery(after: 3.5)
     }
 
-    /// Tracked delayed re-pull. Held in `recoveryTasks` so leaving the view
+    /// Tracked delayed re-pull. Held in `recoveryTask` so leaving the view
     /// cancels it, and always asks for a fresh item: by the time the timer
     /// fires the stalled item may look healthy again while still being dead.
     private func scheduleRecovery(after seconds: Double) {
-        recoveryTasks.removeAll { $0.isFinished }
+        recoveryTask?.cancel()
         let nanos = UInt64(max(0, seconds) * 1_000_000_000)
-        recoveryTasks.append(Task { [weak self] in
+        recoveryTask = Task { [weak self] in
             guard let self else { return }
             if nanos > 0 { try? await Task.sleep(nanoseconds: nanos) }
             guard !Task.isCancelled, self.started else { return }
+            self.recoveryTask = nil
             self.forceItemReload = true
             await self.loadState(silent: true)
-        })
+        }
     }
 
     private func updatePlaybackSnapshot() {
@@ -787,7 +791,7 @@ final class ListenViewModel {
     }
 
     func removeQueue(at index: Int) {
-        guard let room = roomState, queue.indices.contains(index) else { return }
+        guard roomState != nil, queue.indices.contains(index) else { return }
         let song = queue[index]
         roomState?.queue.remove(at: index)
         socket.send(type: "QUEUE_REMOVE", payload: ["index": index, "song_id": song.songId])
