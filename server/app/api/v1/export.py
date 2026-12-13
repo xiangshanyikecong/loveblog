@@ -1523,6 +1523,26 @@ def run_scheduled_backup_if_due(db: Session) -> dict | None:
 # server refused to restore the very backups it had just written.
 SUPPORTED_VERSIONS = {"v1", "v2", "v3", "v4", "v5"} | {BACKUP_SCHEMA_VERSION}
 
+# Every ``version`` column is a plain ``Integer``, which PostgreSQL stores as 32 bits,
+# so that is the widest value both backends can hold.
+_MAX_STORED_VERSION = 2**31 - 1
+
+
+def _stored_version(raw: object) -> int:
+    """Coerce an archived ``version`` into what the column can hold.
+
+    Archives predating the field, non-numeric text, ``Infinity`` from a JSON number
+    the decoder accepted, and values past the column width all fall back to 1 rather
+    than aborting the import at bind time.
+    """
+    try:
+        value = int(raw)
+    except (TypeError, ValueError, OverflowError):
+        return 1
+    if not 1 <= value <= _MAX_STORED_VERSION:
+        return 1
+    return value
+
 
 def _preflight_check_zip(zip_path: Path) -> dict:
     """
@@ -2579,12 +2599,7 @@ def _import_data_json(db: Session, data_json: dict) -> dict:
                 except ValidationError:
                     cmt_invalid_segments += 1
         linked_wish_ids = m.get("linked_wish_ids")
-        # An archive from before the field existed, or one with a junk value, falls
-        # back to 1 instead of aborting the whole import.
-        try:
-            meetup_version = max(1, int(m.get("version")))
-        except (TypeError, ValueError):
-            meetup_version = 1
+        meetup_version = _stored_version(m.get("version"))
         idempotency_key = m.get("client_idempotency_key")
         if idempotency_key:
             key_text = str(idempotency_key)[:128]

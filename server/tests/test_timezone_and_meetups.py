@@ -759,15 +759,34 @@ class MeetupRestoreTests(_DbTestCase):
                     "meet_at": "2027-05-03T10:00:00+00:00",
                     "version": "not-a-number",
                 },
+                {
+                    # ``json.loads("1e309")`` yields ``inf``; ``int(inf)`` overflows.
+                    "rid": "99999999-9999-9999-9999-999999999999",
+                    "creator_uid": self.a.uid,
+                    "title": "无穷版本的见面",
+                    "meet_at": "2027-05-04T10:00:00+00:00",
+                    "version": float("inf"),
+                },
+                {
+                    # Passes ``int()`` but cannot be bound to an Integer column.
+                    "rid": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+                    "creator_uid": self.a.uid,
+                    "title": "越界版本的见面",
+                    "meet_at": "2027-05-05T10:00:00+00:00",
+                    "version": 2**63,
+                },
             ],
         }
         result = _import_data_json(self.db, data)
         self.db.commit()
-        self.assertEqual(result["cottage_meetups"]["created"], 2)
+        # One unusable version must not roll back the whole import.
+        self.assertEqual(result["cottage_meetups"]["created"], 4)
         rows = {row.title: row for row in self.db.query(CottageMeetup).all()}
         self.assertEqual(rows["伴侣已保存的见面"].version, 7)
         # Archives written before the field existed, or carrying junk, fall back to 1.
         self.assertEqual(rows["旧格式归档的见面"].version, 1)
+        self.assertEqual(rows["无穷版本的见面"].version, 1)
+        self.assertEqual(rows["越界版本的见面"].version, 1)
 
         # A draft opened before the backup would overwrite the restored row outright
         # if the restore reset the counter back to 1.
