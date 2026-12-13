@@ -397,10 +397,11 @@ def _recipient_email(recipient: User) -> str | None:
     return None
 
 
-def _send_email(*, to_addr: str, subject: str, body: str) -> None:
+def _send_email(*, to_addr: str, subject: str, body: str) -> bool:
+    """Hand one message to SMTP; ``False`` means nothing left the server."""
     if not settings.notification_smtp_host:
         logger.warning("Email push skipped: NOTIFICATION_SMTP_HOST is not configured.")
-        return
+        return False
 
     message = EmailMessage()
     message["Subject"] = subject
@@ -414,6 +415,7 @@ def _send_email(*, to_addr: str, subject: str, body: str) -> None:
         if settings.notification_smtp_user:
             smtp.login(settings.notification_smtp_user, settings.notification_smtp_password)
         smtp.send_message(message)
+    return True
 
 
 def _deliver_email(recipient: User, payload: NotificationDeliveryPayload) -> bool:
@@ -434,8 +436,7 @@ def _deliver_email(recipient: User, payload: NotificationDeliveryPayload) -> boo
         lines.append(payload.body)
     if payload.link:
         lines.extend(["", f"打开：{payload.link}"])
-    _send_email(to_addr=to_addr, subject=subject, body="\n".join(lines))
-    return True
+    return _send_email(to_addr=to_addr, subject=subject, body="\n".join(lines))
 
 
 def _push_subscription_info(item: PushSubscription) -> dict[str, object]:

@@ -31,7 +31,12 @@ from app.api.v1.cottage_meetups import (
     list_meetups,
     update_meetup,
 )
-from app.api.v1.export import _import_data_json
+from app.api.v1.export import (
+    _build_json_payload,
+    _build_manifest,
+    _import_data_json,
+    _load_all_data,
+)
 from app.db.base import Base
 from app.models import CottageMeetup, Notification  # noqa: F401 – registers tables
 from app.models.user import User, UserRole
@@ -294,6 +299,56 @@ class TimezoneQuietHoursTests(_DbTestCase):
         self.assertEqual(outcome, DELIVERY_STATUS_SUPPRESSED)
         web_push.assert_not_called()
 
+    def test_email_delivery_reports_only_real_sends(self) -> None:
+        payload = NotificationDeliveryPayload(
+            nid="nid-email",
+            recipient_id=self.b.id,
+            type="cottage_reminder.due",
+            title="见面提醒",
+            body="明天见",
+            link=None,
+            source_type="cottage_reminder",
+            source_id="r1",
+        )
+        sent = []
+
+        with patch.object(notification_delivery.settings, "notification_push_email_enabled", True), patch.object(
+            notification_delivery.settings, "notification_push_email_partner_b", "bob@example.com"
+        ), patch.object(notification_delivery.settings, "notification_smtp_host", ""):
+            # An unconfigured relay sends nothing, so the caller must not treat the
+            # notification as partially delivered when quiet hours begin.
+            self.assertFalse(notification_delivery._deliver_email(self.b, payload))
+
+        class _RecordingSMTP:
+            def __init__(self, *_args, **_kwargs) -> None:
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_exc):
+                return False
+
+            def starttls(self) -> None:
+                pass
+
+            def login(self, *_args) -> None:
+                pass
+
+            def send_message(self, message) -> None:
+                sent.append(message)
+
+        with patch.object(notification_delivery.settings, "notification_push_email_enabled", True), patch.object(
+            notification_delivery.settings, "notification_push_email_partner_b", "bob@example.com"
+        ), patch.object(
+            notification_delivery.settings, "notification_smtp_host", "smtp.example.com"
+        ), patch.object(
+            notification_delivery.smtplib, "SMTP", _RecordingSMTP
+        ):
+            self.assertTrue(notification_delivery._deliver_email(self.b, payload))
+            self.assertEqual(len(sent), 1)
+            self.assertEqual(sent[0]["To"], "bob@example.com")
+
     def test_settled_notification_is_not_redelivered_from_a_stale_snapshot(self) -> None:
         payload = self._notification_payload(self.b)
         # The worker still holds the snapshot taken when the row was pending while
@@ -448,6 +503,11 @@ class MeetupTests(_DbTestCase):
             stale.close()
 
         self.assertEqual(ctx.exception.status_code, 409)
+        # The conflict message has to name the version the row actually holds: built
+        # from the stale read it would say "current version 1", and a client acting on
+        # it would retry with the version that just failed.
+        self.assertIn("current version 2", ctx.exception.detail)
+        self.assertIn("expected 1", ctx.exception.detail)
         self.db.expire_all()
         row = self.db.query(CottageMeetup).filter(CottageMeetup.rid == created.rid).one()
         self.assertEqual(row.version, 2)
@@ -678,6 +738,53 @@ class MeetupRestoreTests(_DbTestCase):
             current_user=self.a,
         )
         self.assertEqual(updated.title, "改名的见面")
+
+    def test_restore_keeps_archived_meetup_version(self) -> None:
+        from fastapi import HTTPException
+
+        data = {
+            "users": [],
+            "cottage_meetups": [
+                {
+                    "rid": "77777777-7777-7777-7777-777777777777",
+                    "creator_uid": self.a.uid,
+                    "title": "伴侣已保存的见面",
+                    "meet_at": "2027-05-02T10:00:00+00:00",
+                    "version": 7,
+                },
+                {
+                    "rid": "88888888-8888-8888-8888-888888888888",
+                    "creator_uid": self.a.uid,
+                    "title": "旧格式归档的见面",
+                    "meet_at": "2027-05-03T10:00:00+00:00",
+                    "version": "not-a-number",
+                },
+            ],
+        }
+        result = _import_data_json(self.db, data)
+        self.db.commit()
+        self.assertEqual(result["cottage_meetups"]["created"], 2)
+        rows = {row.title: row for row in self.db.query(CottageMeetup).all()}
+        self.assertEqual(rows["伴侣已保存的见面"].version, 7)
+        # Archives written before the field existed, or carrying junk, fall back to 1.
+        self.assertEqual(rows["旧格式归档的见面"].version, 1)
+
+        # A draft opened before the backup would overwrite the restored row outright
+        # if the restore reset the counter back to 1.
+        with self.assertRaises(HTTPException) as ctx:
+            update_meetup(
+                rid=rows["伴侣已保存的见面"].rid,
+                payload=MeetupUpdateRequest(title="过期的草稿", version=1),
+                db=self.db,
+                current_user=self.b,
+            )
+        self.assertEqual(ctx.exception.status_code, 409)
+        self.assertIn("current version 7", ctx.exception.detail)
+
+        loaded = _load_all_data(self.db)
+        payload = _build_json_payload(loaded, _build_manifest(loaded, "backup-meetups", self.a.uid))
+        exported = {item["rid"]: item["version"] for item in payload["cottage_meetups"]}
+        self.assertEqual(exported["77777777-7777-7777-7777-777777777777"], 7)
 
     def test_restore_drops_invalid_quiet_hours_and_timezone(self) -> None:
         data = {

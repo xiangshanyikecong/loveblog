@@ -1057,6 +1057,7 @@ def _build_json_payload(data: dict, manifest: dict) -> dict:
                 "client_idempotency_key": m.client_idempotency_key,
                 "created_at": _iso(m.created_at),
                 "updated_at": _iso(m.updated_at),
+                "version": m.version,
             }
             for m in cottage_meetups
             if m.deleted_at is None
@@ -2578,6 +2579,12 @@ def _import_data_json(db: Session, data_json: dict) -> dict:
                 except ValidationError:
                     cmt_invalid_segments += 1
         linked_wish_ids = m.get("linked_wish_ids")
+        # An archive from before the field existed, or one with a junk value, falls
+        # back to 1 instead of aborting the whole import.
+        try:
+            meetup_version = max(1, int(m.get("version")))
+        except (TypeError, ValueError):
+            meetup_version = 1
         idempotency_key = m.get("client_idempotency_key")
         if idempotency_key:
             key_text = str(idempotency_key)[:128]
@@ -2602,6 +2609,9 @@ def _import_data_json(db: Session, data_json: dict) -> dict:
                 [str(item) for item in linked_wish_ids] if isinstance(linked_wish_ids, list) else []
             ),
             client_idempotency_key=idempotency_key,
+            # Restoring the archived version keeps an open pre-backup draft from
+            # passing the optimistic-concurrency check against a reset counter.
+            version=meetup_version,
         )
         if rid:
             meetup.rid = rid
