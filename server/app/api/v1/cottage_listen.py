@@ -108,27 +108,18 @@ def _extract_music_u(cookie: str) -> str | None:
     return None
 
 
-def _request_is_https(request: Request) -> bool:
-    """Whether the browser reached us over HTTPS.
-
-    Behind nginx the app server always sees http on the socket, so we trust the
-    ``X-Forwarded-Proto`` nginx sets to the original client scheme, falling back
-    to the request's own scheme for direct/dev hits.
-    """
-    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "")
-    return proto.split(",")[0].strip().lower() == "https"
-
-
 def _force_https(url: str | None) -> str | None:
-    """Upgrade a NetEase direct-URL from http:// to https://.
+    """Upgrade a NetEase direct-URL from http:// to https://, unconditionally.
 
     NetEase's /song/url often hands back an ``http://`` CDN link. On an HTTPS
-    page that link is mixed-content-blocked by the browser — a big part of
-    "部分环境无法播放". NetEase's audio CDN (``*.music.126.net`` /
-    ``*.music.127.net``) serves the same object over HTTPS, so a straight scheme
-    swap is safe. We only do it for HTTPS callers: an HTTP deployment can keep
-    using the http link (no mixed-content there) and need not depend on the CDN
-    answering on https.
+    page that link is mixed-content-blocked by the browser; on iOS, App
+    Transport Security rejects cleartext to public domains outright
+    (``NSAllowsLocalNetworking`` only exempts LAN hosts) — both are big parts
+    of "部分环境无法播放". NetEase's audio CDN (``*.music.126.net`` /
+    ``*.music.127.net``) serves the same object over HTTPS, so a straight
+    scheme swap is safe. Upgrading for HTTP deployments too costs nothing
+    (an https subresource on an http page is allowed) and keeps every client
+    on one code path.
     """
     if url and url.startswith("http://"):
         return "https://" + url[len("http://"):]
@@ -1039,7 +1030,6 @@ def _local_song_url(db: Session, song_id: str) -> SongUrlResponse:
 @router.get("/songs/{song_id}/url", response_model=SongUrlResponse)
 def get_song_url(
     song_id: str,
-    request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
     redis_client=Depends(get_redis),
@@ -1086,8 +1076,7 @@ def get_song_url(
 
         data = (payload.get("data") or [None])[0] or {}
         url = data.get("url")
-        if url and _request_is_https(request):
-            url = _force_https(url)
+        url = _force_https(url)
         if url:
             ttl_ms = data.get("time")
             expires_at_ms = (

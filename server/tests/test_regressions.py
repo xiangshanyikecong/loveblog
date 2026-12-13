@@ -194,6 +194,29 @@ class SchemaRegressionTests(unittest.TestCase):
             )
 
 
+class ListenDirectUrlRegressionTests(unittest.TestCase):
+    def test_netease_http_url_is_always_upgraded_to_https(self) -> None:
+        # Regression: the upgrade used to run only for HTTPS callers, so an
+        # HTTP self-hosted deployment handed iOS an http:// CDN link that App
+        # Transport Security rejects outright — the song silently never played.
+        from app.api.v1.cottage_listen import _force_https
+
+        self.assertEqual(
+            _force_https("http://m801.music.126.net/abc.mp3"),
+            "https://m801.music.126.net/abc.mp3",
+        )
+
+    def test_https_and_empty_urls_pass_through_unchanged(self) -> None:
+        from app.api.v1.cottage_listen import _force_https
+
+        self.assertEqual(
+            _force_https("https://m801.music.126.net/abc.mp3"),
+            "https://m801.music.126.net/abc.mp3",
+        )
+        self.assertIsNone(_force_https(None))
+        self.assertEqual(_force_https(""), "")
+
+
 class StartupSelfCheckTests(unittest.TestCase):
     # A secret that satisfies the production entropy floor (>= 32 chars) and is
     # not a known/published value, plus a distinct cookie vault key.

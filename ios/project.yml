@@ -61,6 +61,12 @@ targets:
         # public domains remain HTTPS-only via ATS defaults.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        # Together-listen keeps streaming across lock / background, which
+        # only works with a .playback session AND this declaration; the
+        # plist is regenerated from here on every `xcodegen generate`, so
+        # the key must live in this file, not in the generated plist.
+        UIBackgroundModes:
+          - audio
     entitlements:
       # Shared with the widget extension: mirrors the love-days snapshot
       # (and future shared state) into a common container. On the simulator
