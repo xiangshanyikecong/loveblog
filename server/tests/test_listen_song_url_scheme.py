@@ -134,12 +134,23 @@ class ListenSongUrlSchemeTests(unittest.TestCase):
 
     def test_signed_link_expiry_reaches_the_client(self) -> None:
         # iOS caches a resolve until this deadline (see `CachedSongUrl`), so the
-        # backend has to report one whenever NetEase does.
-        body = self._resolve(
-            "https://m801.music.126.net/x.mp3?sign=abc", ttl_ms=1_800_000
-        )
+        # backend has to report one whenever NetEase does — as *now + ttl*, in
+        # milliseconds. Freezing the clock pins the reference point, the unit and
+        # the direction: echoing the raw TTL, subtracting it, or using seconds all
+        # fail here and would make the client re-resolve on the wrong schedule.
+        now_ms = 1_700_000_000_000
+        with patch(f"{_LISTEN}._now_ms", return_value=now_ms):
+            body = self._resolve(
+                "https://m801.music.126.net/x.mp3?sign=abc", ttl_ms=1_800_000
+            )
         self.assertEqual(body["url"], "https://m801.music.126.net/x.mp3?sign=abc")
-        self.assertIsNotNone(body["expires_at_ms"])
+        self.assertEqual(body["expires_at_ms"], now_ms + 1_800_000)
+
+        # No TTL from the upstream (local tracks) means no deadline is invented:
+        # the client falls back to its own age cap.
+        with patch(f"{_LISTEN}._now_ms", return_value=now_ms):
+            body = self._resolve("https://m801.music.126.net/y.mp3")
+        self.assertIsNone(body["expires_at_ms"])
 
     def test_unplayable_song_still_reports_no_url(self) -> None:
         body = self._resolve(None)
