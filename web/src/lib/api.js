@@ -246,6 +246,11 @@ export async function fetchMe() {
   return data;
 }
 
+export async function updateMyPreferences(payload) {
+  const { data } = await api.put("/v1/auth/me/preferences", payload);
+  return data;
+}
+
 export async function logoutApi() {
   await api.post("/v1/auth/logout", undefined, {
     timeout: 5000,
@@ -676,6 +681,26 @@ export async function reopenCottageReminder(rid) {
 
 export async function deleteCottageReminder(rid) {
   await api.delete(`/v1/cottage/reminders/${rid}`);
+}
+
+// ── Cottage meetups (见面倒计时 + 行程协作) ──────────────────────────────────
+export async function fetchMeetups() {
+  const { data } = await api.get("/v1/cottage/meetups");
+  return data; // items, next
+}
+
+export async function createMeetup(payload) {
+  const { data } = await api.post("/v1/cottage/meetups", payload);
+  return data;
+}
+
+export async function updateMeetup(rid, payload) {
+  const { data } = await api.patch(`/v1/cottage/meetups/${rid}`, payload);
+  return data;
+}
+
+export async function deleteMeetup(rid) {
+  await api.delete(`/v1/cottage/meetups/${rid}`);
 }
 
 export async function fetchCottageMonthlyReport(year, month) {

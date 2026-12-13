@@ -68,6 +68,7 @@ MVP 成长为前后端一体化、含多端客户端的完整应用。
 ### 互动小屋（Cottage）
 
 - **报备**：`/v1/checkins` —— 向另一半报备此刻所在位置。隐私设计：原始 IP 与经纬度仅用于一次性反向地理编码，**只持久化解析后的城市文本**，原始定位不落库、不入日志
+- **见面计划**：`/v1/cottage/meetups` —— 下次见面倒计时、机票/车次等行程段记录、一键添加接站提醒，并可关联心愿单作为「见面愿望清单」；首页伴侣卡片显示 Ta 的当地时间与勿扰状态（用户时区 / 勿扰窗口经 `PUT /v1/auth/me/preferences` 设置，勿扰时段内暂停 Push / FCM / 邮件外发，仅保留应用内通知）
 - **一起听**：`/v1/cottage/listen`（含 WebSocket）—— 和 Ta 同步播放同一首歌：网易云登录、搜索、每日推荐 / 推荐歌单 / 排行榜、听歌历史（持久化到数据库）、歌词、队列、播放进度实时同步、播放结束自动暂停
 - **一起看**：`/v1/cottage/watch`（含 WebSocket）—— 共享片库（支持 `poster_url` 海报字段，富 UI 海报墙）+ 同步播放本地上传或直链视频（`.mp4` / `.m3u8`）
 - **悄悄话**：`/v1/cottage/chat`（含 WebSocket）—— 双人私密聊天，支持文字 / 图片 / 贴纸；启用共享客户端密钥后使用 AES-GCM 端到端加密，密钥不可用时拒绝降级发送明文
@@ -124,6 +125,7 @@ MVP 成长为前后端一体化、含多端客户端的完整应用。
 | 心愿单 | `/v1/cottage/wishes` |
 | 每日一问 | `/v1/cottage/questions` |
 | 共同计划 | `/v1/cottage/plans` |
+| 见面计划 | `/v1/cottage/meetups` |
 | 小屋提醒 | `/v1/cottage/reminders` |
 | 一起玩 | `/v1/cottage/games/{game}`（REST + WebSocket；`gomoku` / `tictactoe` / `reversi` / `memory` / `linklink`） |
 | 你画我猜 | `/v1/cottage/draw`（REST + WebSocket） |
