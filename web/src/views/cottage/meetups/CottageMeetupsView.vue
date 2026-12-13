@@ -240,6 +240,8 @@ import {
   fetchWishes,
   updateMeetup,
 } from "../../../lib/api";
+import { choiceDialog } from "../../../lib/dialog";
+import { CONFLICT_OUTCOME, decideConflictOutcome } from "../../../lib/saveConflict";
 import { parseError } from "../../../utils/helpers";
 
 const { t } = useI18n();
@@ -430,6 +432,7 @@ async function submitForm() {
   if (busy.value || !form.title.trim() || !form.meet_at) return;
   busy.value = true;
   const session = editSession;
+  let recovery = null;
   try {
     const payload = buildPayload();
     if (editingRid.value) {
@@ -447,12 +450,73 @@ async function submitForm() {
   } catch (error) {
     showMessage(parseError(error));
     if (error?.response?.status === 409) {
-      // The partner edited first — refresh versions so the next save matches.
-      await load();
+      recovery = await resolveSaveConflict(session);
     }
   } finally {
     busy.value = false;
   }
+
+  // The retry has to happen after `busy` is released: submitForm guards on it,
+  // and a silent no-op would look exactly like a saved draft.
+  if (!recovery) return;
+  if (recovery.kind === "overwrite") {
+    await submitForm();
+    return;
+  }
+  if (recovery.kind === "reload") {
+    startEdit(recovery.item);
+  }
+}
+
+/**
+ * Ask the user what to do after the partner saved the same meetup first.
+ *
+ * The draft is never dropped and the version token is never bumped on its own:
+ * resubmitting the full form against a fresh version would silently overwrite
+ * whatever the partner just changed. `decideConflictOutcome` is the shared
+ * 409 helper (same one the article editor uses) and it also refuses to hand
+ * back a version when the editing identity went stale while the dialog was open.
+ */
+async function resolveSaveConflict(session) {
+  const rid = editingRid.value;
+  await load();
+  const latest = items.value.find((item) => item.rid === rid) || null;
+  if (!latest) {
+    // Deleted while the form was open. Keep the draft and the edit target: the
+    // next save reports the real reason instead of quietly creating a twin.
+    showMessage(t("cottageMeetups.conflictGone"));
+    return null;
+  }
+  const choice = await choiceDialog(
+    t("cottageMeetups.conflictBody", { title: latest.title }),
+    [
+      { label: t("cottageMeetups.conflictReload"), value: "reload" },
+      { label: t("cottageMeetups.conflictOverwrite"), value: "overwrite", danger: true },
+    ],
+    {
+      title: t("cottageMeetups.conflictTitle"),
+      cancelText: t("cottageMeetups.conflictKeep"),
+    }
+  );
+  const outcome = decideConflictOutcome({
+    choice,
+    stillCurrent: editSession === session && editingRid.value === rid,
+    currentVersion: latest.version,
+  });
+  if (outcome.kind === CONFLICT_OUTCOME.STALE) {
+    showMessage(t("cottageMeetups.conflictStale"));
+    return null;
+  }
+  if (outcome.kind === CONFLICT_OUTCOME.OVERWRITE) {
+    if (outcome.version != null) {
+      editingVersion.value = outcome.version;
+    }
+    return { kind: "overwrite" };
+  }
+  if (outcome.kind === CONFLICT_OUTCOME.RELOAD) {
+    return { kind: "reload", item: latest };
+  }
+  return null;
 }
 
 function startEdit(item) {

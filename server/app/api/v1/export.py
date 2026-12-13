@@ -50,6 +50,7 @@ from starlette.background import BackgroundTask
 from app.api.deps import ensure_partner, get_current_user
 from app.core.security import get_password_hash
 from app.db.session import get_db
+from app.db.types import utc_representable
 from app.models.album import Album, AlbumMedia, MediaType
 from app.models.article import Article, ArticleBlock, ArticleBlockType, ArticleStatus
 from app.models.capsule import Capsule
@@ -2538,9 +2539,15 @@ def _import_data_json(db: Session, data_json: dict) -> dict:
             continue
         creator = _resolve_author(db, index, m.get("creator_uid"), fallback_user)
         meet_at = _parse_iso_dt(m.get("meet_at"))
-        if creator is None or meet_at is None:
+        # A datetime at the edge of the representable range only overflows when
+        # UTCDateTime shifts it to UTC at bind time, which would roll back the
+        # whole import — reject it here and count it as skipped.
+        if creator is None or meet_at is None or not utc_representable(meet_at):
             cmt_skipped += 1
             continue
+        end_at = _parse_iso_dt(m.get("end_at"))
+        if end_at is not None and not utc_representable(end_at):
+            end_at = None
         # Validate every segment so one corrupt entry cannot poison the list
         # endpoint (MeetupResponse would fail to build the whole page).
         segments: list[dict] = []
@@ -2569,7 +2576,7 @@ def _import_data_json(db: Session, data_json: dict) -> dict:
             title=m.get("title") or "",
             location=m.get("location"),
             meet_at=meet_at,
-            end_at=_parse_iso_dt(m.get("end_at")),
+            end_at=end_at,
             note=m.get("note"),
             segments=segments,
             linked_wish_ids=(

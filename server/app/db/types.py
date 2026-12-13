@@ -22,6 +22,23 @@ from sqlalchemy import DateTime
 from sqlalchemy.types import TypeDecorator
 
 
+def utc_representable(value: datetime) -> bool:
+    """Whether ``value`` still fits ``datetime`` once shifted to UTC.
+
+    ``astimezone`` raises ``OverflowError`` for an aware value hugging either
+    bound (``0001-01-01T00:00+01:00``), which would abort a write at bind time.
+    Callers that ingest untrusted datetimes check this first so a single bad
+    record can be skipped instead of rolling back everything around it.
+    """
+    if value.tzinfo is None:
+        return True
+    try:
+        value.astimezone(timezone.utc)
+    except (OverflowError, OSError, ValueError):
+        return False
+    return True
+
+
 class UTCDateTime(TypeDecorator):
     """Timezone-aware datetime normalized to UTC at the storage boundary.
 

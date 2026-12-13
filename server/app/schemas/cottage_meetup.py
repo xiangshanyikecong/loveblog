@@ -20,14 +20,21 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.db.types import utc_representable
+
 SEGMENT_MODES = {"flight", "train", "bus", "car", "other"}
 MAX_SEGMENTS = 6
 MAX_LINKED_WISHES = 20
 
 
 def _require_aware(value: datetime | None) -> datetime | None:
-    if value is not None and value.tzinfo is None:
+    if value is None:
+        return value
+    if value.tzinfo is None:
         raise ValueError("Datetime must include a timezone offset")
+    if not utc_representable(value):
+        # Shifting to UTC would overflow datetime and blow up at bind time.
+        raise ValueError("Datetime is outside the storable UTC range")
     return value
 
 

@@ -37,10 +37,13 @@ from app.models import CottageMeetup, Notification  # noqa: F401 – registers t
 from app.models.user import User, UserRole
 from app.schemas.auth import UpdatePreferencesRequest
 from app.schemas.cottage_meetup import MeetupCreateRequest, MeetupUpdateRequest
+from app.services import notification_delivery
 from app.services.notification_delivery import (
+    DELIVERY_STATUS_DELIVERED,
+    DELIVERY_STATUS_PARTIAL,
     DELIVERY_STATUS_SUPPRESSED,
     NotificationDeliveryPayload,
-    _persist_delivery_suppressed,
+    _persist_quiet_hours_status,
     deliver_notification_payload,
 )
 from app.services.timezones import in_quiet_hours, normalize_timezone
@@ -157,24 +160,20 @@ class TimezoneQuietHoursTests(_DbTestCase):
         self.assertEqual(state.partner_timezone, "Europe/Berlin")
         self.assertEqual(state.partner_quiet_hours_start, "23:00")
 
-    def test_quiet_hours_suppresses_external_delivery(self) -> None:
-        self.b.timezone = "UTC"
-        self.b.quiet_hours_start = "12:00"
-        self.b.quiet_hours_end = "23:00"
-        self.db.commit()
+    def _notification_payload(self, recipient: User) -> NotificationDeliveryPayload:
         notification = Notification(
-            recipient_id=self.b.id,
+            recipient_id=recipient.id,
             type="chat.message",
             title="hi",
             body="hello",
+            delivery_status=notification_delivery.DELIVERY_STATUS_PENDING,
         )
         self.db.add(notification)
         self.db.commit()
         self.db.refresh(notification)
-
-        payload = NotificationDeliveryPayload(
+        return NotificationDeliveryPayload(
             nid=notification.nid,
-            recipient_id=self.b.id,
+            recipient_id=recipient.id,
             type="chat.message",
             title="hi",
             body="hello",
@@ -182,12 +181,25 @@ class TimezoneQuietHoursTests(_DbTestCase):
             source_type="chat",
             source_id="m1",
         )
+
+    def _status(self, nid: str) -> str:
+        self.db.expire_all()
+        return self.db.query(Notification).filter(Notification.nid == nid).one().delivery_status
+
+    def test_quiet_hours_suppresses_external_delivery(self) -> None:
+        self.b.timezone = "UTC"
+        self.b.quiet_hours_start = "12:00"
+        self.b.quiet_hours_end = "23:00"
+        self.db.commit()
+        payload = self._notification_payload(self.b)
+
         # Frozen at 15:00 UTC — inside 12:00–23:00 regardless of the wall clock.
         with patch("app.services.timezones.datetime", _FrozenDateTime):
-            self.assertFalse(deliver_notification_payload(self.db, payload))
-        _persist_delivery_suppressed(self.db, payload)
-        self.db.refresh(notification)
-        self.assertEqual(notification.delivery_status, DELIVERY_STATUS_SUPPRESSED)
+            self.assertEqual(deliver_notification_payload(self.db, payload), DELIVERY_STATUS_SUPPRESSED)
+            self.assertTrue(_persist_quiet_hours_status(payload.nid, DELIVERY_STATUS_SUPPRESSED, self.db))
+        self.assertEqual(self._status(payload.nid), DELIVERY_STATUS_SUPPRESSED)
+        # Terminal: the retry sweep must not pick the row up again.
+        self.assertNotIn(DELIVERY_STATUS_SUPPRESSED, notification_delivery._RETRYABLE_DELIVERY_STATUSES)
 
         # Outside the window the same payload is delivered (no channels are
         # configured in tests, which counts as success).
@@ -195,8 +207,64 @@ class TimezoneQuietHoursTests(_DbTestCase):
         self.b.quiet_hours_end = "23:00"
         self.db.commit()
         with patch("app.services.timezones.datetime", _FrozenDateTime):
-            self.assertTrue(deliver_notification_payload(self.db, payload))
+            self.assertEqual(deliver_notification_payload(self.db, payload), DELIVERY_STATUS_DELIVERED)
             self.assertFalse(in_quiet_hours(self.b))
+
+    def test_quiet_hours_enabled_mid_delivery_is_partial(self) -> None:
+        self.b.timezone = "UTC"
+        self.b.quiet_hours_start = "16:00"
+        self.b.quiet_hours_end = "23:00"
+        self.db.commit()
+        payload = self._notification_payload(self.b)
+        # A second session commits the change while the email send is in flight;
+        # the delivery session's cached user object still holds the old window.
+        other = self.Session()
+
+        def email_then_quiet(*_args, **_kwargs) -> None:
+            row = other.query(User).filter(User.id == self.b.id).one()
+            row.quiet_hours_start = "14:00"
+            other.commit()
+
+        try:
+            with patch("app.services.timezones.datetime", _FrozenDateTime), patch.object(
+                notification_delivery, "_deliver_email", side_effect=email_then_quiet
+            ), patch.object(notification_delivery, "_deliver_web_push") as web_push:
+                outcome = deliver_notification_payload(self.db, payload)
+        finally:
+            other.close()
+
+        self.assertEqual(outcome, DELIVERY_STATUS_PARTIAL)
+        web_push.assert_not_called()
+        # Channels that already went out stay out; the row is not retried as a
+        # whole and never reported as fully suppressed.
+        self.assertTrue(_persist_quiet_hours_status(payload.nid, DELIVERY_STATUS_PARTIAL, self.db))
+        self.assertEqual(self._status(payload.nid), DELIVERY_STATUS_PARTIAL)
+        self.assertNotIn(DELIVERY_STATUS_PARTIAL, notification_delivery._RETRYABLE_DELIVERY_STATUSES)
+
+    def test_quiet_hours_status_survives_a_dead_delivery_session(self) -> None:
+        payload = self._notification_payload(self.b)
+        broken = self.Session()
+        broken.commit = lambda: (_ for _ in ()).throw(RuntimeError("session is gone"))  # type: ignore[method-assign]
+
+        with patch.object(notification_delivery, "SessionLocal", self.Session):
+            self.assertTrue(_persist_quiet_hours_status(payload.nid, DELIVERY_STATUS_SUPPRESSED, broken))
+
+        broken.close()
+        self.assertEqual(self._status(payload.nid), DELIVERY_STATUS_SUPPRESSED)
+
+    def test_quiet_hours_status_reports_when_unpersistable(self) -> None:
+        payload = self._notification_payload(self.b)
+        broken = self.Session()
+        broken.commit = lambda: (_ for _ in ()).throw(RuntimeError("session is gone"))  # type: ignore[method-assign]
+
+        def unusable_session():
+            raise RuntimeError("no connection either")
+
+        with patch.object(notification_delivery, "SessionLocal", unusable_session):
+            self.assertFalse(_persist_quiet_hours_status(payload.nid, DELIVERY_STATUS_SUPPRESSED, broken))
+
+        broken.close()
+        self.assertEqual(self._status(payload.nid), notification_delivery.DELIVERY_STATUS_PENDING)
 
     def test_invalid_stored_quiet_hours_do_not_raise(self) -> None:
         self.b.timezone = "UTC"
@@ -396,6 +464,23 @@ class MeetupTests(_DbTestCase):
         self.assertEqual(fetched.meet_at, _aware(2027, 3, 1, 2, 0))
         self.assertEqual(created.meet_at, _aware(2027, 3, 1, 2, 0))
 
+    def test_create_rejects_datetime_outside_utc_range(self) -> None:
+        plus_one = timezone(timedelta(hours=1))
+        # Normalizing to UTC would fall below datetime.min and fail at bind time.
+        with self.assertRaises(ValidationError):
+            MeetupCreateRequest(title="x", meet_at=datetime(1, 1, 1, 0, 30, tzinfo=plus_one))
+        minus_one = timezone(timedelta(hours=-1))
+        with self.assertRaises(ValidationError):
+            MeetupCreateRequest(
+                title="x",
+                meet_at=_aware(2027, 5, 1, 10, 0),
+                end_at=datetime(9999, 12, 31, 23, 30, tzinfo=minus_one),
+            )
+        same_instant = MeetupCreateRequest(
+            title="x", meet_at=datetime(1, 1, 1, 1, 0, tzinfo=timezone.utc)
+        )
+        self.assertEqual(same_instant.meet_at.utcoffset(), timedelta(0))
+
 
 class MeetupRestoreTests(_DbTestCase):
     def test_restore_validates_segments_and_keeps_valid_ones(self) -> None:
@@ -428,6 +513,35 @@ class MeetupRestoreTests(_DbTestCase):
         # One bad segment must not poison the list endpoint.
         listed = list_meetups(db=self.db, current_user=self.a)
         self.assertEqual(len(listed.items), 1)
+
+    def test_restore_skips_meet_at_outside_utc_range(self) -> None:
+        data = {
+            "users": [],
+            "cottage_meetups": [
+                {
+                    "rid": "33333333-3333-3333-3333-333333333333",
+                    "creator_uid": self.a.uid,
+                    "title": "越界的见面",
+                    "meet_at": "0001-01-01T00:00:00+01:00",
+                    "end_at": "0001-01-01T00:30:00+01:00",
+                },
+                {
+                    "rid": "44444444-4444-4444-4444-444444444444",
+                    "creator_uid": self.a.uid,
+                    "title": "边界内的见面",
+                    "meet_at": "0001-01-02T00:00:00+01:00",
+                },
+            ],
+        }
+        result = _import_data_json(self.db, data)
+        self.db.commit()
+        # The first record cannot be normalized to UTC; it is skipped instead of
+        # rolling back the whole import.
+        self.assertEqual(result["cottage_meetups"]["created"], 1)
+        self.assertEqual(result["cottage_meetups"]["skipped"], 1)
+        meetup = self.db.query(CottageMeetup).one()
+        self.assertEqual(meetup.title, "边界内的见面")
+        self.assertEqual(meetup.meet_at, _aware(1, 1, 1, 23, 0))
 
     def test_restore_drops_invalid_quiet_hours_and_timezone(self) -> None:
         data = {

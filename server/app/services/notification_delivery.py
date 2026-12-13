@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.message import EmailMessage
 
-from sqlalchemy import event
+from sqlalchemy import event, update
 from sqlalchemy.orm import Session
 
 from app.db.session import SessionLocal
@@ -73,7 +73,12 @@ DELIVERY_STATUS_FAILED = "failed"
 # Unlike "failed" this is terminal: the scheduler never retries it, and the
 # in-app notification row stays unread so nothing is lost.
 DELIVERY_STATUS_SUPPRESSED = "suppressed"
+# Channels that had already gone out when the quiet-hours window opened: the
+# skipped channels stay skipped, the notification is not retried as a whole.
+DELIVERY_STATUS_PARTIAL = "partial"
 _RETRYABLE_DELIVERY_STATUSES = frozenset({DELIVERY_STATUS_PENDING, DELIVERY_STATUS_FAILED})
+_QUIET_HOURS_STATUSES = (DELIVERY_STATUS_SUPPRESSED, DELIVERY_STATUS_PARTIAL)
+_QUIET_HOURS_WRITE_ATTEMPTS = 3
 _MAX_DELIVERY_ERROR_LENGTH = 500
 _FCM_APP_NAME = "love-node-fcm"
 _FCM_APP = None
@@ -187,27 +192,61 @@ def _persist_delivery_outcome(
         )
 
 
-def _persist_delivery_suppressed(
-    db: Session,
-    payload: NotificationDeliveryPayload,
-) -> None:
-    if not payload.nid:
-        return
+def _persist_quiet_hours_status(nid: str | None, status: str, db: Session) -> bool:
+    """Persist a terminal quiet-hours outcome so the retry sweep cannot resend it.
+
+    ``retry_pending_notification_deliveries`` picks up every ``pending`` or
+    ``failed`` row and re-evaluates the window, so a decision that never reaches
+    the database turns "skipped while the recipient is resting" into "delivered
+    an hour later". The caller's session is tried first (it already holds the
+    row's locks), then a short-lived one, because a failed channel send can leave
+    the delivery session itself unable to commit.
+    """
+    if not nid:
+        return True
+
+    completed_at = datetime.now(timezone.utc)
+
+    def write(session: Session) -> None:
+        session.execute(
+            update(Notification)
+            .where(Notification.nid == nid)
+            .values(
+                delivery_status=status,
+                delivery_last_error=None,
+                delivery_completed_at=completed_at,
+            )
+        )
+        session.commit()
 
     try:
-        notification = db.query(Notification).filter(Notification.nid == payload.nid).first()
-        if notification is None:
-            return
-        notification.delivery_status = DELIVERY_STATUS_SUPPRESSED
-        notification.delivery_last_error = None
-        notification.delivery_completed_at = datetime.now(timezone.utc)
-        db.commit()
-    except Exception:
+        write(db)
+        return True
+    except Exception:  # noqa: BLE001 - roll back to release locks, then retry elsewhere
         db.rollback()
-        logger.exception(
-            "Failed to record quiet-hours suppression for notification %s",
-            payload.nid,
-        )
+        logger.error("Failed to persist %s quiet-hours outcome for notification %s", status, nid)
+
+    for attempt in range(_QUIET_HOURS_WRITE_ATTEMPTS):
+        session = None
+        try:
+            session = SessionLocal()
+            write(session)
+            return True
+        except Exception:  # noqa: BLE001 - keep trying, the row must not stay pending
+            if session is not None:
+                session.rollback()
+            logger.error(
+                "Failed to persist %s quiet-hours outcome for notification %s on a fresh session "
+                "(attempt %d/%d)",
+                status,
+                nid,
+                attempt + 1,
+                _QUIET_HOURS_WRITE_ATTEMPTS,
+            )
+        finally:
+            if session is not None:
+                session.close()
+    return False
 
 
 def _retryable_delivery_payloads(*, limit: int = 100) -> list[NotificationDeliveryPayload]:
@@ -553,32 +592,58 @@ def _deliver_fcm_push(
         raise RuntimeError(f"FCM push failed for {len(failed_tids)} device(s)")
 
 
+def _quiet_hours_blocks(db: Session, recipient: User) -> bool:
+    """Quiet-hours check that re-reads the recipient's preferences first.
+
+    The delivery session lives across the whole queue and ``SessionLocal`` uses
+    ``expire_on_commit=False``, so preferences committed by another session (the
+    partner toggling quiet hours while an SMTP send is in flight) stay invisible
+    on the cached object without an explicit refresh.
+    """
+    try:
+        db.refresh(recipient, ["timezone", "quiet_hours_start", "quiet_hours_end"])
+    except Exception:  # noqa: BLE001 - a stale read is better than no delivery
+        logger.warning("Could not refresh quiet-hours settings for user %s", getattr(recipient, "id", None))
+    return in_quiet_hours(recipient)
+
+
 def deliver_notification_payload(
     db: Session,
     payload: NotificationDeliveryPayload,
-) -> bool:
+) -> str:
     """Deliver one notification to external channels.
 
-    Returns ``False`` when the recipient is inside their quiet-hours window
-    and the push/email was intentionally skipped; the caller records that as
-    a terminal "suppressed" outcome (in-app row remains available).
+    Returns ``DELIVERY_STATUS_SUPPRESSED`` when the recipient was already
+    resting before any channel ran (nothing left the server, the in-app row
+    stays unread), ``DELIVERY_STATUS_PARTIAL`` when a slow channel crossed the
+    boundary (what went out stays out, the remaining channels are skipped), and
+    ``DELIVERY_STATUS_DELIVERED`` otherwise.
     """
     recipient = db.query(User).filter(User.id == payload.recipient_id).first()
     if recipient is None:
-        return True
-    if in_quiet_hours(recipient):
-        return False
+        return DELIVERY_STATUS_DELIVERED
+    if _quiet_hours_blocks(db, recipient):
+        return DELIVERY_STATUS_SUPPRESSED
 
     # Re-check before each channel: a slow synchronous email can cross the
     # quiet-hours boundary and must stop the channels that haven't started.
     _deliver_email(recipient, payload)
-    if in_quiet_hours(recipient):
-        return False
+    if _quiet_hours_blocks(db, recipient):
+        return DELIVERY_STATUS_PARTIAL
     _deliver_web_push(db, recipient, payload)
-    if in_quiet_hours(recipient):
-        return False
+    if _quiet_hours_blocks(db, recipient):
+        return DELIVERY_STATUS_PARTIAL
     _deliver_fcm_push(db, recipient, payload)
-    return True
+    return DELIVERY_STATUS_DELIVERED
+
+
+def _apply_delivery_outcome(db: Session, payload: NotificationDeliveryPayload, outcome: str | None) -> None:
+    """Record how the delivery pass ended, keeping quiet hours terminal."""
+    if outcome in _QUIET_HOURS_STATUSES:
+        _persist_quiet_hours_status(payload.nid, outcome, db)
+        return
+    # Mocks and legacy callers returning None count as delivered.
+    _persist_delivery_outcome(db, payload, succeeded=True)
 
 
 def deliver_notification_payloads(payloads: list[NotificationDeliveryPayload]) -> None:
@@ -589,7 +654,7 @@ def deliver_notification_payloads(payloads: list[NotificationDeliveryPayload]) -
     try:
         for payload in payloads:
             try:
-                delivered = deliver_notification_payload(db, payload)
+                outcome = deliver_notification_payload(db, payload)
             except Exception as exc:
                 db.rollback()
                 _persist_delivery_outcome(
@@ -603,22 +668,29 @@ def deliver_notification_payloads(payloads: list[NotificationDeliveryPayload]) -
                     payload.nid,
                 )
             else:
-                # Only an explicit False means quiet-hours suppression; mocks
-                # and legacy callers returning None count as delivered.
-                if delivered is False:
-                    _persist_delivery_suppressed(db, payload)
-                else:
-                    _persist_delivery_outcome(db, payload, succeeded=True)
+                _apply_delivery_outcome(db, payload, outcome)
     finally:
         db.close()
 
 
 def deliver_scheduled_notification(db: Session, notification: Notification) -> None:
-    if deliver_notification_payload(db, _snapshot_notification(notification)) is False:
-        notification.delivery_status = DELIVERY_STATUS_SUPPRESSED
-        notification.delivery_last_error = None
-        notification.delivery_completed_at = datetime.now(timezone.utc)
+    outcome = deliver_notification_payload(db, _snapshot_notification(notification))
+    if outcome not in _QUIET_HOURS_STATUSES:
+        return
+
+    notification.delivery_status = outcome
+    notification.delivery_last_error = None
+    notification.delivery_completed_at = datetime.now(timezone.utc)
+    try:
         db.commit()
+    except Exception:  # noqa: BLE001 - the terminal decision must survive this session
+        db.rollback()
+        logger.exception(
+            "Failed to persist %s for scheduled notification %s",
+            outcome,
+            notification.nid,
+        )
+        _persist_quiet_hours_status(notification.nid, outcome, db)
 
 
 def deliver_scheduled_notifications(db: Session, notifications: list[Notification]) -> None:
