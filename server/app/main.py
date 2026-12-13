@@ -50,6 +50,7 @@ from app.models import (
     CheckIn,
     Comment,
     ContentVersion,
+    CottageMeetup,
     CottagePlan,
     CottageReminder,
     Coupon,
@@ -111,6 +112,7 @@ def _run_migrations() -> None:
             ArticleBlock,
             AuditLog,
             ContentVersion,
+            CottageMeetup,
             CottagePlan,
             CottageReminder,
             DailyQuestion,
@@ -213,6 +215,19 @@ def _ensure_sqlite_compatibility() -> None:
         if event_columns and "visibility" not in event_columns:
             connection.execute(text("ALTER TABLE events ADD COLUMN visibility VARCHAR(32) DEFAULT 'public' NOT NULL"))
             logger.info("Added SQLite compatibility column events.visibility")
+
+        # Timezone preferences (partner clock + quiet hours). New SQLite
+        # databases get these from create_all; existing ones need the ALTERs.
+        user_columns = _table_columns(connection, "users")
+        if user_columns and "timezone" not in user_columns:
+            connection.execute(text("ALTER TABLE users ADD COLUMN timezone VARCHAR(64)"))
+            logger.info("Added SQLite compatibility column users.timezone")
+        if user_columns and "quiet_hours_start" not in user_columns:
+            connection.execute(text("ALTER TABLE users ADD COLUMN quiet_hours_start VARCHAR(5)"))
+            logger.info("Added SQLite compatibility column users.quiet_hours_start")
+        if user_columns and "quiet_hours_end" not in user_columns:
+            connection.execute(text("ALTER TABLE users ADD COLUMN quiet_hours_end VARCHAR(5)"))
+            logger.info("Added SQLite compatibility column users.quiet_hours_end")
 
         moment_columns = _table_columns(connection, "moments")
         if moment_columns and "visibility" not in moment_columns:

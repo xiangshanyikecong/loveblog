@@ -146,6 +146,10 @@ class ChatStateResponse(BaseModel):
     partner_online: bool
     partner_online_since: datetime | None = None
     partner_last_active_at: datetime | None = None
+    # Drives the partner-local clock and the "resting" badge on the home card.
+    partner_timezone: str | None = None
+    partner_quiet_hours_start: str | None = None
+    partner_quiet_hours_end: str | None = None
     self_online: bool
     unread: int
 

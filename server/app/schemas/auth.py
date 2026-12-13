@@ -16,9 +16,10 @@
 import re
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.user import UserRole
+from app.services.timezones import normalize_hhmm, normalize_timezone
 
 
 _USERNAME_PATTERN = re.compile(r"^[a-z0-9_]{3,32}$")
@@ -114,6 +115,43 @@ class UserProfile(BaseModel):
     nickname: str
     avatar: str | None
     role: UserRole
+    timezone: str | None = None
+    quiet_hours_start: str | None = None
+    quiet_hours_end: str | None = None
+
+
+class UpdatePreferencesRequest(BaseModel):
+    """Self-service timezone + quiet-hours preferences.
+
+    Quiet hours must be supplied (or cleared) as a pair: one bound alone would
+    leave an ambiguous half-configured window.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    timezone: str | None = None
+    quiet_hours_start: str | None = None
+    quiet_hours_end: str | None = None
+
+    @field_validator("timezone")
+    @classmethod
+    def validate_timezone(cls, value: str | None) -> str | None:
+        return normalize_timezone(value)
+
+    @field_validator("quiet_hours_start", "quiet_hours_end")
+    @classmethod
+    def validate_hhmm(cls, value: str | None) -> str | None:
+        return normalize_hhmm(value)
+
+    @model_validator(mode="after")
+    def validate_quiet_pair(self) -> "UpdatePreferencesRequest":
+        fields_set = self.model_fields_set
+        touches_quiet = {"quiet_hours_start", "quiet_hours_end"} & fields_set
+        if len(touches_quiet) == 1:
+            raise ValueError("quiet_hours_start and quiet_hours_end must be updated together")
+        if touches_quiet and (self.quiet_hours_start is None) != (self.quiet_hours_end is None):
+            raise ValueError("quiet_hours_start and quiet_hours_end must both be set or both cleared")
+        return self
 
 
 class UpdatePartnerRequest(BaseModel):

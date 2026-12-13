@@ -59,6 +59,7 @@ from app.models.checkin import CheckIn
 from app.models.comment import Comment, CommentTargetType
 from app.models.content_version import ContentVersion
 from app.models.content_visibility import ContentVisibility
+from app.models.cottage_meetup import CottageMeetup
 from app.models.cottage_plan import CottagePlan
 from app.models.cottage_reminder import CottageReminder
 from app.models.daily_question import DailyQuestion, DailyQuestionAnswer
@@ -469,6 +470,11 @@ def _load_all_data(db: Session) -> dict[str, Any]:
         .options(joinedload(CottageReminder.author), joinedload(CottageReminder.done_by))
         .all()
     )
+    cottage_meetups = (
+        db.query(CottageMeetup)
+        .options(joinedload(CottageMeetup.creator))
+        .all()
+    )
     game_matches = (
         db.query(GameMatch)
         .options(
@@ -529,6 +535,7 @@ def _load_all_data(db: Session) -> dict[str, Any]:
         daily_questions=daily_questions,
         cottage_plans=cottage_plans,
         cottage_reminders=cottage_reminders,
+        cottage_meetups=cottage_meetups,
         game_matches=game_matches,
         listen_history=listen_history,
         coupons=coupons,
@@ -563,6 +570,7 @@ def _count_summary(data: dict) -> dict[str, int]:
         "daily_questions": sum(1 for q in data.get("daily_questions", []) if q.deleted_at is None),
         "cottage_plans": sum(1 for p in data.get("cottage_plans", []) if p.deleted_at is None),
         "cottage_reminders": sum(1 for r in data.get("cottage_reminders", []) if r.deleted_at is None),
+        "cottage_meetups": sum(1 for m in data.get("cottage_meetups", []) if m.deleted_at is None),
         "game_matches": len(data.get("game_matches", [])),
         "listen_history": len(data.get("listen_history", [])),
         "coupons": sum(1 for item in data.get("coupons", []) if item.deleted_at is None),
@@ -627,6 +635,7 @@ def _build_json_payload(data: dict, manifest: dict) -> dict:
     daily_questions = data.get("daily_questions", [])
     cottage_plans = data.get("cottage_plans", [])
     cottage_reminders = data.get("cottage_reminders", [])
+    cottage_meetups = data.get("cottage_meetups", [])
     game_matches = data.get("game_matches", [])
     listen_history = data.get("listen_history", [])
     coupons = data.get("coupons", [])
@@ -663,6 +672,9 @@ def _build_json_payload(data: dict, manifest: dict) -> dict:
                 "avatar": u.avatar,
                 "role": u.role.value,
                 "created_at": _iso(u.created_at),
+                "timezone": u.timezone,
+                "quiet_hours_start": u.quiet_hours_start,
+                "quiet_hours_end": u.quiet_hours_end,
             }
             for u in users
             if u.deleted_at is None
@@ -1026,6 +1038,23 @@ def _build_json_payload(data: dict, manifest: dict) -> dict:
             }
             for r in cottage_reminders
             if r.deleted_at is None
+        ],
+        "cottage_meetups": [
+            {
+                "rid": m.rid,
+                "creator_uid": m.creator.uid,
+                "title": m.title,
+                "location": m.location,
+                "meet_at": _iso(m.meet_at),
+                "end_at": _iso(m.end_at),
+                "note": m.note,
+                "segments": m.segments or [],
+                "linked_wish_ids": m.linked_wish_ids or [],
+                "created_at": _iso(m.created_at),
+                "updated_at": _iso(m.updated_at),
+            }
+            for m in cottage_meetups
+            if m.deleted_at is None
         ],
         "game_matches": [
             {
@@ -1661,6 +1690,9 @@ def _restore_users(db: Session, users_data: list[dict], index: dict[str, User]) 
             avatar=u.get("avatar"),
             role=_safe_enum(UserRole, u.get("role"), UserRole.partner_a),
             password_hash=get_password_hash(secrets.token_urlsafe(32)),
+            timezone=u.get("timezone") or None,
+            quiet_hours_start=u.get("quiet_hours_start") or None,
+            quiet_hours_end=u.get("quiet_hours_end") or None,
         )
         created_at = _parse_iso_dt(u.get("created_at"))
         if created_at:
@@ -2477,6 +2509,45 @@ def _import_data_json(db: Session, data_json: dict) -> dict:
         db.flush()
         cr_created += 1
     result["cottage_reminders"] = {"created": cr_created, "skipped": cr_skipped}
+
+    # ── Cottage: meetups ──────────────────────────────────────────────────
+    cmt_created = cmt_skipped = 0
+    for m in data_json.get("cottage_meetups") or []:
+        rid = m.get("rid")
+        if rid and db.query(CottageMeetup).filter(CottageMeetup.rid == rid).first():
+            cmt_skipped += 1
+            continue
+        creator = _resolve_author(db, index, m.get("creator_uid"), fallback_user)
+        meet_at = _parse_iso_dt(m.get("meet_at"))
+        if creator is None or meet_at is None:
+            cmt_skipped += 1
+            continue
+        segments = m.get("segments")
+        linked_wish_ids = m.get("linked_wish_ids")
+        meetup = CottageMeetup(
+            creator_id=creator.id,
+            title=m.get("title") or "",
+            location=m.get("location"),
+            meet_at=meet_at,
+            end_at=_parse_iso_dt(m.get("end_at")),
+            note=m.get("note"),
+            segments=segments if isinstance(segments, list) else [],
+            linked_wish_ids=(
+                [str(item) for item in linked_wish_ids] if isinstance(linked_wish_ids, list) else []
+            ),
+        )
+        if rid:
+            meetup.rid = rid
+        created_at = _parse_iso_dt(m.get("created_at"))
+        if created_at:
+            meetup.created_at = created_at
+        updated_at = _parse_iso_dt(m.get("updated_at"))
+        if updated_at:
+            meetup.updated_at = updated_at
+        db.add(meetup)
+        db.flush()
+        cmt_created += 1
+    result["cottage_meetups"] = {"created": cmt_created, "skipped": cmt_skipped}
 
     # ── Cottage: game matches ─────────────────────────────────────────────
     gm_created = gm_skipped = 0

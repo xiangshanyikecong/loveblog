@@ -36,6 +36,7 @@ from app.models.fcm_device_token import FcmDeviceToken
 from app.models.push_subscription import PushSubscription
 from app.models.notification import Notification
 from app.models.user import User, UserRole
+from app.services.timezones import in_quiet_hours
 
 try:
     from pywebpush import WebPushException, webpush
@@ -68,6 +69,10 @@ DELIVERY_STATUS_NOT_QUEUED = "not_queued"
 DELIVERY_STATUS_PENDING = "pending"
 DELIVERY_STATUS_DELIVERED = "delivered"
 DELIVERY_STATUS_FAILED = "failed"
+# Push/email skipped because the recipient is inside their quiet-hours window.
+# Unlike "failed" this is terminal: the scheduler never retries it, and the
+# in-app notification row stays unread so nothing is lost.
+DELIVERY_STATUS_SUPPRESSED = "suppressed"
 _RETRYABLE_DELIVERY_STATUSES = frozenset({DELIVERY_STATUS_PENDING, DELIVERY_STATUS_FAILED})
 _MAX_DELIVERY_ERROR_LENGTH = 500
 _FCM_APP_NAME = "love-node-fcm"
@@ -178,6 +183,29 @@ def _persist_delivery_outcome(
         db.rollback()
         logger.exception(
             "Failed to persist delivery outcome for notification %s",
+            payload.nid,
+        )
+
+
+def _persist_delivery_suppressed(
+    db: Session,
+    payload: NotificationDeliveryPayload,
+) -> None:
+    if not payload.nid:
+        return
+
+    try:
+        notification = db.query(Notification).filter(Notification.nid == payload.nid).first()
+        if notification is None:
+            return
+        notification.delivery_status = DELIVERY_STATUS_SUPPRESSED
+        notification.delivery_last_error = None
+        notification.delivery_completed_at = datetime.now(timezone.utc)
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception(
+            "Failed to record quiet-hours suppression for notification %s",
             payload.nid,
         )
 
@@ -528,14 +556,23 @@ def _deliver_fcm_push(
 def deliver_notification_payload(
     db: Session,
     payload: NotificationDeliveryPayload,
-) -> None:
+) -> bool:
+    """Deliver one notification to external channels.
+
+    Returns ``False`` when the recipient is inside their quiet-hours window
+    and the push/email was intentionally skipped; the caller records that as
+    a terminal "suppressed" outcome (in-app row remains available).
+    """
     recipient = db.query(User).filter(User.id == payload.recipient_id).first()
     if recipient is None:
-        return
+        return True
+    if in_quiet_hours(recipient):
+        return False
 
     _deliver_email(recipient, payload)
     _deliver_web_push(db, recipient, payload)
     _deliver_fcm_push(db, recipient, payload)
+    return True
 
 
 def deliver_notification_payloads(payloads: list[NotificationDeliveryPayload]) -> None:
@@ -546,7 +583,7 @@ def deliver_notification_payloads(payloads: list[NotificationDeliveryPayload]) -
     try:
         for payload in payloads:
             try:
-                deliver_notification_payload(db, payload)
+                delivered = deliver_notification_payload(db, payload)
             except Exception as exc:
                 db.rollback()
                 _persist_delivery_outcome(
@@ -560,13 +597,22 @@ def deliver_notification_payloads(payloads: list[NotificationDeliveryPayload]) -
                     payload.nid,
                 )
             else:
-                _persist_delivery_outcome(db, payload, succeeded=True)
+                # Only an explicit False means quiet-hours suppression; mocks
+                # and legacy callers returning None count as delivered.
+                if delivered is False:
+                    _persist_delivery_suppressed(db, payload)
+                else:
+                    _persist_delivery_outcome(db, payload, succeeded=True)
     finally:
         db.close()
 
 
 def deliver_scheduled_notification(db: Session, notification: Notification) -> None:
-    deliver_notification_payload(db, _snapshot_notification(notification))
+    if deliver_notification_payload(db, _snapshot_notification(notification)) is False:
+        notification.delivery_status = DELIVERY_STATUS_SUPPRESSED
+        notification.delivery_last_error = None
+        notification.delivery_completed_at = datetime.now(timezone.utc)
+        db.commit()
 
 
 def deliver_scheduled_notifications(db: Session, notifications: list[Notification]) -> None:

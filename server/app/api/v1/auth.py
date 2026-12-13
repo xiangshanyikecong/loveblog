@@ -42,6 +42,7 @@ from app.schemas.auth import (
     RegisterRequest,
     TokenResponse,
     UpdatePartnerRequest,
+    UpdatePreferencesRequest,
     UpdateVisitorRequest,
     UserProfile,
     VisitorListResponse,
@@ -469,6 +470,21 @@ def logout(
 
 @router.get("/me", response_model=UserProfile)
 def get_current_user_profile(current_user: User = Depends(get_current_user)) -> User:
+    return current_user
+
+
+@router.put("/me/preferences", response_model=UserProfile)
+def update_my_preferences(
+    payload: UpdatePreferencesRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> User:
+    data = payload.model_dump(exclude_unset=True)
+    for field in ("timezone", "quiet_hours_start", "quiet_hours_end"):
+        if field in data:
+            setattr(current_user, field, data[field])
+    db.commit()
+    db.refresh(current_user)
     return current_user
 
 

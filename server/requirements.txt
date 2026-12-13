@@ -23,3 +23,6 @@ pywebpush>=2.0.3
 # 解析到修复版。应用自身 JWT 用 python-jose，不直接 import jwt。
 PyJWT>=2.14.0
 firebase-admin>=6.5.0
+# zoneinfo needs an IANA database; Windows and slim container images do not
+# ship one, so partner-timezone features depend on the tzdata wheel.
+tzdata==2026.6

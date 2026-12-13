@@ -26,6 +26,7 @@ from app.models.idempotency_record import IdempotencyRecord
 from app.models.comment import Comment
 from app.models.content_visibility import ContentVisibility
 from app.models.content_version import ContentVersion
+from app.models.cottage_meetup import CottageMeetup
 from app.models.cottage_plan import CottagePlan
 from app.models.cottage_reminder import CottageReminder
 from app.models.coupon import Coupon
