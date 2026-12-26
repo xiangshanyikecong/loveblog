@@ -12,6 +12,11 @@
 # 非交互安装（提前用环境变量传入，避免交互提问）：
 #   curl -fsSL https://raw.githubusercontent.com/xiangshanyikecong/loveblog/main/install-docker.sh | sudo DOMAIN=love.example.com ACME_EMAIL=me@example.com bash
 #
+# 可选环境变量：
+#   INSTALL_DIR=/opt/love-journal   指定安装目录（默认 ~/love-journal）
+#   BRANCH=main                     指定代码分支（默认依次尝试 main / master）
+#   GIT_REPO_URL=https://.../x.git  指定仓库地址（镜像 / fork）
+#
 # 与 install.sh（源码克隆版）的区别：
 #   本脚本只下载运行所需文件（docker-compose.prod.yml、deploy.sh、nginx
 #   配置、配置模板），应用镜像直接从 ghcr.io 拉取（GitHub Actions 预构建，
@@ -29,10 +34,22 @@
 #   redis_data 卷      Redis 数据（AOF 持久化）
 # ============================================
 
+# 兼容 `sh install-docker.sh` 调用：自动切换到 bash 重新执行
+if [ -z "${BASH_VERSION:-}" ]; then
+    if [ -f "${0:-}" ]; then exec bash "$0" "$@"; fi
+    echo "❌ 请使用 bash 执行本脚本：curl -fsSL https://raw.githubusercontent.com/xiangshanyikecong/loveblog/main/install-docker.sh | sudo bash" >&2
+    exit 1
+fi
+
 set -euo pipefail
 
-GIT_REPO_URL="https://github.com/xiangshanyikecong/loveblog.git"
+GIT_REPO_URL="${GIT_REPO_URL:-https://github.com/xiangshanyikecong/loveblog.git}"
 INSTALL_DIR="${INSTALL_DIR:-$HOME/love-journal}"
+if [ -n "${BRANCH:-}" ]; then
+    BRANCHES="$BRANCH"
+else
+    BRANCHES="main master"
+fi
 
 # 颜色
 RED='\033[0;31m'
@@ -42,19 +59,34 @@ NC='\033[0m'
 
 echo -e "${GREEN}🚀 Love Journal Docker 版一键安装开始${NC}"
 
-# ---- 1. 前置依赖检查（不需要 Git）----
-DL_CMD=""
-if command -v curl &>/dev/null; then
-    DL_CMD="curl"
-elif command -v wget &>/dev/null; then
-    DL_CMD="wget"
-fi
+# ---- 通用辅助函数 ----
+as_root() {
+    if [ "$(id -u)" = "0" ]; then
+        "$@"
+    elif command -v sudo &>/dev/null; then
+        sudo "$@"
+    else
+        echo "❌ 需要 root 或 sudo 权限执行：$*" >&2
+        return 1
+    fi
+}
 
+download() {
+    local url="$1" dest="$2"
+    if command -v curl &>/dev/null; then
+        curl -fsSL --connect-timeout 15 --retry 3 --retry-delay 2 "$url" -o "$dest"
+    elif command -v wget &>/dev/null; then
+        wget -q -T 20 -t 2 "$url" -O "$dest"
+    else
+        return 127
+    fi
+}
+
+# ---- 1. 前置依赖检查（不需要 Git）----
 MISSING=()
-if [ -z "$DL_CMD" ]; then
-    MISSING+=("curl(或wget)")
-fi
+command -v curl &>/dev/null || command -v wget &>/dev/null || MISSING+=("curl(或wget)")
 command -v tar &>/dev/null || MISSING+=(tar)
+command -v gzip &>/dev/null || MISSING+=(gzip)
 command -v openssl &>/dev/null || MISSING+=(openssl)
 
 if [ "${#MISSING[@]}" -gt 0 ]; then
@@ -68,34 +100,36 @@ if [ "${#MISSING[@]}" -gt 0 ]; then
         echo "    sudo yum install -y ${MISSING[*]}"
     elif command -v apk &>/dev/null; then
         echo "    sudo apk add --no-cache ${MISSING[*]}"
+    elif command -v zypper &>/dev/null; then
+        echo "    sudo zypper install -y ${MISSING[*]}"
+    elif command -v pacman &>/dev/null; then
+        echo "    sudo pacman -S --noconfirm ${MISSING[*]}"
     else
         echo "    请安装 ${MISSING[*]} 后重试"
     fi
     exit 1
 fi
 
-download() {
-    local url="$1" dest="$2"
-    if [ "$DL_CMD" = "curl" ]; then
-        curl -fsSL "$url" -o "$dest"
-    else
-        wget -q "$url" -O "$dest"
-    fi
-}
-
-# ---- 2. Docker（缺失时自动安装，需 root/sudo）----
-# get.docker.com 不支持部分国产发行版（华为 HCE / openEuler，报
-# "Unsupported distribution"），此类系统改用 docker-ce 官方 EL 仓库安装。
+# ---- Docker 安装（缺失时自动安装，需 root/sudo）----
+# get.docker.com 不支持部分发行版（Alpine / openSUSE / Arch 以及华为 HCE /
+# openEuler 等），这些系统改用发行版包管理器或官方镜像源安装。
 install_docker_hce() {
-    local major
-    case "$(grep -E '^VERSION_ID=' /etc/os-release | cut -d= -f2 | tr -d '"')" in
+    local major arch
+    major="$(grep -E '^VERSION_ID=' /etc/os-release 2>/dev/null | head -n1 | cut -d= -f2 | tr -d '"')"
+    case "$major" in
         2.0|22.03*) major=8 ;;
         *)          major=9 ;;
     esac
+    case "$(uname -m)" in
+        x86_64|amd64)   arch=x86_64 ;;
+        aarch64|arm64)  arch=aarch64 ;;
+        *) echo "❌ 不支持的 CPU 架构：$(uname -m)"; return 1 ;;
+    esac
+    mkdir -p /etc/yum.repos.d
     cat > /etc/yum.repos.d/docker-ce.repo <<EOF
 [docker-ce-stable]
 name=Docker CE Stable
-baseurl=https://repo.huaweicloud.com/docker-ce/linux/centos/${major}/x86_64/stable
+baseurl=https://repo.huaweicloud.com/docker-ce/linux/centos/${major}/${arch}/stable
 enabled=1
 gpgcheck=1
 gpgkey=https://repo.huaweicloud.com/docker-ce/linux/centos/gpg
@@ -103,36 +137,104 @@ EOF
     dnf -y install docker-ce docker-ce-cli containerd.io docker-compose-plugin
 }
 
-install_docker() {
-    if grep -qE '^ID="(hce|openEuler)"' /etc/os-release 2>/dev/null && command -v dnf &>/dev/null; then
-        install_docker_hce
+install_docker_alt() {
+    if command -v apk &>/dev/null; then
+        apk add --no-cache docker docker-cli-compose || return 1
+    elif command -v zypper &>/dev/null; then
+        zypper --non-interactive --gpg-auto-import-keys refresh >/dev/null 2>&1 || true
+        zypper --non-interactive install docker || return 1
+        zypper --non-interactive install docker-compose >/dev/null 2>&1 || true
+    elif command -v pacman &>/dev/null; then
+        pacman -Sy --noconfirm --needed docker docker-compose || return 1
+    elif command -v apt-get &>/dev/null; then
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get update -y || true
+        apt-get install -y docker.io || return 1
+        apt-get install -y docker-compose-v2 >/dev/null 2>&1 \
+            || apt-get install -y docker-compose >/dev/null 2>&1 || true
+    elif command -v dnf &>/dev/null; then
+        dnf -y install docker || return 1
+        dnf -y install docker-compose-plugin >/dev/null 2>&1 \
+            || dnf -y install docker-compose >/dev/null 2>&1 || true
+    elif command -v yum &>/dev/null; then
+        yum -y install docker || return 1
+        yum -y install docker-compose-plugin >/dev/null 2>&1 \
+            || yum -y install docker-compose >/dev/null 2>&1 || true
     else
-        download https://get.docker.com /tmp/get-docker.sh
-        sh /tmp/get-docker.sh
+        return 1
+    fi
+    return 0
+}
+
+install_docker() {
+    if grep -qE '^ID="?(hce|openEuler)"?' /etc/os-release 2>/dev/null && command -v dnf &>/dev/null; then
+        install_docker_hce
+        return $?
+    fi
+    if grep -qE '^ID="?(alpine|opensuse|opensuse-leap|opensuse-tumbleweed|sles|arch|manjaro)"?' /etc/os-release 2>/dev/null; then
+        install_docker_alt
+        return $?
+    fi
+    echo "   正在通过 get.docker.com 官方脚本安装..."
+    if download https://get.docker.com /tmp/get-docker.sh && sh /tmp/get-docker.sh; then
+        rm -f /tmp/get-docker.sh
+        return 0
+    fi
+    echo "   ⚠️  get.docker.com 安装失败，改用系统包管理器安装..."
+    install_docker_alt
+}
+
+start_docker_service() {
+    # 依次尝试 systemd / SysV service / OpenRC，尽力而为；是否就绪由 wait_for_docker 判定
+    if command -v systemctl &>/dev/null; then
+        as_root systemctl enable --now docker &>/dev/null || true
+    fi
+    if command -v service &>/dev/null; then
+        as_root service docker start &>/dev/null || true
+    fi
+    if command -v rc-update &>/dev/null; then
+        as_root rc-update add docker default &>/dev/null || true
+    fi
+    if command -v rc-service &>/dev/null; then
+        as_root rc-service docker start &>/dev/null || true
     fi
 }
 
-if ! command -v docker &> /dev/null; then
+# 返回 0 就绪 / 2 权限不足（非 docker 组）/ 1 超时未就绪
+wait_for_docker() {
+    local i=0 out=""
+    while [ "$i" -lt 30 ]; do
+        if out="$(docker info 2>&1)"; then
+            return 0
+        fi
+        case "$out" in
+            *"permission denied"*|*"Permission denied"*) return 2 ;;
+        esac
+        i=$((i + 1))
+        sleep 1
+    done
+    return 1
+}
+
+# ---- 2. Docker（缺失时自动安装，需 root/sudo）----
+if ! command -v docker &>/dev/null; then
     echo -e "${YELLOW}🐳 未检测到 Docker，尝试自动安装...${NC}"
     if [ "$(id -u)" = "0" ]; then
-        install_docker
-    elif command -v sudo &> /dev/null; then
-        sudo bash -c "$(declare -f install_docker install_docker_hce download); install_docker"
+        if ! install_docker; then
+            echo -e "${RED}❌ Docker 自动安装失败，请手动安装后重试：https://docs.docker.com/engine/install/${NC}"
+            exit 1
+        fi
+    elif command -v sudo &>/dev/null; then
+        if ! sudo bash -c "$(declare -f install_docker install_docker_hce install_docker_alt download); install_docker"; then
+            echo -e "${RED}❌ Docker 自动安装失败，请手动安装后重试：https://docs.docker.com/engine/install/${NC}"
+            exit 1
+        fi
     else
         echo -e "${RED}❌ 未检测到 Docker 且无 root/sudo 权限，请先手动安装 Docker${NC}"
         echo "   参考：https://docs.docker.com/engine/install/"
         exit 1
     fi
-    echo -e "${GREEN}✅ Docker 安装完成（若当前用户不在 docker 组，请重新登录后重试）${NC}"
-fi
-
-# 确保 Docker 守护进程已启动并开机自启（get.docker.com 会自动处理，
-# 但 HCE/openEuler 的 dnf 安装路径不会，daemon 未启动会导致后续
-# docker info 全部失败并被误报为"权限不足"）
-if [ "$(id -u)" = "0" ]; then
-    systemctl enable --now docker &> /dev/null || true
-else
-    sudo systemctl enable --now docker &> /dev/null || true
+    echo -e "${GREEN}✅ Docker 安装完成${NC}"
 fi
 
 # 老内核提示：CentOS 7（3.10 内核，2024-06 已 EOL）上，Docker 内置 seccomp 规则
@@ -144,6 +246,38 @@ if [ -n "$KERNEL_MAJOR" ] && [ "$KERNEL_MAJOR" -lt 4 ] 2>/dev/null; then
     echo -e "${YELLOW}⚠️  检测到 ${KERNEL_MAJOR}.x 老内核（如 CentOS 7）。${NC}"
     echo "   新版镜像需对 nginx 容器关闭 seccomp 才能运行（deploy.sh 将自动探测并处理）。"
     echo "   该系统已停止维护，建议尽快迁移到受支持的系统（如 Debian 12 / Rocky 9）。"
+fi
+
+# 确保 Docker 守护进程已启动并开机自启（HCE/openEuler 的 dnf 路径与
+# Alpine/openSUSE 等无 systemd 的系统需要手动启动，未启动会导致后续
+# docker info 全部失败）
+if ! docker info &>/dev/null; then
+    echo "🔄 正在启动 Docker 服务..."
+    start_docker_service || true
+    DOCKER_WAIT_STATUS=0
+    wait_for_docker || DOCKER_WAIT_STATUS=$?
+    if [ "$DOCKER_WAIT_STATUS" -eq 2 ]; then
+        echo -e "${RED}❌ 当前用户无权访问 Docker（需要 docker 组权限）${NC}"
+        echo "  请执行：sudo usermod -aG docker \$USER，然后重新登录（或执行 newgrp docker）"
+        exit 1
+    elif [ "$DOCKER_WAIT_STATUS" -ne 0 ]; then
+        echo -e "${RED}❌ Docker 守护进程未能启动${NC}"
+        echo "  排查：systemctl status docker / service docker status / rc-service docker status"
+        echo "  日志：journalctl -u docker --no-pager -n 50"
+        exit 1
+    fi
+fi
+
+# 通过 sudo 安装时，把真实用户加入 docker 组，方便后续免 sudo 执行 deploy.sh
+if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ] && command -v usermod &>/dev/null; then
+    case " $(id -nG "$SUDO_USER" 2>/dev/null || true) " in
+        *" docker "*) ;;
+        *)
+            if as_root usermod -aG docker "$SUDO_USER" 2>/dev/null; then
+                echo -e "${GREEN}✅ 已将 $SUDO_USER 加入 docker 组（重新登录后生效）${NC}"
+            fi
+            ;;
+    esac
 fi
 
 # ---- 3. 确定安装目录（在本项目目录内运行则直接用当前目录）----
@@ -160,17 +294,23 @@ TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
 SRC_DIR=""
-for branch in main master; do
+for branch in $BRANCHES; do
+    work="$TMP_DIR/${branch//\//_}"
+    mkdir -p "$work"
     TARBALL_URL="${GIT_REPO_URL%.git}/archive/refs/heads/${branch}.tar.gz"
     echo "📥 下载运行文件（${branch} 分支）..."
-    rm -f "$TMP_DIR/loveblog.tar.gz"
-    if download "$TARBALL_URL" "$TMP_DIR/loveblog.tar.gz" 2>/dev/null && [ -s "$TMP_DIR/loveblog.tar.gz" ]; then
-        tar -xzf "$TMP_DIR/loveblog.tar.gz" -C "$TMP_DIR"
-        if [ -d "$TMP_DIR/loveblog-$branch" ]; then
-            SRC_DIR="$TMP_DIR/loveblog-$branch"
-            break
-        fi
+    if download "$TARBALL_URL" "$work/loveblog.tar.gz" 2>/dev/null \
+        && [ -s "$work/loveblog.tar.gz" ] \
+        && tar -xzf "$work/loveblog.tar.gz" -C "$work" 2>/dev/null; then
+        for d in "$work"/*/; do
+            [ -d "$d" ] || continue
+            if [ -f "${d}docker-compose.prod.yml" ] && [ -f "${d}deploy.sh" ]; then
+                SRC_DIR="${d%/}"
+                break
+            fi
+        done
     fi
+    [ -n "$SRC_DIR" ] && break
 done
 
 # 运行所需文件清单（用于源码包校验与本地降级检查）
@@ -228,6 +368,39 @@ cd "$INSTALL_DIR"
 echo -e "${GREEN}✅ 运行文件已就绪：$INSTALL_DIR${NC}"
 
 # ---- 5. 生成生产配置（已存在则保留，不覆盖用户数据）----
+normalize_domain() {
+    local d="${1:-}"
+    d="${d//[[:space:]]/}"
+    d="${d#http://}"
+    d="${d#https://}"
+    d="${d%%/*}"
+    d="${d%.}"
+    printf '%s' "$d" | tr '[:upper:]' '[:lower:]'
+}
+
+valid_domain() {
+    case "${1:-}" in
+        ""|*[!a-z0-9.-]*|.*|*.|-*|*-) return 1 ;;
+        *.*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+valid_email() {
+    case "${1:-}" in
+        ""|*@|@*|*[[:space:]]*) return 1 ;;
+        *@*.*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+is_placeholder_email() {
+    case "${1:-}" in
+        *@example.com|*@example.org|*@example.net) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 if [ -f .env.production ]; then
     echo -e "${GREEN}✅ 检测到已有 .env.production，保留现有配置（本次为更新部署）${NC}"
 else
@@ -236,29 +409,56 @@ else
     # 从 /dev/tty 读取输入，兼容 curl | sudo bash 的一键安装方式
     ask() {
         local prompt="$1" var="$2" answer=""
+        if ! { exec 3<>/dev/tty; } 2>/dev/null; then
+            echo -e "${RED}❌ 无法读取输入（非交互环境），请改用环境变量安装：${NC}"
+            echo "   curl -fsSL <install-docker.sh 地址> | sudo DOMAIN=love.example.com ACME_EMAIL=me@example.com bash"
+            exit 1
+        fi
         while [ -z "$answer" ]; do
-            printf '%s: ' "$prompt" > /dev/tty
-            if ! read -r answer < /dev/tty; then
+            printf '%s: ' "$prompt" >&3
+            if ! read -r answer <&3; then
+                exec 3>&-
                 echo -e "${RED}❌ 无法读取输入（非交互环境），请改用环境变量安装：${NC}"
                 echo "   curl -fsSL <install-docker.sh 地址> | sudo DOMAIN=love.example.com ACME_EMAIL=me@example.com bash"
                 exit 1
             fi
             answer="${answer//[[:space:]]/}"
             if [ -z "$answer" ]; then
-                echo "   ⚠️  该值不能为空，请重新输入" > /dev/tty
+                printf '%s\n' "   ⚠️  该值不能为空，请重新输入" >&3
             fi
         done
+        exec 3>&-
         printf -v "$var" '%s' "$answer"
     }
 
     # 环境变量优先（支持非交互一键安装）
     DOMAIN="${DOMAIN:-}"
     ACME_EMAIL="${ACME_EMAIL:-}"
-    [ -n "$DOMAIN" ]     || ask "请输入你的域名（例如 love.example.com）" DOMAIN
-    [ -n "$ACME_EMAIL" ] || ask "请输入用于 Let's Encrypt 证书的邮箱" ACME_EMAIL
-    while [ -z "$DOMAIN" ] || [ "$DOMAIN" = "yourdomain.com" ]; do
-        echo "   ⚠️  域名不能为空或模板值" > /dev/tty
+    DOMAIN="$(normalize_domain "$DOMAIN")"
+    if [ -n "$DOMAIN" ] && ! valid_domain "$DOMAIN"; then
+        echo "   ⚠️  环境变量 DOMAIN 格式无效（需形如 love.example.com，不带 https:// 或路径）：$DOMAIN"
+        DOMAIN=""
+    fi
+    while [ -z "$DOMAIN" ]; do
         ask "请输入你的域名（例如 love.example.com）" DOMAIN
+        DOMAIN="$(normalize_domain "$DOMAIN")"
+        if ! valid_domain "$DOMAIN"; then
+            echo "   ⚠️  域名格式无效，请输入形如 love.example.com 的域名"
+            DOMAIN=""
+        fi
+    done
+
+    ACME_EMAIL="${ACME_EMAIL//[[:space:]]/}"
+    if [ -n "$ACME_EMAIL" ] && { ! valid_email "$ACME_EMAIL" || is_placeholder_email "$ACME_EMAIL"; }; then
+        echo "   ⚠️  环境变量 ACME_EMAIL 无效（请填真实邮箱）：$ACME_EMAIL"
+        ACME_EMAIL=""
+    fi
+    while [ -z "$ACME_EMAIL" ]; do
+        ask "请输入用于 Let's Encrypt 证书的邮箱" ACME_EMAIL
+        if ! valid_email "$ACME_EMAIL" || is_placeholder_email "$ACME_EMAIL"; then
+            echo "   ⚠️  邮箱格式无效（且不能使用 example.com 占位邮箱），请重新输入"
+            ACME_EMAIL=""
+        fi
     done
 
     cp .env.production.example .env.production
