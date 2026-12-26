@@ -232,8 +232,8 @@ while IFS= read -r line || [ -n "$line" ]; do
     value="${line#*=}"
     key="${key#"${key%%[![:space:]]*}"}"
     key="${key%"${key##*[![:space:]]}"}"
-    value="${value#"${value%%[![:space:]]*}"}"
-    value="${value%"${value##*[![:space:]]}"}"
+    # 不对 value 裁剪首尾空白：旧解析器原样保留（部署指南已说明），
+    # 已有站点的密码可能含前导/尾随空格，裁剪会改变同一配置解析出的凭据。
     if [[ ! "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
         echo -e "${RED}❌ 错误：.env.production 中包含无效变量名：$key${NC}"
         exit 1

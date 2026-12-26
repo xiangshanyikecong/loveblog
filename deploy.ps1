@@ -1,14 +1,18 @@
 ﻿# ============================================
 # Love Journal 生产环境部署脚本 (Windows / PowerShell)
 # deploy.sh 的 Windows 等价版本。需安装 Docker Desktop for Windows。
-# 用法: powershell -ExecutionPolicy Bypass -File deploy.ps1 [-Build]
+# 用法: powershell -ExecutionPolicy Bypass -File deploy.ps1 [-Build] [-AllowHairpinBypass]
 #       或双击 deploy.bat
 #   -Build   在本机构建应用镜像（默认拉取 ghcr.io 预构建镜像）
+#   -AllowHairpinBypass  公网直连校验失败时，以本机回环校验通过为准继续（云服务器 NAT 不支持 hairpin 时显式开启）
 # ============================================
 
 param(
     # 在本机构建应用镜像（默认拉取 GHCR 预构建镜像）
-    [switch] $Build
+    [switch] $Build,
+    # 公网直连校验失败时，允许以本机回环校验（curl.exe --resolve）通过为准跳过失败退出；
+    # 默认关闭：回环检查只作为诊断信息，公网验证失败仍退出 1
+    [switch] $AllowHairpinBypass
 )
 
 $ErrorActionPreference = "Stop"
@@ -366,24 +370,28 @@ if (-not $PublicOk) {
     }
 }
 
-if (-not $PublicOk -and -not $HairpinBypass) {
+if ($PublicOk) {
+    Write-Host "✅ 公网 HTTPS、DNS 与证书校验通过" -ForegroundColor Green
+} elseif ($HairpinBypass -and $AllowHairpinBypass) {
+    Write-Host "✅ 本机 SNI/证书链校验通过，服务健康" -ForegroundColor Green
+    Write-Host "⚠️  -AllowHairpinBypass 已启用：公网直连失败但本机校验通过，跳过失败判定" -ForegroundColor Yellow
+    Write-Host "   请从外部设备访问 $PublicOrigin 确认可达，并检查安全组已放行 $HttpsPort 端口" -ForegroundColor Yellow
+} else {
     Write-Host "❌ 公网 HTTPS、DNS 或证书校验失败：$PublicErr" -ForegroundColor Red
     Write-Host "  可能原因："
     Write-Host "    1. DNS 未生效（检查域名是否已解析到本机 IP）"
     Write-Host "    2. TLS 证书不匹配或未受信任"
-    Write-Host "    3. 防火墙/安全组未开放 443 端口"
+    Write-Host "    3. 防火墙/安全组未开放 $HttpsPort 端口"
     Write-Host "    4. 网络波动"
+    if ($HairpinBypass) {
+        Write-Host ""
+        Write-Host "  说明：本机回环校验已通过（服务本身健康），但公网直连失败。" -ForegroundColor Yellow
+        Write-Host "  若确认是云厂商 NAT 不支持 hairpin 且外部可正常访问，可加 -AllowHairpinBypass 重试。" -ForegroundColor Yellow
+    }
     Write-Host ""
     Write-Host "  内部服务日志（供排查）："
     Invoke-Compose logs --tail=30 nginx backend
     exit 1
-}
-if ($HairpinBypass) {
-    Write-Host "✅ 本机 SNI/证书链校验通过，服务健康" -ForegroundColor Green
-    Write-Host "⚠️  公网直连失败大概率是云厂商 NAT 不支持回环或安全组限制，已跳过失败判定" -ForegroundColor Yellow
-    Write-Host "   请从外部设备访问 $PublicOrigin 确认可达，并检查安全组已放行 $HttpsPort 端口" -ForegroundColor Yellow
-} else {
-    Write-Host "✅ 公网 HTTPS、DNS 与证书校验通过" -ForegroundColor Green
 }
 
 # -------------------- 服务状态 --------------------
