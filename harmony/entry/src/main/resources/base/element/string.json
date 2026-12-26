@@ -1,0 +1,7 @@
+{
+  "string": [
+    { "name": "module_desc", "value": "恋爱记：情侣私有化记录与互动空间" },
+    { "name": "EntryAbility_desc", "value": "恋爱记主入口" },
+    { "name": "EntryAbility_label", "value": "恋爱记" }
+  ]
+}

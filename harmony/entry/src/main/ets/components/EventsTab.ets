@@ -1,0 +1,352 @@
+/*
+ * Love Journal - a private journal + blog + real-time interaction platform for couples.
+ * Copyright (C) 2026 Love Journal Contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, version 3 of the License.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import { AppEnv } from '../app/AppEnv';
+import { DataEvents } from '../app/DataEvents';
+import { ApiError } from '../net/ApiError';
+import { Event, EventUpsert, Page } from '../core/Models';
+import { dateToYmd, ymdToDate } from '../core/Misc';
+import { Format } from '../core/Format';
+import {
+  LoveEmptyState,
+  LoveErrorBanner,
+  LoveErrorView,
+  LoveLoadingView,
+  LovePill,
+  LovePrimaryButton,
+  LoveSoftCard,
+  LoveSuccessBanner,
+  LoveTextField,
+  ModalSheet,
+  SegmentTabs,
+  TopBar
+} from '../design/Components';
+import { confirmDialog, toast } from '../design/Dialogs';
+
+@Component
+export struct EventsTab {
+  @State loading: boolean = true;
+  @State error: string = '';
+  @State message: string = '';
+  @State refreshing: boolean = false;
+  @State events: Event[] = [];
+
+  @State showEditor: boolean = false;
+  @State editingId: string = '';
+  @State titleDraft: string = '';
+  @State dateDraft: Date = new Date();
+  @State isAnniversary: boolean = false;
+  @State isImportant: boolean = false;
+  @State isYearlyRepeat: boolean = false;
+  @State formError: string = '';
+  @State saving: boolean = false;
+
+  private dataSub: number = -1;
+
+  aboutToAppear(): void {
+    this.refresh();
+    this.dataSub = DataEvents.on('events', () => {
+      this.refresh();
+    });
+  }
+
+  aboutToDisappear(): void {
+    if (this.dataSub !== -1) {
+      DataEvents.off(this.dataSub);
+      this.dataSub = -1;
+    }
+  }
+
+  async refresh(): Promise<void> {
+    if (this.events.length === 0) {
+      this.loading = true;
+    }
+    try {
+      const page = await AppEnv.getInstance().api.get<Page<Event>>('/events');
+      this.events = page.items;
+      this.error = '';
+    } catch (loadError) {
+      this.error = ApiError.describe(loadError as Object);
+    } finally {
+      this.loading = false;
+      this.refreshing = false;
+    }
+  }
+
+  private openEditor(event: Event | null): void {
+    this.formError = '';
+    if (event === null) {
+      this.editingId = '';
+      this.titleDraft = '';
+      this.dateDraft = new Date();
+      this.isAnniversary = false;
+      this.isImportant = false;
+      this.isYearlyRepeat = false;
+    } else {
+      this.editingId = event.eid;
+      this.titleDraft = event.title;
+      this.dateDraft = ymdToDate(event.date);
+      this.isAnniversary = event.type === 'Anniversary';
+      this.isImportant = event.is_important;
+      this.isYearlyRepeat = event.is_yearly_repeat;
+    }
+    this.showEditor = true;
+  }
+
+  private async save(): Promise<void> {
+    const trimmedTitle = this.titleDraft.trim();
+    if (trimmedTitle.length === 0) {
+      this.formError = '请输入标题';
+      return;
+    }
+    const body: EventUpsert = {
+      title: trimmedTitle,
+      date: dateToYmd(this.dateDraft),
+      type: this.isAnniversary ? 'Anniversary' : 'Countdown',
+      is_important: this.isImportant,
+      is_yearly_repeat: this.isYearlyRepeat,
+      visibility: 'PartnersOnly',
+      tags: []
+    };
+    this.saving = true;
+    this.formError = '';
+    try {
+      if (this.editingId.length > 0) {
+        await AppEnv.getInstance().api.put<Event>(`/events/${this.editingId}`, body);
+        toast('已保存');
+      } else {
+        await AppEnv.getInstance().api.post<Event>('/events', body);
+        toast('已添加');
+      }
+      this.showEditor = false;
+      DataEvents.emit('events');
+      await this.refresh();
+    } catch (saveError) {
+      this.formError = ApiError.describe(saveError as Object);
+    } finally {
+      this.saving = false;
+    }
+  }
+
+  private remove(event: Event): void {
+    confirmDialog('删除纪念日', `确定删除「${event.title}」吗？`, async () => {
+      try {
+        await AppEnv.getInstance().api.delVoid(`/events/${event.eid}`);
+        this.events = this.events.filter((item: Event): boolean => item.eid !== event.eid);
+        this.message = '已删除';
+        DataEvents.emit('events');
+      } catch (deleteError) {
+        this.message = ApiError.describe(deleteError as Object);
+      }
+    });
+  }
+
+  @Builder
+  private editorSheet() {
+    ModalSheet({
+      title: this.editingId.length > 0 ? '编辑纪念日' : '添加纪念日',
+      onClose: () => {
+        this.showEditor = false;
+      }
+    }) {
+      Column({ space: 12 }) {
+        LoveTextField({
+          label: '标题',
+          value: this.titleDraft,
+          placeholder: '例如：在一起的第一天',
+          onChange: (value: string) => {
+            this.titleDraft = value;
+          }
+        })
+        Text('日期')
+          .fontSize(13)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.love_secondary'))
+          .width('100%')
+        DatePicker({
+          start: new Date(1970, 0, 1),
+          end: new Date(2100, 11, 31),
+          selected: this.dateDraft
+        })
+          .onDateChange((value: Date) => {
+            this.dateDraft = value;
+          })
+        Text('类型')
+          .fontSize(13)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.love_secondary'))
+          .width('100%')
+        SegmentTabs({
+          labels: ['倒计时', '纪念日'],
+          selected: this.isAnniversary ? 1 : 0,
+          onSelect: (index: number) => {
+            this.isAnniversary = index === 1;
+          }
+        })
+        Row() {
+          Text('重要纪念日')
+            .fontSize(15)
+            .fontColor($r('app.color.love_text'))
+            .layoutWeight(1)
+          Toggle({ type: ToggleType.Switch, isOn: this.isImportant })
+            .selectedColor($r('app.color.love_primary'))
+            .onChange((isOn: boolean) => {
+              this.isImportant = isOn;
+            })
+        }
+        .width('100%')
+        Row() {
+          Text('每年重复')
+            .fontSize(15)
+            .fontColor($r('app.color.love_text'))
+            .layoutWeight(1)
+          Toggle({ type: ToggleType.Switch, isOn: this.isYearlyRepeat })
+            .selectedColor($r('app.color.love_primary'))
+            .onChange((isOn: boolean) => {
+              this.isYearlyRepeat = isOn;
+            })
+        }
+        .width('100%')
+        LoveErrorBanner({ message: this.formError })
+        LovePrimaryButton({
+          title: this.editingId.length > 0 ? '保存' : '添加',
+          loading: this.saving,
+          onTap: () => {
+            this.save();
+          }
+        })
+      }
+      .width('100%')
+    }
+  }
+
+  @Builder
+  private listBody() {
+    Scroll() {
+      Column({ space: 12 }) {
+        LoveSuccessBanner({ message: this.message })
+        if (this.loading) {
+          LoveLoadingView()
+        } else if (this.error.length > 0 && this.events.length === 0) {
+          LoveErrorView({
+            message: this.error,
+            onRetry: () => {
+              this.refresh();
+            }
+          })
+        } else if (this.events.length === 0) {
+          LoveEmptyState({
+            icon: '📅',
+            title: '还没有纪念日',
+            message: '记录你们的第一次见面、周年和每一个值得期待的日子。'
+          })
+        } else {
+          ForEach(this.events, (event: Event) => {
+            LoveSoftCard() {
+              Row({ space: 8 }) {
+                Column({ space: 5 }) {
+                  Row({ space: 6 }) {
+                    Text(event.title)
+                      .fontSize(15)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor($r('app.color.love_text'))
+                    if (event.is_important) {
+                      Text('★')
+                        .fontSize(12)
+                        .fontColor($r('app.color.love_peach'))
+                    }
+                  }
+                  Text(event.date)
+                    .fontSize(12)
+                    .fontColor($r('app.color.love_secondary'))
+                  LovePill({
+                    text: event.type === 'Anniversary' ? '纪念日' : '倒计时',
+                    tone: 'lavender'
+                  })
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1)
+                .onClick(() => {
+                  this.openEditor(event);
+                })
+
+                Column({ space: 8 }) {
+                  if (event.next_occurrence_days !== null && event.next_occurrence_days !== undefined) {
+                    Text(event.next_occurrence_days === 0 ? '就是今天' : `${event.next_occurrence_days} 天后`)
+                      .fontSize(13)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor($r('app.color.love_primary'))
+                  }
+                  Text('删除')
+                    .fontSize(12)
+                    .fontColor($r('app.color.love_rose'))
+                    .onClick(() => {
+                      this.remove(event);
+                    })
+                }
+                .alignItems(HorizontalAlign.End)
+              }
+              .width('100%')
+            }
+          }, (event: Event) => event.eid)
+        }
+        Column().height(76)
+      }
+      .width('100%')
+      .padding(16)
+    }
+    .width('100%')
+    .height('100%')
+    .scrollBar(BarState.Off)
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.BottomEnd }) {
+      Column() {
+        TopBar({ title: '纪念日' })
+        Refresh({ refreshing: $$this.refreshing }) {
+          this.listBody()
+        }
+        .onRefreshing(() => {
+          this.refresh();
+        })
+        .layoutWeight(1)
+      }
+      .width('100%')
+      .height('100%')
+
+      Button('＋ 添加纪念日', { type: ButtonType.Capsule })
+        .fontSize(14)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(Color.White)
+        .height(44)
+        .padding({ left: 18, right: 18 })
+        .backgroundColor($r('app.color.love_rose'))
+        .margin(20)
+        .onClick(() => {
+          this.openEditor(null);
+        })
+
+      if (this.showEditor) {
+        this.editorSheet()
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor($r('app.color.love_background'))
+  }
+}

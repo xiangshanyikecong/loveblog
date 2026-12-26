@@ -1,0 +1,7 @@
+{
+  "string": [
+    { "name": "module_desc", "value": "Love Journal：ふたりだけの記録と交流スペース" },
+    { "name": "EntryAbility_desc", "value": "Love Journal エントリー" },
+    { "name": "EntryAbility_label", "value": "Love Journal" }
+  ]
+}

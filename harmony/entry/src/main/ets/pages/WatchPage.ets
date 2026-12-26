@@ -1,0 +1,1135 @@
+/*
+ * Love Journal - a private journal + blog + real-time interaction platform for couples.
+ * Copyright (C) 2026 Love Journal Contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, version 3 of the License.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import { fileIo } from '@kit.CoreFileKit';
+import { AppEnv } from '../app/AppEnv';
+import { ServerSettings } from '../app/ServerSettings';
+import { ApiError } from '../net/ApiError';
+import { CottageSocket, SocketFrame } from '../net/CottageSocket';
+import { AvPlayerEngine } from '../net/AvPlayerEngine';
+import { MediaService, PickedVideo } from '../net/MediaService';
+import { Ids } from '../core/Ids';
+import { Format } from '../core/Format';
+import {
+  WatchBookmarkPayload,
+  WatchCurrent,
+  WatchPartner,
+  WatchSource,
+  WatchSourceCreate,
+  WatchSourceList,
+  WatchSourcePatch,
+  WatchState
+} from '../core/MediaModels';
+import {
+  LoveErrorBanner,
+  LoveErrorView,
+  LoveLoadingView,
+  LovePill,
+  LovePrimaryButton,
+  LoveSectionTitle,
+  LoveSoftCard,
+  LoveTextField,
+  ModalSheet,
+  PageHeader
+} from '../design/Components';
+import { confirmDialog, toast } from '../design/Dialogs';
+
+interface PresencePayload {
+  user_uid?: string;
+  online?: boolean;
+}
+
+interface PositionPayload {
+  position_ms: number;
+}
+
+interface LoadPayload {
+  source_wsid: string;
+  source_url: string;
+  source_title: string;
+  source_kind: string;
+  position_ms: number;
+}
+
+class BookmarkChipView {
+  bid: string = '';
+  positionMs: number = 0;
+  label: string = '';
+  createdAtIso: string = '';
+}
+
+@Entry
+@Component
+struct WatchPage {
+  @State loading: boolean = true;
+  @State error: string = '';
+  @State message: string = '';
+  @State connected: boolean = false;
+  @State partnerOnline: boolean = false;
+  @State partnersText: string = '';
+  @State currentTitle: string = '';
+  @State currentWsid: string = '';
+  @State hasCurrent: boolean = false;
+  @State paused: boolean = true;
+  @State playing: boolean = false;
+  @State loadingSource: boolean = false;
+  @State positionMs: number = 0;
+  @State durationMs: number = 0;
+  @State sliderValue: number = 0;
+  @State bookmarks: BookmarkChipView[] = [];
+  @State sources: WatchSource[] = [];
+  @State uploading: boolean = false;
+
+  @State showAddSheet: boolean = false;
+  @State titleDraft: string = '';
+  @State urlDraft: string = '';
+  @State posterDraft: string = '';
+  @State formError: string = '';
+  @State savingSource: boolean = false;
+
+  @State bookmarkDraft: string = '';
+  @State showBookmarkSheet: boolean = false;
+
+  private selfUid: string = '';
+  private socket: CottageSocket | null = null;
+  private engine: AvPlayerEngine = new AvPlayerEngine();
+  private surfaceController: XComponentController = new XComponentController();
+  private surfaceId: string = '';
+  private heartbeatTimer: number = -1;
+  private retryTimer: number = -1;
+  private stateRequestId: number = 0;
+  private loadedUrl: string = '';
+  private pendingSurfaceUrl: string = '';
+  private pendingSurfaceTarget: number = 0;
+  private pendingSurfacePlay: boolean = false;
+  private pendingSeekMs: number = -1;
+  private pendingPlay: boolean = false;
+  private currentFd: number = -1;
+  private sliderDragging: boolean = false;
+  private lastReportAt: number = 0;
+  private lastCurrent: WatchCurrent | null = null;
+
+  aboutToAppear(): void {
+    const profile = AppEnv.getInstance().session.profile;
+    this.selfUid = profile !== null ? profile.uid : '';
+    this.setupEngine();
+    this.connectSocket();
+    this.heartbeatTimer = setInterval(() => {
+      if (this.socket !== null) {
+        this.socket.sendFrame('HEARTBEAT', null);
+      }
+    }, 20000);
+    this.refreshAll();
+  }
+
+  aboutToDisappear(): void {
+    if (this.heartbeatTimer !== -1) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = -1;
+    }
+    if (this.retryTimer !== -1) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = -1;
+    }
+    if (this.socket !== null) {
+      this.socket.close();
+      this.socket = null;
+    }
+    this.engine.release();
+    this.closeCurrentFd();
+  }
+
+  private closeCurrentFd(): void {
+    if (this.currentFd >= 0) {
+      try {
+        fileIo.closeSync(this.currentFd);
+      } catch (error) {
+        // Descriptor already closed.
+      }
+      this.currentFd = -1;
+    }
+  }
+
+  private setupEngine(): void {
+    this.engine.onPrepared = (preparedDuration: number) => {
+      this.loadingSource = false;
+      if (preparedDuration > 0) {
+        this.durationMs = preparedDuration;
+      }
+      let target = this.pendingSeekMs;
+      this.pendingSeekMs = -1;
+      if (target >= 0) {
+        if (this.durationMs > 0 && target > this.durationMs) {
+          target = this.durationMs;
+        }
+        this.positionMs = target;
+        if (!this.sliderDragging) {
+          this.sliderValue = target;
+        }
+        this.engine.seek(target);
+      }
+      if (this.pendingPlay) {
+        this.pendingPlay = false;
+        this.engine.play();
+        this.playing = true;
+      } else {
+        this.engine.pause();
+        this.playing = false;
+      }
+    };
+    this.engine.onTime = (ms: number) => {
+      this.positionMs = ms;
+      if (!this.sliderDragging) {
+        this.sliderValue = ms;
+      }
+      this.reportProgress(ms);
+    };
+    this.engine.onCompleted = () => {
+      this.playing = false;
+    };
+    this.engine.onError = () => {
+      this.playing = false;
+      this.loadingSource = false;
+      if (this.hasCurrent) {
+        this.message = '视频播放失败，正在重试…';
+        this.scheduleResync();
+      }
+    };
+  }
+
+  private scheduleResync(): void {
+    if (this.retryTimer !== -1) {
+      return;
+    }
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = -1;
+      this.loadState();
+    }, 2500);
+  }
+
+  private connectSocket(): void {
+    const socket = new CottageSocket(() => ServerSettings.webSocketUrl('/cottage/watch/ws'));
+    socket.onOpen = () => {
+      this.connected = true;
+      this.loadState();
+    };
+    socket.onClose = (code: number) => {
+      this.connected = false;
+    };
+    socket.onFrame = (frame: SocketFrame) => {
+      this.handleFrame(frame);
+    };
+    socket.connect();
+    this.socket = socket;
+  }
+
+  private async refreshAll(): Promise<void> {
+    await this.loadState();
+    await this.loadSources();
+    this.loading = false;
+  }
+
+  private handleFrame(frame: SocketFrame): void {
+    const type = frame.type;
+    if (type === 'PING' || type === 'PONG') {
+      return;
+    }
+    if (type === 'PRESENCE') {
+      const payload = frame.payload as PresencePayload | null;
+      if (payload === null) {
+        return;
+      }
+      if (payload.user_uid !== undefined && payload.user_uid !== this.selfUid) {
+        this.partnerOnline = payload.online === true;
+      }
+      return;
+    }
+    if (type === 'ROOM_CLEARED') {
+      this.message = '房间已清空，片源已被移除';
+      this.clearCurrent();
+      this.loadSources();
+      return;
+    }
+    if (type === 'LOAD' || type === 'PLAY' || type === 'PAUSE' || type === 'SEEK' || type === 'RATE') {
+      if (frame.origin_uid !== null && frame.origin_uid !== this.selfUid) {
+        this.loadState();
+      }
+    }
+  }
+
+  private async loadState(): Promise<void> {
+    this.stateRequestId += 1;
+    const requestId = this.stateRequestId;
+    try {
+      const state = await AppEnv.getInstance().api.get<WatchState>('/cottage/watch/state');
+      if (requestId !== this.stateRequestId) {
+        return;
+      }
+      this.applyPartners(state.partners);
+      if (state.current === null || state.current === undefined || state.current.source_url === null ||
+        state.current.source_url === undefined || state.current.source_url.length === 0) {
+        this.clearCurrent();
+      } else {
+        this.applyCurrent(state.current);
+      }
+      this.error = '';
+    } catch (loadError) {
+      if (requestId === this.stateRequestId) {
+        this.error = ApiError.describe(loadError as Object);
+      }
+    }
+  }
+
+  private applyPartners(partners: WatchPartner[]): void {
+    let onlineCount = 0;
+    const names: string[] = [];
+    for (const partner of partners) {
+      names.push(partner.nickname);
+      if (partner.online) {
+        onlineCount += 1;
+        this.partnerOnline = true;
+      }
+    }
+    this.partnersText = names.length > 0 ? names.join('、') : '等待对方加入';
+    if (onlineCount === 0) {
+      this.partnerOnline = false;
+    }
+  }
+
+  private clearCurrent(): void {
+    this.hasCurrent = false;
+    this.currentTitle = '';
+    this.currentWsid = '';
+    this.paused = true;
+    this.playing = false;
+    this.positionMs = 0;
+    this.sliderValue = 0;
+    this.bookmarks = [];
+    this.lastCurrent = null;
+    this.loadedUrl = '';
+    this.pendingSurfaceUrl = '';
+    this.engine.pause();
+  }
+
+  private applyCurrent(current: WatchCurrent): void {
+    this.lastCurrent = current;
+    const url = current.source_url ?? '';
+    if (url.length === 0) {
+      return;
+    }
+    this.hasCurrent = true;
+    this.currentTitle = current.source_title ?? '';
+    this.currentWsid = current.source_wsid ?? '';
+    this.paused = current.paused;
+    const serverTs = current.server_ts_ms !== null && current.server_ts_ms !== undefined ? current.server_ts_ms : Date.now();
+    const elapsed = current.paused ? 0 : Math.max(0, Date.now() - serverTs);
+    let target = current.position_ms + Math.round(elapsed * (current.rate > 0 ? current.rate : 1));
+    if (this.durationMs > 0 && target > this.durationMs) {
+      target = this.durationMs;
+    }
+    this.positionMs = target;
+    this.pendingSeekMs = target;
+    this.pendingPlay = !current.paused;
+    if (!this.sliderDragging) {
+      this.sliderValue = target;
+    }
+    this.syncBookmarks();
+    if (this.loadedUrl === url) {
+      if (current.paused) {
+        this.engine.pause();
+        this.playing = false;
+        if (Math.abs(this.engine.currentPositionMs() - target) > 800) {
+          this.engine.seek(target);
+        }
+      } else {
+        const drift = Math.abs(this.engine.currentPositionMs() - target);
+        if (drift > 1500 || !this.engine.isPlaying()) {
+          this.engine.seek(target);
+        }
+        this.engine.play();
+        this.playing = true;
+      }
+      return;
+    }
+    this.loadSourceMedia(url, target, !current.paused);
+  }
+
+  private isServerMediaUrl(absolute: string): boolean {
+    const base = ServerSettings.mediaBase;
+    if (base.length === 0) {
+      return false;
+    }
+    return absolute === base || absolute.startsWith(base + '/');
+  }
+
+  private isDirectRemote(url: string): boolean {
+    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+      return false;
+    }
+    return !this.isServerMediaUrl(url);
+  }
+
+  private async loadSourceMedia(url: string, target: number, shouldPlay: boolean): Promise<void> {
+    if (this.surfaceId.length === 0) {
+      this.pendingSurfaceUrl = url;
+      this.pendingSurfaceTarget = target;
+      this.pendingSurfacePlay = shouldPlay;
+      return;
+    }
+    this.loadedUrl = url;
+    this.loadingSource = true;
+    this.pendingSeekMs = target;
+    this.pendingPlay = shouldPlay;
+    if (this.isDirectRemote(url)) {
+      await this.engine.loadUrl(url, this.surfaceId);
+      return;
+    }
+    const absolute = ServerSettings.mediaUrl(url);
+    const localPath = await MediaService.cacheRemoteFile(absolute, this.isServerMediaUrl(absolute));
+    if (localPath === null) {
+      this.loadingSource = false;
+      this.loadedUrl = '';
+      this.message = '无法加载视频文件，请稍后重试';
+      return;
+    }
+    try {
+      const oldFd = this.currentFd;
+      const file = fileIo.openSync(localPath, fileIo.OpenMode.READ_ONLY);
+      const stat = fileIo.statSync(file.fd);
+      this.currentFd = file.fd;
+      await this.engine.loadFileDescriptor(file.fd, stat.size, this.surfaceId);
+      if (oldFd >= 0 && oldFd !== file.fd) {
+        setTimeout(() => {
+          try {
+            fileIo.closeSync(oldFd);
+          } catch (error) {
+            // Old descriptor already closed.
+          }
+        }, 1000);
+      }
+    } catch (error) {
+      this.loadingSource = false;
+      this.loadedUrl = '';
+      this.message = '无法打开视频文件';
+    }
+  }
+
+  private async loadSources(): Promise<void> {
+    try {
+      const list = await AppEnv.getInstance().api.get<WatchSourceList>('/cottage/watch/sources');
+      this.sources = list.items;
+      this.syncBookmarks();
+    } catch (error) {
+      // The library is secondary; failures surface when retrying.
+    }
+  }
+
+  private currentSource(): WatchSource | null {
+    if (this.currentWsid.length === 0) {
+      return null;
+    }
+    for (const source of this.sources) {
+      if (source.wsid === this.currentWsid) {
+        return source;
+      }
+    }
+    return null;
+  }
+
+  private syncBookmarks(): void {
+    const source = this.currentSource();
+    if (source === null) {
+      return;
+    }
+    const chips: BookmarkChipView[] = [];
+    for (const bookmark of source.bookmarks) {
+      const chip = new BookmarkChipView();
+      chip.bid = bookmark.bid;
+      chip.positionMs = bookmark.position_ms;
+      chip.label = bookmark.label;
+      chip.createdAtIso = bookmark.created_at;
+      chips.push(chip);
+    }
+    chips.sort((a: BookmarkChipView, b: BookmarkChipView): number => a.positionMs - b.positionMs);
+    this.bookmarks = chips;
+  }
+
+  private reportProgress(ms: number): void {
+    if (this.currentWsid.length === 0 || ms <= 0) {
+      return;
+    }
+    const now = Date.now();
+    if (now - this.lastReportAt < 5000) {
+      return;
+    }
+    this.lastReportAt = now;
+    const patch: WatchSourcePatch = { last_position_ms: Math.round(ms) };
+    AppEnv.getInstance().api.patch<WatchSource>(
+      `/cottage/watch/sources/${this.currentWsid}`, patch
+    ).catch(() => {
+      // Position reporting is best effort.
+    });
+  }
+
+  private sendPlayPause(): void {
+    if (!this.hasCurrent) {
+      return;
+    }
+    if (this.paused) {
+      const pos = this.engine.isPlaying() ? this.engine.currentPositionMs() : this.positionMs;
+      const payload: PositionPayload = { position_ms: Math.round(pos) };
+      if (this.socket !== null) {
+        this.socket.sendFrame('PLAY', payload);
+      }
+      this.engine.seek(pos);
+      this.engine.play();
+      this.playing = true;
+      this.paused = false;
+      this.pendingPlay = true;
+      setTimeout(() => {
+        this.loadState();
+      }, 300);
+    } else {
+      const pos = this.engine.isPlaying() ? this.engine.currentPositionMs() : this.positionMs;
+      const payload: PositionPayload = { position_ms: Math.round(pos) };
+      if (this.socket !== null) {
+        this.socket.sendFrame('PAUSE', payload);
+      }
+      this.engine.pause();
+      this.playing = false;
+      this.paused = true;
+      this.pendingPlay = false;
+      this.lastReportAt = 0;
+      this.reportProgress(pos);
+      setTimeout(() => {
+        this.loadState();
+      }, 300);
+    }
+  }
+
+  private seekTo(targetMs: number): void {
+    if (!this.hasCurrent) {
+      return;
+    }
+    const upper = this.durationMs > 0 ? this.durationMs : targetMs;
+    const clamped = Math.max(0, Math.min(targetMs, upper));
+    this.positionMs = clamped;
+    this.sliderValue = clamped;
+    this.engine.seek(clamped);
+    const payload: PositionPayload = { position_ms: Math.round(clamped) };
+    if (this.socket !== null) {
+      this.socket.sendFrame('SEEK', payload);
+    }
+    setTimeout(() => {
+      this.loadState();
+    }, 300);
+  }
+
+  private loadLibrarySource(source: WatchSource): void {
+    const payload: LoadPayload = {
+      source_wsid: source.wsid,
+      source_url: source.url,
+      source_title: source.title,
+      source_kind: source.kind,
+      position_ms: 0
+    };
+    if (this.socket !== null) {
+      this.socket.sendFrame('LOAD', payload);
+      if (source.last_position_ms !== null && source.last_position_ms !== undefined && source.last_position_ms > 0) {
+        const seekPayload: PositionPayload = { position_ms: source.last_position_ms };
+        this.socket.sendFrame('SEEK', seekPayload);
+      }
+    }
+    this.message = `正在载入《${source.title}》`;
+    setTimeout(() => {
+      this.loadState();
+    }, 350);
+  }
+
+  private async invite(): Promise<void> {
+    try {
+      await AppEnv.getInstance().api.postVoid('/cottage/watch/invite');
+      this.message = '已邀请对方一起看';
+    } catch (error) {
+      this.message = ApiError.describe(error as Object);
+    }
+  }
+
+  private openAddSheet(): void {
+    this.titleDraft = '';
+    this.urlDraft = '';
+    this.posterDraft = '';
+    this.formError = '';
+    this.showAddSheet = true;
+  }
+
+  private async saveSource(): Promise<void> {
+    const title = this.titleDraft.trim();
+    const url = this.urlDraft.trim();
+    if (title.length === 0 || url.length === 0) {
+      this.formError = '请填写标题与片源地址';
+      return;
+    }
+    const body: WatchSourceCreate = { title: title, url: url };
+    const poster = this.posterDraft.trim();
+    if (poster.length > 0) {
+      body.poster_url = poster;
+    }
+    this.savingSource = true;
+    this.formError = '';
+    try {
+      await AppEnv.getInstance().api.post<WatchSource>('/cottage/watch/sources', body);
+      this.showAddSheet = false;
+      this.message = '片源已添加';
+      await this.loadSources();
+    } catch (error) {
+      this.formError = ApiError.describe(error as Object);
+    } finally {
+      this.savingSource = false;
+    }
+  }
+
+  private async pickVideo(): Promise<void> {
+    if (this.uploading) {
+      return;
+    }
+    const picked: PickedVideo | null = await MediaService.pickVideo();
+    if (picked === null) {
+      return;
+    }
+    this.uploading = true;
+    this.message = '正在上传视频…';
+    try {
+      await MediaService.uploadVideo(picked);
+      this.message = '视频已上传';
+      await this.loadSources();
+    } catch (error) {
+      this.message = ApiError.describe(error as Object);
+    } finally {
+      this.uploading = false;
+    }
+  }
+
+  private deleteSource(source: WatchSource): void {
+    confirmDialog('删除片源', `确定删除《${source.title}》吗？`, async () => {
+      try {
+        await AppEnv.getInstance().api.delVoid(`/cottage/watch/sources/${source.wsid}`);
+        if (this.currentWsid === source.wsid) {
+          this.clearCurrent();
+        }
+        this.message = '片源已删除';
+        await this.loadSources();
+        await this.loadState();
+      } catch (error) {
+        this.message = ApiError.describe(error as Object);
+      }
+    });
+  }
+
+  private bookmarkPayloads(extra: BookmarkChipView | null): WatchBookmarkPayload[] {
+    const out: WatchBookmarkPayload[] = [];
+    for (const chip of this.bookmarks) {
+      out.push({
+        bid: chip.bid,
+        position_ms: chip.positionMs,
+        label: chip.label,
+        created_at: chip.createdAtIso
+      });
+    }
+    if (extra !== null) {
+      out.push({
+        bid: extra.bid,
+        position_ms: extra.positionMs,
+        label: extra.label,
+        created_at: extra.createdAtIso
+      });
+    }
+    return out;
+  }
+
+  private openBookmarkSheet(): void {
+    if (!this.hasCurrent || this.currentWsid.length === 0) {
+      toast('先播放一个片源再添加书签');
+      return;
+    }
+    this.bookmarkDraft = '';
+    this.showBookmarkSheet = true;
+  }
+
+  private async addBookmark(): Promise<void> {
+    if (this.currentWsid.length === 0 || this.bookmarks.length >= 200) {
+      toast('书签数量已达上限');
+      return;
+    }
+    const position = Math.round(this.engine.isPlaying() ? this.engine.currentPositionMs() : this.positionMs);
+    if (position <= 0) {
+      toast('播放开始后才能添加书签');
+      return;
+    }
+    const label = this.bookmarkDraft.trim().length > 0 ? this.bookmarkDraft.trim() : `书签 ${Format.formatHMS(position)}`;
+    const chip = new BookmarkChipView();
+    chip.bid = Ids.next();
+    chip.positionMs = position;
+    chip.label = label;
+    chip.createdAtIso = new Date().toISOString();
+    const wsid = this.currentWsid;
+    const patch: WatchSourcePatch = { bookmarks: this.bookmarkPayloads(chip) };
+    const optimistic = this.bookmarks.slice();
+    optimistic.push(chip);
+    optimistic.sort((a: BookmarkChipView, b: BookmarkChipView): number => a.positionMs - b.positionMs);
+    this.bookmarks = optimistic;
+    this.showBookmarkSheet = false;
+    try {
+      await AppEnv.getInstance().api.patch<WatchSource>(`/cottage/watch/sources/${wsid}`, patch);
+      await this.loadSources();
+      toast('书签已保存');
+    } catch (error) {
+      toast(ApiError.describe(error as Object));
+      await this.loadSources();
+    }
+  }
+
+  private deleteBookmark(chip: BookmarkChipView): void {
+    if (this.currentWsid.length === 0) {
+      return;
+    }
+    const remaining: WatchBookmarkPayload[] = [];
+    for (const item of this.bookmarks) {
+      if (item.bid !== chip.bid) {
+        remaining.push({
+          bid: item.bid,
+          position_ms: item.positionMs,
+          label: item.label,
+          created_at: item.createdAtIso
+        });
+      }
+    }
+    const wsid = this.currentWsid;
+    const patch: WatchSourcePatch = { bookmarks: remaining };
+    AppEnv.getInstance().api.patch<WatchSource>(`/cottage/watch/sources/${wsid}`, patch).then(async () => {
+      await this.loadSources();
+    }).catch(async (error: Object) => {
+      toast(ApiError.describe(error));
+      await this.loadSources();
+    });
+  }
+
+  @Builder
+  private addSheet() {
+    ModalSheet({
+      title: '添加片源链接',
+      sheetHeight: '66%',
+      onClose: () => {
+        this.showAddSheet = false;
+      }
+    }) {
+      Column({ space: 12 }) {
+        LoveTextField({
+          label: '标题',
+          value: this.titleDraft,
+          placeholder: '片源标题',
+          onChange: (value: string) => {
+            this.titleDraft = value;
+          }
+        })
+        LoveTextField({
+          label: '视频地址',
+          value: this.urlDraft,
+          placeholder: 'https://…/video.mp4 或 .m3u8',
+          onChange: (value: string) => {
+            this.urlDraft = value;
+          }
+        })
+        LoveTextField({
+          label: '海报地址（可选）',
+          value: this.posterDraft,
+          placeholder: 'https://…/poster.jpg',
+          onChange: (value: string) => {
+            this.posterDraft = value;
+          }
+        })
+        LoveErrorBanner({ message: this.formError })
+        LovePrimaryButton({
+          title: '添加',
+          loading: this.savingSource,
+          onTap: () => {
+            this.saveSource();
+          }
+        })
+      }
+      .width('100%')
+    }
+  }
+
+  @Builder
+  private bookmarkSheet() {
+    ModalSheet({
+      title: '添加书签',
+      sheetHeight: '42%',
+      onClose: () => {
+        this.showBookmarkSheet = false;
+      }
+    }) {
+      Column({ space: 12 }) {
+        Text(`当前位置：${Format.formatHMS(this.positionMs)}`)
+          .fontSize(13)
+          .fontColor($r('app.color.love_secondary'))
+          .width('100%')
+        LoveTextField({
+          label: '书签名称（可选）',
+          value: this.bookmarkDraft,
+          placeholder: '例如：最精彩的一幕',
+          onChange: (value: string) => {
+            this.bookmarkDraft = value;
+          }
+        })
+        LovePrimaryButton({
+          title: '保存书签',
+          onTap: () => {
+            this.addBookmark();
+          }
+        })
+      }
+      .width('100%')
+    }
+  }
+
+  @Builder
+  private videoSurface() {
+    Stack({ alignContent: Alignment.Center }) {
+      XComponent({ id: 'watchVideo', type: XComponentType.SURFACE, controller: this.surfaceController })
+        .width('100%')
+        .height('100%')
+        .onLoad(() => {
+          this.surfaceId = this.surfaceController.getXComponentSurfaceId();
+          if (this.pendingSurfaceUrl.length > 0) {
+            const url = this.pendingSurfaceUrl;
+            const target = this.pendingSurfaceTarget;
+            const shouldPlay = this.pendingSurfacePlay;
+            this.pendingSurfaceUrl = '';
+            this.loadSourceMedia(url, target, shouldPlay);
+          } else if (this.hasCurrent && this.lastCurrent !== null) {
+            this.applyCurrent(this.lastCurrent);
+          }
+        })
+      if (!this.hasCurrent) {
+        Column({ space: 8 }) {
+          Text('📺')
+            .fontSize(38)
+            .opacity(0.7)
+          Text('选择片源开始一起看')
+            .fontSize(14)
+            .fontColor('#CCFFFFFF')
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor('#171114')
+      }
+      if (this.loadingSource) {
+        Column({ space: 6 }) {
+          LoadingProgress()
+            .width(28)
+            .height(28)
+            .color(Color.White)
+          Text('加载视频中…')
+            .fontSize(12)
+            .fontColor('#D9FFFFFF')
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor('#66000000')
+      }
+    }
+    .width('100%')
+    .aspectRatio(16 / 9)
+    .borderRadius(16)
+    .clip(true)
+    .backgroundColor('#171114')
+  }
+
+  @Builder
+  private controlRow() {
+    Column({ space: 8 }) {
+      Slider({
+        value: this.sliderValue,
+        min: 0,
+        max: this.durationMs > 0 ? this.durationMs : 1,
+        step: 1000,
+        style: SliderStyle.OutSet
+      })
+        .selectedColor($r('app.color.love_primary'))
+        .trackColor($r('app.color.love_outline'))
+        .blockColor($r('app.color.love_primary'))
+        .enabled(this.hasCurrent)
+        .onChange((value: number, mode: SliderChangeMode) => {
+          this.sliderValue = value;
+          if (mode === SliderChangeMode.Begin || mode === SliderChangeMode.Moving) {
+            this.sliderDragging = true;
+          } else {
+            this.sliderDragging = false;
+            this.seekTo(value);
+          }
+        })
+      Row({ space: 8 }) {
+        Text(`${Format.formatHMS(this.positionMs)} / ${Format.formatHMS(this.durationMs)}`)
+          .fontSize(11)
+          .fontColor($r('app.color.love_secondary'))
+          .layoutWeight(1)
+        Button(this.playing ? '⏸ 暂停' : '▶ 播放', { type: ButtonType.Capsule })
+          .fontSize(13)
+          .fontColor(Color.White)
+          .height(38)
+          .backgroundColor($r('app.color.love_primary'))
+          .enabled(this.hasCurrent)
+          .onClick(() => {
+            this.sendPlayPause();
+          })
+        Button('-10s', { type: ButtonType.Capsule })
+          .fontSize(12)
+          .fontColor($r('app.color.love_primary'))
+          .height(36)
+          .backgroundColor(Color.Transparent)
+          .border({ width: 1, color: $r('app.color.love_outline') })
+          .enabled(this.hasCurrent)
+          .onClick(() => {
+            this.seekTo(this.positionMs - 10000);
+          })
+        Button('+10s', { type: ButtonType.Capsule })
+          .fontSize(12)
+          .fontColor($r('app.color.love_primary'))
+          .height(36)
+          .backgroundColor(Color.Transparent)
+          .border({ width: 1, color: $r('app.color.love_outline') })
+          .enabled(this.hasCurrent)
+          .onClick(() => {
+            this.seekTo(this.positionMs + 10000);
+          })
+        Text('✉')
+          .fontSize(20)
+          .width(38)
+          .height(36)
+          .textAlign(TextAlign.Center)
+          .onClick(() => {
+            this.invite();
+          })
+      }
+      .width('100%')
+    }
+    .width('100%')
+  }
+
+  @Builder
+  private bookmarkSection() {
+    Column({ space: 8 }) {
+      Row({ space: 8 }) {
+        Text(this.currentTitle.length > 0 ? `正在看：${this.currentTitle}` : '尚未选择片源')
+          .fontSize(14)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.love_text'))
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+        Button(`🔖 ${this.bookmarks.length}`, { type: ButtonType.Capsule })
+          .fontSize(12)
+          .fontColor($r('app.color.love_primary'))
+          .height(32)
+          .backgroundColor('#1FB44A6F')
+          .onClick(() => {
+            this.openBookmarkSheet();
+          })
+      }
+      .width('100%')
+      if (this.bookmarks.length > 0) {
+        Flex({ wrap: FlexWrap.Wrap }) {
+          ForEach(this.bookmarks, (chip: BookmarkChipView) => {
+            Row({ space: 4 }) {
+              Text(`${chip.label} · ${Format.formatHMS(chip.positionMs)}`)
+                .fontSize(12)
+                .fontColor($r('app.color.love_primary'))
+                .onClick(() => {
+                  this.seekTo(chip.positionMs);
+                })
+              Text('✕')
+                .fontSize(10)
+                .fontColor($r('app.color.love_secondary'))
+                .padding(4)
+                .onClick(() => {
+                  this.deleteBookmark(chip);
+                })
+            }
+            .padding({ left: 10, right: 4, top: 5, bottom: 5 })
+            .margin({ right: 6, bottom: 6 })
+            .backgroundColor('#1FB44A6F')
+            .borderRadius(14)
+          }, (chip: BookmarkChipView) => chip.bid)
+        }
+        .width('100%')
+      }
+    }
+    .width('100%')
+  }
+
+  @Builder
+  private sourceLibrary() {
+    Column({ space: 10 }) {
+      Row({ space: 8 }) {
+        LoveSectionTitle({ text: '共享片库' })
+        Blank()
+        Button(this.uploading ? '上传中…' : '⬆ 上传视频', { type: ButtonType.Capsule })
+          .fontSize(12)
+          .fontColor($r('app.color.love_primary'))
+          .height(32)
+          .backgroundColor('#1FB44A6F')
+          .enabled(!this.uploading)
+          .onClick(() => {
+            this.pickVideo();
+          })
+        Button('＋ 添加链接', { type: ButtonType.Capsule })
+          .fontSize(12)
+          .fontColor($r('app.color.love_primary'))
+          .height(32)
+          .backgroundColor('#1FB44A6F')
+          .onClick(() => {
+            this.openAddSheet();
+          })
+      }
+      .width('100%')
+      if (this.sources.length === 0) {
+        Text('片库为空，上传视频或添加链接开始一起看。')
+          .fontSize(13)
+          .fontColor($r('app.color.love_secondary'))
+          .width('100%')
+      } else {
+        ForEach(this.sources, (source: WatchSource) => {
+          LoveSoftCard() {
+            Row({ space: 8 }) {
+              Column({ space: 5 }) {
+                Row({ space: 6 }) {
+                  Text(source.title)
+                    .fontSize(14)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor($r('app.color.love_text'))
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .layoutWeight(1)
+                  if (source.wsid === this.currentWsid) {
+                    LovePill({ text: '正在播放', tone: 'mint' })
+                  }
+                  LovePill({ text: source.kind === 'upload' ? '上传' : '链接', tone: 'lavender' })
+                }
+                .width('100%')
+                Text(`${source.last_position_ms !== null && source.last_position_ms !== undefined ? '上次看到 ' + Format.formatHMS(source.last_position_ms) : '尚未播放'} · ${source.bookmarks.length} 个书签`)
+                  .fontSize(11)
+                  .fontColor($r('app.color.love_secondary'))
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+              .onClick(() => {
+                this.loadLibrarySource(source);
+              })
+              Text('删除')
+                .fontSize(12)
+                .fontColor($r('app.color.love_rose'))
+                .padding(6)
+                .onClick(() => {
+                  this.deleteSource(source);
+                })
+            }
+            .width('100%')
+          }
+        }, (source: WatchSource) => source.wsid)
+      }
+    }
+    .width('100%')
+  }
+
+  build() {
+    Stack() {
+      Column() {
+        PageHeader({ title: '一起看' })
+        Scroll() {
+          Column({ space: 12 }) {
+            if (this.message.length > 0) {
+              Text(this.message)
+                .fontSize(13)
+                .fontColor($r('app.color.love_primary'))
+                .width('100%')
+                .padding(10)
+                .backgroundColor('#1FB44A6F')
+                .borderRadius(12)
+            }
+            LoveErrorBanner({ message: this.error })
+            if (this.loading) {
+              LoveLoadingView()
+            } else if (this.error.length > 0 && this.sources.length === 0) {
+              LoveErrorView({
+                message: this.error,
+                onRetry: () => {
+                  this.refreshAll();
+                }
+              })
+            } else {
+              Row({ space: 6 }) {
+                Column()
+                  .width(8)
+                  .height(8)
+                  .borderRadius(4)
+                  .backgroundColor(this.connected && this.partnerOnline ? $r('app.color.love_mint') : (this.connected ? $r('app.color.love_peach') : $r('app.color.love_outline')))
+                Text(this.connected ? (this.partnerOnline ? '已连接 · 对方在线' : '已连接 · 等待对方') : '连接中…')
+                  .fontSize(12)
+                  .fontColor($r('app.color.love_secondary'))
+                if (this.partnersText.length > 0) {
+                  Text(`(${this.partnersText})`)
+                    .fontSize(11)
+                    .fontColor($r('app.color.love_secondary'))
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                }
+              }
+              .width('100%')
+
+              this.videoSurface()
+              this.controlRow()
+              this.bookmarkSection()
+              Divider().color($r('app.color.love_outline'))
+              this.sourceLibrary()
+            }
+          }
+          .width('100%')
+          .padding(16)
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .scrollBar(BarState.Off)
+      }
+      .width('100%')
+      .height('100%')
+
+      if (this.showAddSheet) {
+        this.addSheet()
+      }
+      if (this.showBookmarkSheet) {
+        this.bookmarkSheet()
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor($r('app.color.love_background'))
+  }
+}

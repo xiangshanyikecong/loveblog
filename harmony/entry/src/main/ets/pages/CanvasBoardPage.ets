@@ -1,0 +1,882 @@
+/*
+ * Love Journal - a private journal + blog + real-time interaction platform for couples.
+ * Copyright (C) 2026 Love Journal Contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, version 3 of the License.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import { AppEnv } from '../app/AppEnv';
+import { ServerSettings } from '../app/ServerSettings';
+import { ApiError } from '../net/ApiError';
+import { QueryParam } from '../net/ApiClient';
+import { CottageSocket, SocketFrame } from '../net/CottageSocket';
+import { Ids } from '../core/Ids';
+import { Format } from '../core/Format';
+import {
+  CanvasArtwork,
+  CanvasCollaborator,
+  CanvasPage,
+  CanvasSave,
+  Stroke,
+  StrokeDocument,
+  StrokeSeg
+} from '../core/MediaModels';
+import {
+  StrokeBoard,
+  StrokeBoardBridge
+} from '../components/StrokeBoard';
+import {
+  LoveErrorBanner,
+  LoveImage,
+  LoveLoadingView,
+  LovePrimaryButton,
+  LoveSectionTitle,
+  LoveSecondaryButton,
+  LoveSoftCard,
+  LoveTextField,
+  ModalSheet,
+  PageHeader
+} from '../design/Components';
+import { confirmDialog, toast } from '../design/Dialogs';
+
+interface StrokeFramePayload {
+  segs?: StrokeSeg[];
+}
+
+interface UndoFramePayload {
+  sid?: string;
+}
+
+interface SyncPayload {
+  strokes?: Stroke[];
+}
+
+interface CursorPayload {
+  x?: number;
+  y?: number;
+  leave?: boolean;
+}
+
+interface OutgoingCursorPayload {
+  x: number;
+  y: number;
+  leave?: boolean;
+}
+
+const CANVAS_COLORS: string[] = ['#1E293B', '#EF4444', '#3B82F6', '#10B981', '#F59E0B'];
+const CANVAS_SIZES: number[] = [4, 12, 26];
+const FALLBACK_THUMB = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=';
+
+@Entry
+@Component
+struct CanvasBoardPage {
+  @State connected: boolean = false;
+  @State message: string = '';
+  @State displaySegments: StrokeSeg[] = [];
+  @State brushColor: string = CANVAS_COLORS[0];
+  @State brushSize: number = 12;
+  @State eraser: boolean = false;
+  @State partnerCursorX: number = -1;
+  @State partnerCursorY: number = -1;
+  @State saving: boolean = false;
+  @State showSaveSheet: boolean = false;
+  @State titleDraft: string = '';
+  @State saveError: string = '';
+
+  @State galleryVisible: boolean = false;
+  @State galleryLoading: boolean = false;
+  @State galleryItems: CanvasArtwork[] = [];
+  @State galleryHasNext: boolean = false;
+  @State galleryPage: number = 1;
+  @State galleryError: string = '';
+
+  @State viewing: CanvasArtwork | null = null;
+  @State viewerLoading: boolean = false;
+  @State viewerError: string = '';
+  @State playbackSegments: StrokeSeg[] = [];
+  @State playbackTotal: number = 0;
+
+  private socket: CottageSocket | null = null;
+  private strokes: Stroke[] = [];
+  private bridge: StrokeBoardBridge = new StrokeBoardBridge();
+  private lastCursorSentAt: number = 0;
+  private playbackStrokes: Stroke[] = [];
+  private playbackIndex: number = 0;
+  private playbackTimer: number = -1;
+  private messageTimer: number = -1;
+
+  aboutToAppear(): void {
+    this.connectSocket();
+  }
+
+  aboutToDisappear(): void {
+    if (this.socket !== null) {
+      const leave: OutgoingCursorPayload = { x: -1, y: -1, leave: true };
+      this.socket.sendFrame('CURSOR', leave);
+      this.socket.close();
+      this.socket = null;
+    }
+    this.stopPlayback();
+    if (this.messageTimer !== -1) {
+      clearTimeout(this.messageTimer);
+      this.messageTimer = -1;
+    }
+  }
+
+  private connectSocket(): void {
+    const socket = new CottageSocket(() => ServerSettings.webSocketUrl('/cottage/canvas/ws'));
+    socket.onOpen = () => {
+      this.connected = true;
+      socket.sendFrame('SYNC_REQUEST', null);
+    };
+    socket.onClose = (code: number) => {
+      this.connected = false;
+    };
+    socket.onFrame = (frame: SocketFrame) => {
+      this.handleFrame(frame);
+    };
+    socket.connect();
+    this.socket = socket;
+  }
+
+  private showMessage(text: string, durationMs: number = 3500): void {
+    this.message = text;
+    if (this.messageTimer !== -1) {
+      clearTimeout(this.messageTimer);
+    }
+    this.messageTimer = setTimeout(() => {
+      this.message = '';
+      this.messageTimer = -1;
+    }, durationMs);
+  }
+
+  private handleFrame(frame: SocketFrame): void {
+    const type = frame.type;
+    if (type === 'PING' || type === 'PONG') {
+      return;
+    }
+    if (type === 'STROKE') {
+      const payload = frame.payload as StrokeFramePayload | null;
+      if (payload !== null && payload.segs !== undefined && payload.segs.length > 0) {
+        this.applySegs(payload.segs);
+      }
+      return;
+    }
+    if (type === 'UNDO') {
+      const payload = frame.payload as UndoFramePayload | null;
+      const sid = payload !== null && payload.sid !== undefined ? payload.sid : '';
+      if (sid.length > 0) {
+        this.strokes = this.strokes.filter((stroke: Stroke): boolean => stroke.sid !== sid);
+      } else if (this.strokes.length > 0) {
+        this.strokes.pop();
+      }
+      this.rebuildSegments();
+      return;
+    }
+    if (type === 'CLEAR') {
+      this.strokes = [];
+      this.displaySegments = [];
+      return;
+    }
+    if (type === 'CURSOR') {
+      const payload = frame.payload as CursorPayload | null;
+      if (payload === null) {
+        return;
+      }
+      if (payload.leave === true) {
+        this.partnerCursorX = -1;
+        this.partnerCursorY = -1;
+      } else if (payload.x !== undefined && payload.y !== undefined) {
+        this.partnerCursorX = payload.x;
+        this.partnerCursorY = payload.y;
+      }
+      return;
+    }
+    if (type === 'SYNC_REQUEST') {
+      if (this.strokes.length > 0 && this.socket !== null) {
+        const payload: SyncPayload = { strokes: this.strokes };
+        this.socket.sendFrame('SYNC', payload);
+      }
+      return;
+    }
+    if (type === 'SYNC') {
+      const payload = frame.payload as SyncPayload | null;
+      if (payload !== null && payload.strokes !== undefined) {
+        this.mergeSync(payload.strokes);
+      }
+    }
+  }
+
+  private mergeSync(remote: Stroke[]): void {
+    const remoteIds: string[] = [];
+    const merged: Stroke[] = [];
+    for (const stroke of remote) {
+      remoteIds.push(stroke.sid);
+      merged.push(stroke);
+    }
+    for (const local of this.strokes) {
+      if (!remoteIds.includes(local.sid)) {
+        merged.push(local);
+      }
+    }
+    this.strokes = merged;
+    this.rebuildSegments();
+  }
+
+  private applySegs(segs: StrokeSeg[]): void {
+    const sid = segs[0].sid;
+    const copy: StrokeSeg[] = [];
+    for (const seg of segs) {
+      copy.push(seg);
+    }
+    let found = false;
+    for (const stroke of this.strokes) {
+      if (stroke.sid === sid) {
+        for (const seg of copy) {
+          stroke.segs.push(seg);
+        }
+        found = true;
+        break;
+      }
+    }
+    if (!found) {
+      const created: Stroke = { sid: sid, segs: copy };
+      this.strokes.push(created);
+    }
+    this.rebuildSegments();
+  }
+
+  private handleLocalSegments(segs: StrokeSeg[]): void {
+    if (segs.length === 0) {
+      return;
+    }
+    this.applySegs(segs);
+    const payload: StrokeFramePayload = { segs: segs };
+    if (this.socket !== null) {
+      this.socket.sendFrame('STROKE', payload);
+    }
+  }
+
+  private handleLocalCursor(x: number, y: number, leave: boolean): void {
+    if (this.socket === null) {
+      return;
+    }
+    if (leave) {
+      const payload: OutgoingCursorPayload = { x: -1, y: -1, leave: true };
+      this.socket.sendFrame('CURSOR', payload);
+      return;
+    }
+    const now = Date.now();
+    if (now - this.lastCursorSentAt < 40) {
+      return;
+    }
+    this.lastCursorSentAt = now;
+    const payload: OutgoingCursorPayload = { x: x, y: y };
+    this.socket.sendFrame('CURSOR', payload);
+  }
+
+  private rebuildSegments(): void {
+    const all: StrokeSeg[] = [];
+    for (const stroke of this.strokes) {
+      for (const seg of stroke.segs) {
+        all.push(seg);
+      }
+    }
+    this.displaySegments = all;
+  }
+
+  private undo(): void {
+    if (this.strokes.length === 0) {
+      return;
+    }
+    const last = this.strokes[this.strokes.length - 1];
+    this.strokes.pop();
+    this.rebuildSegments();
+    const payload: UndoFramePayload = { sid: last.sid };
+    if (this.socket !== null) {
+      this.socket.sendFrame('UNDO', payload);
+    }
+  }
+
+  private clearAll(): void {
+    this.strokes = [];
+    this.displaySegments = [];
+    if (this.socket !== null) {
+      this.socket.sendFrame('CLEAR', null);
+    }
+  }
+
+  private openSaveSheet(): void {
+    if (this.strokes.length === 0) {
+      toast('画布还是空的，先画点什么吧');
+      return;
+    }
+    this.titleDraft = '';
+    this.saveError = '';
+    this.showSaveSheet = true;
+  }
+
+  private async saveArtwork(): Promise<void> {
+    if (this.strokes.length === 0) {
+      this.saveError = '画布还是空的';
+      return;
+    }
+    const document: StrokeDocument = {
+      width: 960,
+      height: 600,
+      strokes: this.strokes
+    };
+    let thumb = this.bridge.exportDataUrl();
+    if (thumb.length === 0) {
+      thumb = FALLBACK_THUMB;
+    } else if (!thumb.startsWith('data:')) {
+      thumb = 'data:image/png;base64,' + thumb;
+    }
+    const title = this.titleDraft.trim();
+    const payload: CanvasSave = {
+      strokes_json: JSON.stringify(document),
+      thumb_data_url: thumb,
+      width: 960,
+      height: 600,
+      idempotency_key: Ids.next()
+    };
+    if (title.length > 0) {
+      payload.title = title;
+    }
+    this.saving = true;
+    this.saveError = '';
+    try {
+      await AppEnv.getInstance().api.post<CanvasArtwork>('/cottage/canvas/artworks', payload);
+      this.showSaveSheet = false;
+      this.showMessage('作品已保存到画廊');
+      if (this.galleryVisible) {
+        this.loadGallery(1, true);
+      }
+    } catch (error) {
+      this.saveError = ApiError.describe(error as Object);
+    } finally {
+      this.saving = false;
+    }
+  }
+
+  private openGallery(): void {
+    this.galleryVisible = true;
+    this.galleryError = '';
+    this.loadGallery(1, true);
+  }
+
+  private async loadGallery(page: number, replace: boolean): Promise<void> {
+    this.galleryLoading = true;
+    try {
+      const response = await AppEnv.getInstance().api.get<CanvasPage>('/cottage/canvas/artworks', [
+        new QueryParam('page', `${page}`),
+        new QueryParam('page_size', '30')
+      ]);
+      if (replace) {
+        this.galleryItems = response.items;
+      } else {
+        const next = this.galleryItems.slice();
+        for (const item of response.items) {
+          if (!next.some((existing: CanvasArtwork): boolean => existing.caid === item.caid)) {
+            next.push(item);
+          }
+        }
+        this.galleryItems = next;
+      }
+      this.galleryPage = page;
+      this.galleryHasNext = response.has_next;
+      this.galleryError = '';
+    } catch (error) {
+      this.galleryError = ApiError.describe(error as Object);
+    } finally {
+      this.galleryLoading = false;
+    }
+  }
+
+  private deleteArtwork(item: CanvasArtwork): void {
+    confirmDialog('删除作品', `确定删除《${item.title !== null && item.title !== undefined && item.title.length > 0 ? item.title : '未命名'}》吗？`, async () => {
+      try {
+        await AppEnv.getInstance().api.delVoid(`/cottage/canvas/artworks/${item.caid}`);
+        this.galleryItems = this.galleryItems.filter((art: CanvasArtwork): boolean => art.caid !== item.caid);
+        if (this.viewing !== null && this.viewing.caid === item.caid) {
+          this.closeViewer();
+        }
+        this.showMessage('作品已删除');
+      } catch (error) {
+        this.galleryError = ApiError.describe(error as Object);
+      }
+    });
+  }
+
+  private stopPlayback(): void {
+    if (this.playbackTimer !== -1) {
+      clearInterval(this.playbackTimer);
+      this.playbackTimer = -1;
+    }
+  }
+
+  private closeViewer(): void {
+    this.stopPlayback();
+    this.viewing = null;
+    this.viewerError = '';
+    this.playbackStrokes = [];
+    this.playbackSegments = [];
+    this.playbackTotal = 0;
+    this.playbackIndex = 0;
+  }
+
+  private async openViewer(item: CanvasArtwork): Promise<void> {
+    this.stopPlayback();
+    this.viewing = item;
+    this.viewerLoading = true;
+    this.viewerError = '';
+    this.playbackSegments = [];
+    this.playbackStrokes = [];
+    this.playbackTotal = 0;
+    this.playbackIndex = 0;
+    try {
+      const detail = await AppEnv.getInstance().api.get<CanvasArtwork>(`/cottage/canvas/artworks/${item.caid}`);
+      this.viewing = detail;
+      this.parseAndPlay(detail);
+    } catch (error) {
+      this.viewerError = ApiError.describe(error as Object);
+    } finally {
+      this.viewerLoading = false;
+    }
+  }
+
+  private parseAndPlay(detail: CanvasArtwork): void {
+    const json = detail.strokes_json ?? '';
+    if (json.length === 0) {
+      this.viewerError = '作品没有笔画数据';
+      return;
+    }
+    try {
+      const document = JSON.parse(json) as StrokeDocument;
+      if (document.strokes !== undefined && document.strokes !== null) {
+        this.playbackStrokes = document.strokes;
+      } else {
+        this.playbackStrokes = [];
+      }
+    } catch (error) {
+      this.viewerError = '笔画数据解析失败';
+      return;
+    }
+    this.playbackTotal = this.playbackStrokes.length;
+    this.playbackIndex = 0;
+    this.playbackSegments = [];
+    if (this.playbackTotal === 0) {
+      return;
+    }
+    const delay = Math.max(60, Math.min(280, Math.round(8000 / this.playbackTotal)));
+    this.playbackTimer = setInterval(() => {
+      this.playbackStep();
+    }, delay);
+  }
+
+  private playbackStep(): void {
+    if (this.playbackIndex >= this.playbackTotal) {
+      this.stopPlayback();
+      return;
+    }
+    const stroke = this.playbackStrokes[this.playbackIndex];
+    const next = this.playbackSegments.slice();
+    for (const seg of stroke.segs) {
+      next.push(seg);
+    }
+    this.playbackSegments = next;
+    this.playbackIndex += 1;
+    if (this.playbackIndex >= this.playbackTotal) {
+      this.stopPlayback();
+    }
+  }
+
+  private replay(): void {
+    this.stopPlayback();
+    this.playbackSegments = [];
+    this.playbackIndex = 0;
+    if (this.playbackTotal === 0) {
+      return;
+    }
+    const delay = Math.max(60, Math.min(280, Math.round(8000 / this.playbackTotal)));
+    this.playbackTimer = setInterval(() => {
+      this.playbackStep();
+    }, delay);
+  }
+
+  private artworkTitle(item: CanvasArtwork): string {
+    return item.title !== null && item.title !== undefined && item.title.length > 0 ? item.title : '未命名';
+  }
+
+  private collaboratorNames(item: CanvasArtwork): string {
+    const names: string[] = [];
+    for (const collaborator of item.collaborators) {
+      names.push(collaborator.nickname);
+    }
+    return names.join('、');
+  }
+
+  @Builder
+  private saveSheet() {
+    ModalSheet({
+      title: '保存协作画作',
+      sheetHeight: '48%',
+      onClose: () => {
+        this.showSaveSheet = false;
+      }
+    }) {
+      Column({ space: 12 }) {
+        Text('当前画布会保存到情侣画廊，双方都可以回放。')
+          .fontSize(13)
+          .fontColor($r('app.color.love_secondary'))
+          .width('100%')
+        LoveTextField({
+          label: '作品标题（可选）',
+          value: this.titleDraft,
+          placeholder: '例如：周末的日落',
+          onChange: (value: string) => {
+            this.titleDraft = value;
+          }
+        })
+        LoveErrorBanner({ message: this.saveError })
+        LovePrimaryButton({
+          title: '保存到画廊',
+          loading: this.saving,
+          onTap: () => {
+            this.saveArtwork();
+          }
+        })
+      }
+      .width('100%')
+    }
+  }
+
+  @Builder
+  private gallerySheet() {
+    ModalSheet({
+      title: '画作画廊',
+      sheetHeight: '88%',
+      onClose: () => {
+        this.galleryVisible = false;
+      }
+    }) {
+      Column({ space: 10 }) {
+        if (this.galleryError.length > 0) {
+          LoveErrorBanner({ message: this.galleryError })
+        }
+        if (this.galleryLoading && this.galleryItems.length === 0) {
+          LoveLoadingView()
+        } else if (this.galleryItems.length === 0) {
+          Text('画廊还是空的，保存第一幅作品吧。')
+            .fontSize(13)
+            .fontColor($r('app.color.love_secondary'))
+            .width('100%')
+        } else {
+          ForEach(this.galleryItems, (item: CanvasArtwork) => {
+            LoveSoftCard() {
+              Row({ space: 10 }) {
+                LoveImage({ path: item.thumb_data_url ?? '', imageRadius: 10 })
+                  .width(96)
+                  .height(60)
+                Column({ space: 3 }) {
+                  Text(this.artworkTitle(item))
+                    .fontSize(14)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor($r('app.color.love_text'))
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  Text(`${item.stroke_count} 笔 · ${item.author_nickname}`)
+                    .fontSize(11)
+                    .fontColor($r('app.color.love_secondary'))
+                  Text(Format.formatDate(Format.parseServerDate(item.updated_at) ?? Date.now()))
+                    .fontSize(11)
+                    .fontColor($r('app.color.love_secondary'))
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1)
+                .onClick(() => {
+                  this.openViewer(item);
+                })
+                Text('删除')
+                  .fontSize(12)
+                  .fontColor($r('app.color.love_rose'))
+                  .padding(4)
+                  .onClick(() => {
+                    this.deleteArtwork(item);
+                  })
+              }
+              .width('100%')
+            }
+          }, (item: CanvasArtwork) => item.caid)
+          if (this.galleryHasNext) {
+            Button(this.galleryLoading ? '加载中…' : '加载更多', { type: ButtonType.Capsule })
+              .fontSize(13)
+              .fontColor($r('app.color.love_primary'))
+              .backgroundColor(Color.Transparent)
+              .border({ width: 1, color: $r('app.color.love_outline') })
+              .height(36)
+              .enabled(!this.galleryLoading)
+              .onClick(() => {
+                this.loadGallery(this.galleryPage + 1, false);
+              })
+          }
+        }
+      }
+      .width('100%')
+    }
+  }
+
+  @Builder
+  private viewerSheet() {
+    ModalSheet({
+      title: this.viewing !== null ? this.artworkTitle(this.viewing) : '作品回放',
+      sheetHeight: '88%',
+      onClose: () => {
+        this.closeViewer();
+      }
+    }) {
+      Column({ space: 12 }) {
+        if (this.viewerLoading) {
+          LoveLoadingView({ text: '加载作品…' })
+        } else if (this.viewerError.length > 0) {
+          LoveErrorBanner({ message: this.viewerError })
+        } else if (this.viewing !== null) {
+          Column() {
+            StrokeBoard({
+              segments: this.playbackSegments,
+              canPaint: false,
+              readOnlyLabel: ''
+            })
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Center)
+
+          LoveSoftCard() {
+            Column({ space: 4 }) {
+              Text(`作者：${this.viewing.author_nickname}`)
+                .fontSize(13)
+                .fontColor($r('app.color.love_text'))
+                .width('100%')
+              if (this.viewing.collaborators.length > 0) {
+                Text(`协作者：${this.collaboratorNames(this.viewing)}`)
+                  .fontSize(12)
+                  .fontColor($r('app.color.love_secondary'))
+                  .width('100%')
+              }
+              Text(`回放进度：${this.playbackIndex} / ${this.playbackTotal} 笔`)
+                .fontSize(12)
+                .fontColor($r('app.color.love_secondary'))
+                .width('100%')
+            }
+            .width('100%')
+          }
+          Row({ space: 10 }) {
+            LoveSecondaryButton({
+              title: '重新播放',
+              onTap: () => {
+                this.replay();
+              }
+            })
+              .layoutWeight(1)
+            LovePrimaryButton({
+              title: '删除作品',
+              onTap: () => {
+                if (this.viewing !== null) {
+                  this.deleteArtwork(this.viewing);
+                }
+              }
+            })
+              .layoutWeight(1)
+          }
+          .width('100%')
+        }
+      }
+      .width('100%')
+    }
+  }
+
+  build() {
+    Stack() {
+      Column() {
+        PageHeader({ title: '协作画板' })
+        Scroll() {
+          Column({ space: 12 }) {
+            if (this.message.length > 0) {
+              Text(this.message)
+                .fontSize(13)
+                .fontColor($r('app.color.love_primary'))
+                .width('100%')
+                .padding(10)
+                .backgroundColor('#1FB44A6F')
+                .borderRadius(12)
+            }
+            LoveSoftCard() {
+              Row({ space: 8 }) {
+                Column()
+                  .width(8)
+                  .height(8)
+                  .borderRadius(4)
+                  .backgroundColor(this.connected ? $r('app.color.love_mint') : $r('app.color.love_outline'))
+                Text(this.connected ? '已连接，和 Ta 一起画' : '连接中…')
+                  .fontSize(13)
+                  .fontColor($r('app.color.love_text'))
+                  .layoutWeight(1)
+                if (this.partnerCursorX >= 0) {
+                  Text('Ta 正在画')
+                    .fontSize(12)
+                    .fontColor($r('app.color.love_rose'))
+                }
+              }
+              .width('100%')
+            }
+
+            Column() {
+              StrokeBoard({
+                segments: this.displaySegments,
+                canPaint: true,
+                brushColor: this.brushColor,
+                brushSize: this.brushSize,
+                eraser: this.eraser,
+                cursorX: this.partnerCursorX,
+                cursorY: this.partnerCursorY,
+                bridge: this.bridge,
+                onBatch: (segs: StrokeSeg[]) => {
+                  this.handleLocalSegments(segs);
+                },
+                onCursor: (x: number, y: number, leave: boolean) => {
+                  this.handleLocalCursor(x, y, leave);
+                }
+              })
+            }
+            .width('100%')
+            .alignItems(HorizontalAlign.Center)
+
+            LoveSoftCard() {
+              Column({ space: 10 }) {
+                LoveSectionTitle({ text: '画笔' })
+                Row({ space: 10 }) {
+                  ForEach(CANVAS_COLORS, (color: string) => {
+                    Column()
+                      .width(26)
+                      .height(26)
+                      .borderRadius(13)
+                      .backgroundColor(color)
+                      .border({
+                        width: !this.eraser && this.brushColor === color ? 3 : 1,
+                        color: !this.eraser && this.brushColor === color ? $r('app.color.love_text') : $r('app.color.love_outline')
+                      })
+                      .onClick(() => {
+                        this.brushColor = color;
+                        this.eraser = false;
+                      })
+                  }, (color: string) => color)
+                  Blank()
+                  ForEach(CANVAS_SIZES, (size: number) => {
+                    Column() {
+                      Column()
+                        .width(Math.max(6, size / 2))
+                        .height(Math.max(6, size / 2))
+                        .borderRadius(14)
+                        .backgroundColor(this.brushSize === size && !this.eraser ? $r('app.color.love_primary') : $r('app.color.love_secondary'))
+                    }
+                    .width(26)
+                    .height(26)
+                    .justifyContent(FlexAlign.Center)
+                    .borderRadius(13)
+                    .border({ width: this.brushSize === size && !this.eraser ? 2 : 1, color: $r('app.color.love_outline') })
+                    .onClick(() => {
+                      this.brushSize = size;
+                      this.eraser = false;
+                    })
+                  }, (size: number) => `${size}`)
+                }
+                .width('100%')
+                Row({ space: 8 }) {
+                  Button(this.eraser ? '橡皮（开）' : '橡皮', { type: ButtonType.Capsule })
+                    .fontSize(12)
+                    .fontColor(this.eraser ? Color.White : $r('app.color.love_primary'))
+                    .backgroundColor(this.eraser ? $r('app.color.love_primary') : Color.Transparent)
+                    .border({ width: 1, color: $r('app.color.love_outline') })
+                    .height(34)
+                    .onClick(() => {
+                      this.eraser = !this.eraser;
+                    })
+                  Button('撤销', { type: ButtonType.Capsule })
+                    .fontSize(12)
+                    .fontColor($r('app.color.love_primary'))
+                    .backgroundColor(Color.Transparent)
+                    .border({ width: 1, color: $r('app.color.love_outline') })
+                    .height(34)
+                    .onClick(() => {
+                      this.undo();
+                    })
+                  Button('清空', { type: ButtonType.Capsule })
+                    .fontSize(12)
+                    .fontColor($r('app.color.love_rose'))
+                    .backgroundColor(Color.Transparent)
+                    .border({ width: 1, color: $r('app.color.love_outline') })
+                    .height(34)
+                    .onClick(() => {
+                      confirmDialog('清空画板', '确定清空双方共享的画板吗？', () => {
+                        this.clearAll();
+                      });
+                    })
+                }
+                .width('100%')
+              }
+              .width('100%')
+            }
+
+            Row({ space: 10 }) {
+              LoveSecondaryButton({
+                title: '🖼 画廊',
+                onTap: () => {
+                  this.openGallery();
+                }
+              })
+                .layoutWeight(1)
+              LovePrimaryButton({
+                title: '保存作品',
+                onTap: () => {
+                  this.openSaveSheet();
+                }
+              })
+                .layoutWeight(1)
+            }
+            .width('100%')
+          }
+          .width('100%')
+          .padding(16)
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .scrollBar(BarState.Off)
+      }
+      .width('100%')
+      .height('100%')
+
+      if (this.showSaveSheet) {
+        this.saveSheet()
+      }
+      if (this.galleryVisible) {
+        this.gallerySheet()
+      }
+      if (this.viewing !== null) {
+        this.viewerSheet()
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor($r('app.color.love_background'))
+  }
+}

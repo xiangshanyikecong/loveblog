@@ -1,0 +1,10 @@
+{
+  "name": "love-journal-harmony",
+  "private": true,
+  "type": "module",
+  "description": "Static checks and pure-logic tests for the HarmonyOS client",
+  "scripts": {
+    "test": "node --import ./tests/register.mjs --test tests/*.test.mjs",
+    "check": "node scripts/check.mjs"
+  }
+}

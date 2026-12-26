@@ -1,0 +1,146 @@
+import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
+import { join, relative, resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const etsRoot = join(root, 'entry', 'src', 'main', 'ets');
+const errors = [];
+
+function walk(dir, suffix, out = []) {
+  for (const name of readdirSync(dir)) {
+    const full = join(dir, name);
+    const stat = statSync(full);
+    if (stat.isDirectory()) {
+      walk(full, suffix, out);
+    } else if (full.endsWith(suffix)) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+function fail(message) {
+  errors.push(message);
+}
+
+function validateJson(file) {
+  try {
+    JSON.parse(readFileSync(file, 'utf8'));
+  } catch (error) {
+    fail(`${relative(root, file)}: invalid JSON (${error.message})`);
+  }
+}
+
+for (const dir of ['.', 'AppScope', 'entry', 'hvigor']) {
+  const scan = (folder) => {
+    if (!existsSync(folder)) return;
+    for (const name of readdirSync(folder)) {
+      if (name === 'node_modules' || name === 'oh_modules' || name === 'build' || name === '.hvigor') continue;
+      const full = join(folder, name);
+      const stat = statSync(full);
+      if (stat.isDirectory()) {
+        if (folder === root && ['tests', 'scripts', 'ios', 'server', 'web', 'Android'].includes(name)) continue;
+        scan(full);
+      } else if (name.endsWith('.json') || name.endsWith('.json5')) {
+        validateJson(full);
+      }
+    }
+  };
+  scan(join(root, dir));
+}
+
+const pagesProfile = JSON.parse(readFileSync(join(root, 'entry', 'src', 'main', 'resources', 'base', 'profile', 'main_pages.json'), 'utf8'));
+const listedPages = new Set(pagesProfile.src || []);
+const pageFiles = readdirSync(join(etsRoot, 'pages')).filter((name) => name.endsWith('.ets'));
+for (const page of listedPages) {
+  const file = join(etsRoot, `${page}.ets`);
+  if (!existsSync(file)) {
+    fail(`main_pages.json lists missing page: ${page}`);
+  }
+}
+for (const file of pageFiles) {
+  const rel = `pages/${file.replace(/\.ets$/, '')}`;
+  if (!listedPages.has(rel)) {
+    fail(`page file is not listed in main_pages.json: ${rel}`);
+  }
+  const source = readFileSync(join(etsRoot, 'pages', file), 'utf8');
+  if (!source.includes('@Entry')) {
+    fail(`${rel}: missing @Entry decorator`);
+  }
+  if (!source.includes('export struct') && !source.includes('struct')) {
+    fail(`${rel}: missing struct component`);
+  }
+}
+
+const colorBase = JSON.parse(readFileSync(join(root, 'entry', 'src', 'main', 'resources', 'base', 'element', 'color.json'), 'utf8'));
+const colorDark = JSON.parse(readFileSync(join(root, 'entry', 'src', 'main', 'resources', 'dark', 'element', 'color.json'), 'utf8'));
+const colorNames = new Set((colorBase.color || []).map((item) => item.name));
+for (const item of colorDark.color || []) {
+  if (!colorNames.has(item.name)) {
+    fail(`dark color "${item.name}" is missing from base colors`);
+  }
+}
+const stringBase = JSON.parse(readFileSync(join(root, 'entry', 'src', 'main', 'resources', 'base', 'element', 'string.json'), 'utf8'));
+const stringNames = new Set((stringBase.string || []).map((item) => item.name));
+const appStrings = JSON.parse(readFileSync(join(root, 'AppScope', 'resources', 'base', 'element', 'string.json'), 'utf8'));
+for (const item of appStrings.string || []) stringNames.add(item.name);
+
+const mediaNames = new Set();
+for (const folder of [join(root, 'AppScope', 'resources', 'base', 'media'), join(root, 'entry', 'src', 'main', 'resources', 'base', 'media')]) {
+  for (const name of readdirSync(folder)) {
+    mediaNames.add(name.replace(/\.[^.]+$/, ''));
+  }
+}
+
+const sourceFiles = walk(etsRoot, '.ets').concat(walk(etsRoot, '.ts'));
+const allSources = [];
+for (const file of sourceFiles) {
+  const rel = relative(root, file).replaceAll('\\', '/');
+  const source = readFileSync(file, 'utf8');
+  allSources.push({ rel, source });
+  if (!source.includes('GNU Affero General Public License')) {
+    fail(`${rel}: missing AGPL license header`);
+  }
+  if (/:\s*any\b|\bas\s+any\b|<any>/.test(source)) {
+    fail(`${rel}: uses forbidden any type`);
+  }
+  const imports = [...source.matchAll(/from\s+['"]([^'"]+)['"]/g)].map((match) => match[1]);
+  for (const spec of imports) {
+    if (!spec.startsWith('.')) continue;
+    const base = resolve(dirname(file), spec);
+    const candidates = [base, `${base}.ets`, `${base}.ts`, join(base, 'index.ets'), join(base, 'index.ts')];
+    if (!candidates.some((candidate) => existsSync(candidate) && statSync(candidate).isFile())) {
+      fail(`${rel}: unresolved import "${spec}"`);
+    }
+  }
+  for (const match of source.matchAll(/\$r\(['"]app\.(color|string|media)\.([A-Za-z0-9_]+)['"]\)/g)) {
+    const kind = match[1];
+    const name = match[2];
+    if (kind === 'color' && !colorNames.has(name)) fail(`${rel}: unknown color resource "${name}"`);
+    if (kind === 'string' && !stringNames.has(name)) fail(`${rel}: unknown string resource "${name}"`);
+    if (kind === 'media' && !mediaNames.has(name)) fail(`${rel}: unknown media resource "${name}"`);
+  }
+  if (/@Entry[\s\S]{0,120}struct/.test(source) && !rel.includes('/pages/')) {
+    fail(`${rel}: @Entry page component outside pages/`);
+  }
+}
+
+const requiredFiles = [
+  'AppScope/app.json5',
+  'build-profile.json5',
+  'hvigorfile.ts',
+  'oh-package.json5',
+  'entry/src/main/module.json5',
+  'entry/src/main/ets/entryability/EntryAbility.ets',
+  'entry/src/main/ets/pages/Index.ets'
+];
+for (const rel of requiredFiles) {
+  if (!existsSync(join(root, rel))) fail(`missing required file: ${rel}`);
+}
+
+if (errors.length > 0) {
+  console.error(`HarmonyOS static check failed (${errors.length}):`);
+  for (const error of errors) console.error(`  - ${error}`);
+  process.exit(1);
+}
+console.log(`HarmonyOS static check passed: ${allSources.length} ArkTS/TS sources, ${listedPages.size} pages, ${colorNames.size} colors.`);
