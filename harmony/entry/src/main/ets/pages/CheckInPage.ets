@@ -63,6 +63,7 @@ struct CheckInPage {
   @State formError: string = '';
 
   private outboxSub: number = -1;
+  private draftGeneration: number = 0;
 
   aboutToAppear(): void {
     this.refresh();
@@ -129,17 +130,29 @@ struct CheckInPage {
   }
 
   private openEditor(): void {
+    this.draftGeneration += 1;
+    this.uploading = false;
     this.contentDraft = '';
     this.draftMedia = [];
     this.formError = '';
     this.showEditor = true;
   }
 
+  private closeEditor(): void {
+    this.draftGeneration += 1;
+    this.uploading = false;
+    this.showEditor = false;
+  }
+
   private async pickPhotos(): Promise<void> {
     if (this.uploading) {
       return;
     }
+    const generation = this.draftGeneration;
     const picked: PickedImage[] = await MediaService.pickImages(9 - this.draftMedia.length);
+    if (generation !== this.draftGeneration || !this.showEditor) {
+      return;
+    }
     if (picked.length === 0) {
       return;
     }
@@ -147,15 +160,26 @@ struct CheckInPage {
     this.formError = '';
     try {
       for (const image of picked) {
+        if (generation !== this.draftGeneration || !this.showEditor) {
+          return;
+        }
         const uploaded = await MediaService.uploadImage(image.bytes, '/uploads/checkin');
+        if (generation !== this.draftGeneration || !this.showEditor) {
+          return;
+        }
         const next = this.draftMedia.slice();
         next.push(uploaded.url);
         this.draftMedia = next;
       }
     } catch (uploadError) {
+      if (generation !== this.draftGeneration || !this.showEditor) {
+        return;
+      }
       this.formError = ApiError.describe(uploadError as Object);
     } finally {
-      this.uploading = false;
+      if (generation === this.draftGeneration) {
+        this.uploading = false;
+      }
     }
   }
 
@@ -175,6 +199,7 @@ struct CheckInPage {
       this.formError = '写点什么或添加照片吧';
       return;
     }
+    const generation = this.draftGeneration;
     const body: CheckInCreate = {
       content: content,
       media_urls: this.draftMedia.slice()
@@ -185,17 +210,21 @@ struct CheckInPage {
     try {
       await AppEnv.getInstance().api.postVoid('/checkins', body, key);
       this.message = '报备已发送';
-      this.showEditor = false;
+      if (generation === this.draftGeneration) {
+        this.closeEditor();
+      }
       await this.refresh();
     } catch (submitError) {
       if (submitError instanceof ApiError && submitError.isTransport) {
-        if (AppEnv.getInstance().outbox.enqueue(ACTION_CHECKIN_CREATE, JSON.stringify(body), key)) {
+        if (await AppEnv.getInstance().outbox.enqueue(ACTION_CHECKIN_CREATE, JSON.stringify(body), key)) {
           this.message = '已离线暂存，将在恢复网络后自动发送';
-          this.showEditor = false;
-        } else {
-          this.formError = '登录状态异常，报备未保存，请稍后重试';
+          if (generation === this.draftGeneration) {
+            this.closeEditor();
+          }
+        } else if (generation === this.draftGeneration) {
+          this.formError = '离线暂存失败，报备未保存，请稍后重试';
         }
-      } else {
+      } else if (generation === this.draftGeneration) {
         this.formError = ApiError.describe(submitError as Object);
       }
     } finally {
@@ -209,7 +238,7 @@ struct CheckInPage {
       title: '新建报备',
       sheetHeight: '88%',
       onClose: () => {
-        this.showEditor = false;
+        this.closeEditor();
       }
     }) {
       Column({ space: 12 }) {

@@ -357,7 +357,7 @@ struct QuestionsPage {
         .backgroundColor($r('app.color.love_background'))
         .borderRadius(14)
 
-        if (this.myAnswer(q) === null) {
+        if (!this.mineAnswered(q)) {
           LoveTextField({
             label: '我的回答',
             value: this.answerDraft,
@@ -375,7 +375,7 @@ struct QuestionsPage {
               this.answerQuestion();
             }
           })
-        } else if (this.mineAnswered(q) && !q.revealed) {
+        } else if (!q.revealed) {
           if (!this.editingAnswer) {
             LoveSecondaryButton({
               title: '修改我的回答',

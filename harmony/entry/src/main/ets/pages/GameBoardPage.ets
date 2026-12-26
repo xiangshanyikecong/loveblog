@@ -24,7 +24,7 @@ import { GameBoardParam } from '../core/Models';
 import {
   GamePlayer,
   GameState
-} from '../core/MediaModels';
+} from '../core/Models';
 import {
   LoveErrorView,
   LoveLoadingView,
@@ -161,27 +161,81 @@ struct GameBoardPage {
     }
   }
 
+  private snapshotSeq(state: GameState | null): number | null {
+    if (state === null || state.seq === null || state.seq === undefined) {
+      return null;
+    }
+    return state.seq;
+  }
+
+  private colorForUid(uid: string): string | null {
+    const state = this.snapshot;
+    if (state === null || uid.length === 0) {
+      return null;
+    }
+    if (state.black_uid === uid) {
+      return 'black';
+    }
+    if (state.white_uid === uid) {
+      return 'white';
+    }
+    return null;
+  }
+
+  private mergePlayers(incoming: GamePlayer[]): void {
+    const next: GamePlayer[] = [];
+    for (const player of incoming) {
+      const copy: GamePlayer = {
+        uid: player.uid,
+        nickname: player.nickname,
+        color: this.colorForUid(player.uid),
+        online: player.online
+      };
+      next.push(copy);
+    }
+    if (this.pendingOnline.length > 0) {
+      for (const player of next) {
+        player.online = this.pendingOnline.includes(player.uid);
+      }
+      this.pendingOnline = [];
+    }
+    this.players = next;
+  }
+
+  private refreshPlayerColors(): void {
+    if (this.players.length === 0) {
+      return;
+    }
+    const next: GamePlayer[] = [];
+    for (const player of this.players) {
+      const copy: GamePlayer = {
+        uid: player.uid,
+        nickname: player.nickname,
+        color: this.colorForUid(player.uid),
+        online: player.online
+      };
+      next.push(copy);
+    }
+    this.players = next;
+  }
+
   private applySnapshot(state: GameState): void {
-    if (state.players !== undefined && state.players !== null && state.players.length > 0) {
-      const incoming: GamePlayer[] = [];
-      for (const player of state.players) {
-        const copy: GamePlayer = {
-          uid: player.uid,
-          nickname: player.nickname,
-          color: player.color,
-          online: player.online
-        };
-        incoming.push(copy);
+    const hasPlayers = state.players !== undefined && state.players !== null && state.players.length > 0;
+    const currentSeq = this.snapshotSeq(this.snapshot);
+    const incomingSeq = this.snapshotSeq(state);
+    if (currentSeq !== null && incomingSeq !== null && incomingSeq < currentSeq) {
+      // 旧棋盘快照不能覆盖新状态，但玩家资料独立合并。
+      if (hasPlayers && state.players !== undefined && state.players !== null) {
+        this.mergePlayers(state.players);
       }
-      if (this.pendingOnline.length > 0) {
-        for (const player of incoming) {
-          player.online = this.pendingOnline.includes(player.uid);
-        }
-        this.pendingOnline = [];
-      }
-      this.players = incoming;
+      return;
     }
     this.snapshot = state;
+    if (hasPlayers && state.players !== undefined && state.players !== null) {
+      this.mergePlayers(state.players);
+    } else {
+      this.refreshPlayerColors();
+    }
     this.drawBoard();
   }
 
@@ -351,34 +405,50 @@ struct GameBoardPage {
   }
 
   private myColor(): string {
+    const state = this.snapshot;
+    if (state !== null && this.selfUid.length > 0) {
+      if (state.black_uid === this.selfUid) return 'black';
+      if (state.white_uid === this.selfUid) return 'white';
+    }
     for (const player of this.players) {
       if (player.uid === this.selfUid && player.color !== null && player.color !== undefined) {
         return player.color;
       }
     }
-    const state = this.snapshot;
-    if (state !== null) {
-      if (state.black_uid === this.selfUid) return 'black';
-      if (state.white_uid === this.selfUid) return 'white';
-    }
     return '';
   }
 
   private playerFor(color: string): GamePlayer {
+    const state = this.snapshot;
+    if (state !== null) {
+      const uid = color === 'black' ? (state.black_uid ?? '') : (state.white_uid ?? '');
+      if (uid.length > 0) {
+        for (const player of this.players) {
+          if (player.uid === uid) {
+            return player;
+          }
+        }
+      }
+      const fallback: GamePlayer = {
+        uid: uid,
+        nickname: color === 'black' ? '黑方' : '白方',
+        color: color,
+        online: false
+      };
+      return fallback;
+    }
     for (const player of this.players) {
       if (player.color === color) {
         return player;
       }
     }
-    const state = this.snapshot;
-    const uid = state !== null ? (color === 'black' ? (state.black_uid ?? '') : (state.white_uid ?? '')) : '';
-    const fallback: GamePlayer = {
-      uid: uid,
+    const emptyFallback: GamePlayer = {
+      uid: '',
       nickname: color === 'black' ? '黑方' : '白方',
       color: color,
       online: false
     };
-    return fallback;
+    return emptyFallback;
   }
 
   private canMove(): boolean {

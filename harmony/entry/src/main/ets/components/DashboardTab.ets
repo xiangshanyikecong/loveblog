@@ -16,7 +16,7 @@
  */
 
 import { AppEnv } from '../app/AppEnv';
-import { OutboxEvents } from '../app/OutboxSyncer';
+import { ACTION_MESSAGE_CREATE, DataEvents, OutboxEvents } from '../app/OutboxSyncer';
 import { Dashboard, Event, OnThisDay, OnThisDayYear } from '../core/Models';
 import { Format } from '../core/Format';
 import { LoveErrorView, LoveLoadingView, LovePill, LoveSectionTitle, LoveSoftCard, TopBar } from '../design/Components';
@@ -34,8 +34,11 @@ export struct DashboardTab {
   private clockBaseSeconds: number = 0;
   private clockFetchedAt: number = 0;
   private timerId: number = -1;
+  private dataSubs: number[] = [];
+  private outboxSub: number = -1;
 
   aboutToAppear(): void {
+    this.subscribeEvents();
     this.refresh();
     this.timerId = setInterval(() => {
       this.updateClock();
@@ -46,6 +49,32 @@ export struct DashboardTab {
     if (this.timerId !== -1) {
       clearInterval(this.timerId);
       this.timerId = -1;
+    }
+    this.unsubscribeEvents();
+  }
+
+  private subscribeEvents(): void {
+    const topics: string[] = ['events', 'articles', 'albums', 'messages'];
+    for (const topic of topics) {
+      this.dataSubs.push(DataEvents.on(topic, () => {
+        this.refresh();
+      }));
+    }
+    this.outboxSub = OutboxEvents.subscribe((actions: string[]) => {
+      if (actions.includes(ACTION_MESSAGE_CREATE)) {
+        this.refresh();
+      }
+    });
+  }
+
+  private unsubscribeEvents(): void {
+    for (const id of this.dataSubs) {
+      DataEvents.off(id);
+    }
+    this.dataSubs = [];
+    if (this.outboxSub !== -1) {
+      OutboxEvents.unsubscribe(this.outboxSub);
+      this.outboxSub = -1;
     }
   }
 

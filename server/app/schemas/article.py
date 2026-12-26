@@ -27,6 +27,7 @@ if TYPE_CHECKING:
 
 
 class ArticleBlockCreateRequest(BaseModel):
+    bid: str | None = Field(default=None, max_length=36)
     block_type: ArticleBlockType = ArticleBlockType.paragraph
     content: str = Field(min_length=1, max_length=10000)
     sort_order: int = Field(default=0, ge=0)

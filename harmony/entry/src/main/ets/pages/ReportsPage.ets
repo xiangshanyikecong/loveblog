@@ -30,6 +30,7 @@ import {
   TopSong
 } from '../core/Models';
 import { Format } from '../core/Format';
+import { ymdToDate } from '../core/Format';
 import {
   LoveErrorBanner,
   LoveErrorView,
@@ -64,6 +65,11 @@ struct ReportsPage {
   @State aiError: string = '';
   @State metricIndex: number = 0;
 
+  private refreshSeq: number = 0;
+  private aiSeq: number = 0;
+  private aiTextYear: number = 0;
+  private aiTextMonth: number = 0;
+
   aboutToAppear(): void {
     const now = Format.parts(Date.now());
     this.year = now.year;
@@ -81,31 +87,66 @@ struct ReportsPage {
     }
   }
 
+  private isCurrentRequest(seq: number, tab: number, year: number, month: number): boolean {
+    return seq === this.refreshSeq && tab === this.tab &&
+      year === this.year && month === this.month;
+  }
+
   async refresh(): Promise<void> {
-    if (this.tab === 0 && this.monthly === null) {
+    const seq = ++this.refreshSeq;
+    const tab = this.tab;
+    const year = this.year;
+    const month = this.month;
+    if (tab === 0 && this.monthly === null) {
       this.loading = true;
     }
-    if (this.tab === 1 && this.annual === null) {
+    if (tab === 1 && this.annual === null) {
       this.loading = true;
     }
     try {
-      if (this.tab === 0) {
-        this.monthly = await AppEnv.getInstance().api.get<MonthlyReport>('/cottage/reports/monthly', [
-          new QueryParam('year', `${this.year}`),
-          new QueryParam('month', `${this.month}`)
+      if (tab === 0) {
+        const report = await AppEnv.getInstance().api.get<MonthlyReport>('/cottage/reports/monthly', [
+          new QueryParam('year', `${year}`),
+          new QueryParam('month', `${month}`)
         ]);
+        if (!this.isCurrentRequest(seq, tab, year, month)) {
+          return;
+        }
+        this.monthly = report;
       } else {
-        this.annual = await AppEnv.getInstance().api.get<AnnualReport>('/reports/annual', [
-          new QueryParam('year', `${this.year}`)
+        const report = await AppEnv.getInstance().api.get<AnnualReport>('/reports/annual', [
+          new QueryParam('year', `${year}`)
         ]);
+        if (!this.isCurrentRequest(seq, tab, year, month)) {
+          return;
+        }
+        this.annual = report;
       }
       this.error = '';
     } catch (loadError) {
+      if (!this.isCurrentRequest(seq, tab, year, month)) {
+        return;
+      }
       this.error = ApiError.describe(loadError as Object);
     } finally {
-      this.loading = false;
-      this.refreshing = false;
+      if (this.isCurrentRequest(seq, tab, year, month)) {
+        this.loading = false;
+        this.refreshing = false;
+      }
     }
+  }
+
+  private clearAiNarrative(): void {
+    this.aiSeq += 1;
+    this.aiTextYear = 0;
+    this.aiTextMonth = 0;
+    this.aiText = '';
+    this.aiError = '';
+    this.aiLoading = false;
+  }
+
+  private isCurrentAiRequest(seq: number, year: number, month: number): boolean {
+    return seq === this.aiSeq && this.tab === 0 && year === this.year && month === this.month;
   }
 
   private shiftMonth(delta: number): void {
@@ -121,8 +162,7 @@ struct ReportsPage {
     this.year = year;
     this.month = month;
     this.monthly = null;
-    this.aiText = '';
-    this.aiError = '';
+    this.clearAiNarrative();
     this.refresh();
   }
 
@@ -132,28 +172,46 @@ struct ReportsPage {
       return;
     }
     this.year = next;
+    this.monthly = null;
     this.annual = null;
-    if (this.tab === 1) {
-      this.refresh();
-    }
+    this.clearAiNarrative();
+    this.refresh();
   }
 
   private async generateAiReport(): Promise<void> {
+    if (this.aiLoading) {
+      return;
+    }
+    const seq = ++this.aiSeq;
+    const year = this.year;
+    const month = this.month;
     this.aiLoading = true;
     this.aiError = '';
     this.aiText = '';
+    this.aiTextYear = 0;
+    this.aiTextMonth = 0;
     try {
-      const body: MonthlyReportAIRequest = { year: this.year, month: this.month };
+      const body: MonthlyReportAIRequest = { year: year, month: month };
       const response = await AppEnv.getInstance().api.post<MonthlyReportAIResponse>('/ai/report/monthly', body);
+      if (!this.isCurrentAiRequest(seq, year, month)) {
+        return;
+      }
+      this.aiTextYear = year;
+      this.aiTextMonth = month;
       this.aiText = response.text;
     } catch (error) {
+      if (!this.isCurrentAiRequest(seq, year, month)) {
+        return;
+      }
       if (error instanceof ApiError && error.kind === 'http' && error.status === 503) {
         this.aiError = '此实例未启用 AI 月报功能';
       } else {
         this.aiError = ApiError.describe(error as Object);
       }
     } finally {
-      this.aiLoading = false;
+      if (this.isCurrentAiRequest(seq, year, month)) {
+        this.aiLoading = false;
+      }
     }
   }
 
@@ -253,7 +311,7 @@ struct ReportsPage {
             }
           })
           LoveErrorBanner({ message: this.aiError })
-          if (this.aiText.length > 0) {
+          if (this.aiText.length > 0 && this.aiTextYear === report.year && this.aiTextMonth === report.month) {
             Text(this.aiText)
               .fontSize(14)
               .lineHeight(22)
@@ -339,7 +397,7 @@ struct ReportsPage {
         .fontSize(14)
         .fontColor('#E6FFFFFF')
       if (report.couple_since !== null && report.couple_since !== undefined) {
-        Text(`始于 ${Format.formatDate(Format.parseServerDate(report.couple_since) ?? Date.now())}`)
+        Text(`始于 ${Format.formatDate(ymdToDate(report.couple_since).getTime())}`)
           .fontSize(12)
           .fontColor('#D9FFFFFF')
       }
@@ -501,6 +559,7 @@ struct ReportsPage {
           this.monthly = null;
           this.annual = null;
           this.error = '';
+          this.clearAiNarrative();
           this.refresh();
         }
       })

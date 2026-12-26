@@ -33,7 +33,7 @@ import {
   WatchSourceList,
   WatchSourcePatch,
   WatchState
-} from '../core/MediaModels';
+} from '../core/Models';
 import {
   LoveErrorBanner,
   LoveErrorView,
@@ -92,6 +92,7 @@ struct WatchPage {
   @State durationMs: number = 0;
   @State sliderValue: number = 0;
   @State bookmarks: BookmarkChipView[] = [];
+  @State bookmarkReady: boolean = false;
   @State sources: WatchSource[] = [];
   @State uploading: boolean = false;
 
@@ -113,25 +114,34 @@ struct WatchPage {
   private heartbeatTimer: number = -1;
   private retryTimer: number = -1;
   private stateRequestId: number = 0;
+  private active: boolean = false;
+  private mediaGeneration: number = 0;
+  private currentKeyValue: string = '';
+  private loadingKey: string = '';
+  private loadingUrl: string = '';
+  private loadingWsid: string = '';
+  private preparedKey: string = '';
+  private preparedUrl: string = '';
+  private preparedWsid: string = '';
+  private durationKey: string = '';
   private loadedUrl: string = '';
   private pendingSurfaceUrl: string = '';
-  private pendingSurfaceTarget: number = 0;
-  private pendingSurfacePlay: boolean = false;
-  private pendingSeekMs: number = -1;
-  private pendingPlay: boolean = false;
   private currentFd: number = -1;
   private sliderDragging: boolean = false;
   private lastReportAt: number = 0;
   private lastCurrent: WatchCurrent | null = null;
   private lastCurrentReceivedAt: number = 0;
+  private sourcesRequestId: number = 0;
+  private sourcesRefreshing: boolean = false;
 
   aboutToAppear(): void {
+    this.active = true;
     const profile = AppEnv.getInstance().session.profile;
     this.selfUid = profile !== null ? profile.uid : '';
     this.setupEngine();
     this.connectSocket();
     this.heartbeatTimer = setInterval(() => {
-      if (this.socket !== null) {
+      if (this.active && this.socket !== null) {
         this.socket.sendFrame('HEARTBEAT', null);
       }
     }, 20000);
@@ -139,6 +149,19 @@ struct WatchPage {
   }
 
   aboutToDisappear(): void {
+    this.active = false;
+    this.mediaGeneration += 1;
+    this.stateRequestId += 1;
+    this.loadingKey = '';
+    this.loadingUrl = '';
+    this.loadingWsid = '';
+    this.preparedKey = '';
+    this.preparedUrl = '';
+    this.preparedWsid = '';
+    this.pendingSurfaceUrl = '';
+    this.loadedUrl = '';
+    this.loadingSource = false;
+    this.playing = false;
     if (this.heartbeatTimer !== -1) {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = -1;
@@ -166,26 +189,62 @@ struct WatchPage {
     }
   }
 
+  private sourceKey(wsid: string, url: string): string {
+    return `${wsid}\u0000${url}`;
+  }
+
+  private applyCurrentRate(rate: number): void {
+    this.engine.setPlaybackRate(rate > 0 ? rate : 1);
+  }
+
+  private computeWatchTarget(current: WatchCurrent, receivedAt: number, key: string): number {
+    const rate = current.rate > 0 ? current.rate : 1;
+    const elapsed = current.paused ? 0 : Math.max(0, Date.now() - receivedAt);
+    let target = current.position_ms + Math.round(elapsed * rate);
+    if (this.durationKey === key && this.durationMs > 0 && target > this.durationMs) {
+      target = this.durationMs;
+    }
+    return Math.max(0, target);
+  }
+
   private setupEngine(): void {
     this.engine.onPrepared = (preparedDuration: number) => {
+      if (!this.active) {
+        return;
+      }
+      const key = this.loadingKey;
+      if (key.length === 0 || key !== this.currentKeyValue) {
+        return;
+      }
       this.loadingSource = false;
+      this.loadedUrl = this.loadingUrl;
+      this.preparedKey = key;
+      this.preparedUrl = this.loadingUrl;
+      this.preparedWsid = this.loadingWsid;
+      this.loadingKey = '';
+      this.loadingUrl = '';
+      this.loadingWsid = '';
       if (preparedDuration > 0) {
         this.durationMs = preparedDuration;
+        this.durationKey = key;
       }
-      let target = this.pendingSeekMs;
-      this.pendingSeekMs = -1;
-      if (target >= 0) {
-        if (this.durationMs > 0 && target > this.durationMs) {
-          target = this.durationMs;
-        }
-        this.positionMs = target;
-        if (!this.sliderDragging) {
-          this.sliderValue = target;
-        }
-        this.engine.seek(target);
+      const current = this.lastCurrent;
+      let target = Math.max(0, this.positionMs);
+      let shouldPlay = false;
+      if (current !== null && this.currentKeyValue === key) {
+        target = this.computeWatchTarget(current, this.lastCurrentReceivedAt, key);
+        shouldPlay = !current.paused;
+        this.paused = current.paused;
+        this.applyCurrentRate(current.rate);
+      } else if (this.durationKey === key && this.durationMs > 0 && target > this.durationMs) {
+        target = this.durationMs;
       }
-      if (this.pendingPlay) {
-        this.pendingPlay = false;
+      this.positionMs = target;
+      if (!this.sliderDragging) {
+        this.sliderValue = target;
+      }
+      this.engine.seek(target);
+      if (shouldPlay) {
         this.engine.play();
         this.playing = true;
       } else {
@@ -194,18 +253,38 @@ struct WatchPage {
       }
     };
     this.engine.onTime = (ms: number) => {
+      if (!this.active) {
+        return;
+      }
+      if (this.preparedKey.length === 0 || this.preparedKey !== this.currentKeyValue) {
+        return;
+      }
       this.positionMs = ms;
       if (!this.sliderDragging) {
         this.sliderValue = ms;
       }
-      this.reportProgress(ms);
+      this.reportProgress(ms, this.preparedWsid);
     };
     this.engine.onCompleted = () => {
+      if (!this.active || this.preparedKey.length === 0 || this.preparedKey !== this.currentKeyValue) {
+        return;
+      }
       this.playing = false;
     };
     this.engine.onError = () => {
+      if (!this.active) {
+        return;
+      }
       this.playing = false;
       this.loadingSource = false;
+      this.loadedUrl = '';
+      this.preparedKey = '';
+      this.preparedUrl = '';
+      this.preparedWsid = '';
+      this.loadingKey = '';
+      this.loadingUrl = '';
+      this.loadingWsid = '';
+      this.mediaGeneration += 1;
       if (this.hasCurrent) {
         this.message = '视频播放失败，正在重试…';
         this.scheduleResync();
@@ -219,20 +298,30 @@ struct WatchPage {
     }
     this.retryTimer = setTimeout(() => {
       this.retryTimer = -1;
-      this.loadState();
+      if (this.active) {
+        this.loadState();
+      }
     }, 2500);
   }
 
   private connectSocket(): void {
     const socket = new CottageSocket(() => ServerSettings.webSocketUrl('/cottage/watch/ws'));
     socket.onOpen = () => {
+      if (!this.active) {
+        return;
+      }
       this.connected = true;
       this.loadState();
     };
     socket.onClose = (code: number) => {
-      this.connected = false;
+      if (this.active) {
+        this.connected = false;
+      }
     };
     socket.onFrame = (frame: SocketFrame) => {
+      if (!this.active) {
+        return;
+      }
       this.handleFrame(frame);
     };
     socket.connect();
@@ -242,10 +331,15 @@ struct WatchPage {
   private async refreshAll(): Promise<void> {
     await this.loadState();
     await this.loadSources();
-    this.loading = false;
+    if (this.active) {
+      this.loading = false;
+    }
   }
 
   private handleFrame(frame: SocketFrame): void {
+    if (!this.active) {
+      return;
+    }
     const type = frame.type;
     if (type === 'PING' || type === 'PONG') {
       return;
@@ -274,12 +368,15 @@ struct WatchPage {
   }
 
   private async loadState(): Promise<void> {
+    if (!this.active) {
+      return;
+    }
     this.stateRequestId += 1;
     const requestId = this.stateRequestId;
     try {
       const state = await AppEnv.getInstance().api.get<WatchState>('/cottage/watch/state');
       const receivedAt = Date.now();
-      if (requestId !== this.stateRequestId) {
+      if (!this.active || requestId !== this.stateRequestId) {
         return;
       }
       this.applyPartners(state.partners);
@@ -291,7 +388,7 @@ struct WatchPage {
       }
       this.error = '';
     } catch (loadError) {
-      if (requestId === this.stateRequestId) {
+      if (this.active && requestId === this.stateRequestId) {
         this.error = ApiError.describe(loadError as Object);
       }
     }
@@ -314,17 +411,32 @@ struct WatchPage {
   }
 
   private clearCurrent(): void {
+    this.mediaGeneration += 1;
+    this.stateRequestId += 1;
     this.hasCurrent = false;
     this.currentTitle = '';
     this.currentWsid = '';
+    this.currentKeyValue = '';
     this.paused = true;
     this.playing = false;
     this.positionMs = 0;
+    this.durationMs = 0;
+    this.durationKey = '';
     this.sliderValue = 0;
     this.bookmarks = [];
+    this.bookmarkReady = false;
     this.lastCurrent = null;
+    this.lastCurrentReceivedAt = 0;
+    this.lastReportAt = 0;
     this.loadedUrl = '';
     this.pendingSurfaceUrl = '';
+    this.loadingKey = '';
+    this.loadingUrl = '';
+    this.loadingWsid = '';
+    this.preparedKey = '';
+    this.preparedUrl = '';
+    this.preparedWsid = '';
+    this.loadingSource = false;
     this.engine.pause();
     const fd = this.currentFd;
     this.currentFd = -1;
@@ -348,29 +460,39 @@ struct WatchPage {
   }
 
   private applyCurrent(current: WatchCurrent, serverReceivedAt: number = Date.now()): void {
-    this.lastCurrent = current;
-    this.lastCurrentReceivedAt = serverReceivedAt;
+    if (!this.active) {
+      return;
+    }
     const url = current.source_url ?? '';
     if (url.length === 0) {
       return;
     }
+    const wsid = current.source_wsid ?? '';
+    const key = this.sourceKey(wsid, url);
+    const previousWsid = this.currentWsid;
+    this.lastCurrent = current;
+    this.lastCurrentReceivedAt = serverReceivedAt;
     this.hasCurrent = true;
     this.currentTitle = current.source_title ?? '';
-    this.currentWsid = current.source_wsid ?? '';
+    this.currentWsid = wsid;
+    this.currentKeyValue = key;
     this.paused = current.paused;
-    const elapsed = current.paused ? 0 : Math.max(0, Date.now() - serverReceivedAt);
-    let target = current.position_ms + Math.round(elapsed * (current.rate > 0 ? current.rate : 1));
-    if (this.durationMs > 0 && target > this.durationMs) {
-      target = this.durationMs;
-    }
+    this.applyCurrentRate(current.rate);
+    const target = this.computeWatchTarget(current, serverReceivedAt, key);
     this.positionMs = target;
-    this.pendingSeekMs = target;
-    this.pendingPlay = !current.paused;
     if (!this.sliderDragging) {
       this.sliderValue = target;
     }
-    this.syncBookmarks();
-    if (this.loadedUrl === url) {
+    if (wsid !== previousWsid) {
+      this.bookmarks = [];
+      this.bookmarkReady = false;
+      this.lastReportAt = 0;
+    }
+    this.ensureCurrentSource();
+    if (this.loadingKey.length > 0 && key === this.loadingKey) {
+      return;
+    }
+    if (this.preparedKey.length > 0 && key === this.preparedKey) {
       if (current.paused) {
         this.engine.pause();
         this.playing = false;
@@ -382,12 +504,161 @@ struct WatchPage {
         if (drift > 1500 || !this.engine.isPlaying()) {
           this.engine.seek(target);
         }
-        this.engine.play();
+        if (!this.engine.isPlaying()) {
+          this.engine.play();
+        }
         this.playing = true;
       }
       return;
     }
-    this.loadSourceMedia(url, target, !current.paused);
+    this.beginSourceLoad(key, url, wsid);
+  }
+
+  private beginSourceLoad(key: string, url: string, wsid: string): void {
+    this.mediaGeneration += 1;
+    const generation = this.mediaGeneration;
+    this.loadingKey = key;
+    this.loadingUrl = url;
+    this.loadingWsid = wsid;
+    this.preparedKey = '';
+    this.preparedUrl = '';
+    this.preparedWsid = '';
+    this.loadedUrl = '';
+    this.playing = false;
+    this.loadingSource = false;
+    if (this.durationKey !== key) {
+      this.durationMs = 0;
+      this.durationKey = '';
+    }
+    this.engine.pause();
+    this.engine.release();
+    if (this.surfaceId.length === 0) {
+      this.pendingSurfaceUrl = url;
+      return;
+    }
+    this.pendingSurfaceUrl = '';
+    this.startMediaLoad(url, wsid, key, generation);
+  }
+
+  private async startMediaLoad(url: string, wsid: string, key: string, generation: number): Promise<void> {
+    if (!this.active || generation !== this.mediaGeneration || this.loadingKey !== key) {
+      return;
+    }
+    this.loadingSource = true;
+    if (this.isDirectRemote(url)) {
+      try {
+        await this.engine.loadUrl(url, this.surfaceId);
+      } catch (error) {
+        if (this.active && generation === this.mediaGeneration && this.loadingKey === key) {
+          this.failMediaLoad(generation, key, '无法加载视频文件，请稍后重试');
+        }
+      }
+      return;
+    }
+    const absolute = ServerSettings.mediaUrl(url);
+    let localPath: string | null = null;
+    try {
+      localPath = await MediaService.cacheRemoteFile(absolute, this.isServerMediaUrl(absolute));
+    } catch (error) {
+      localPath = null;
+    }
+    if (!this.active || generation !== this.mediaGeneration || this.loadingKey !== key) {
+      return;
+    }
+    if (localPath === null || localPath.length === 0) {
+      this.failMediaLoad(generation, key, '无法加载视频文件，请稍后重试');
+      return;
+    }
+    let openedFd = -1;
+    try {
+      const file = fileIo.openSync(localPath, fileIo.OpenMode.READ_ONLY);
+      openedFd = file.fd;
+      let fileSize = 0;
+      try {
+        fileSize = fileIo.statSync(file.fd).size;
+      } catch (statError) {
+        fileIo.closeSync(file.fd);
+        openedFd = -1;
+        throw new Error('无法读取视频文件信息');
+      }
+      if (!this.active || generation !== this.mediaGeneration || this.loadingKey !== key) {
+        fileIo.closeSync(file.fd);
+        openedFd = -1;
+        return;
+      }
+      const oldFd = this.currentFd;
+      this.currentFd = file.fd;
+      openedFd = -1;
+      try {
+        await this.engine.loadFileDescriptor(file.fd, fileSize, this.surfaceId);
+      } catch (loadError) {
+        if (this.currentFd === file.fd) {
+          this.currentFd = oldFd;
+        } else if (oldFd >= 0 && oldFd !== file.fd) {
+          try {
+            fileIo.closeSync(oldFd);
+          } catch (closeError) {
+            // Old descriptor already closed.
+          }
+        }
+        try {
+          fileIo.closeSync(file.fd);
+        } catch (closeError) {
+          // Already closed.
+        }
+        if (this.active && generation === this.mediaGeneration && this.loadingKey === key) {
+          this.failMediaLoad(generation, key, '无法打开视频文件');
+        }
+        return;
+      }
+      if (!this.active || generation !== this.mediaGeneration || this.loadingKey !== key) {
+        if (this.currentFd === file.fd) {
+          this.currentFd = oldFd;
+        }
+        try {
+          fileIo.closeSync(file.fd);
+        } catch (closeError) {
+          // Already closed.
+        }
+        return;
+      }
+      if (oldFd >= 0 && oldFd !== file.fd) {
+        setTimeout(() => {
+          try {
+            fileIo.closeSync(oldFd);
+          } catch (error) {
+            // Old descriptor already closed.
+          }
+        }, 1000);
+      }
+    } catch (error) {
+      if (openedFd >= 0) {
+        try {
+          fileIo.closeSync(openedFd);
+        } catch (closeError) {
+          // Already closed.
+        }
+      }
+      if (this.active && generation === this.mediaGeneration && this.loadingKey === key) {
+        this.failMediaLoad(generation, key, '无法打开视频文件');
+      }
+    }
+  }
+
+  private failMediaLoad(generation: number, key: string, message: string): void {
+    if (!this.active || generation !== this.mediaGeneration || this.loadingKey !== key) {
+      return;
+    }
+    this.loadingSource = false;
+    this.loadingKey = '';
+    this.loadingUrl = '';
+    this.loadingWsid = '';
+    this.preparedKey = '';
+    this.preparedUrl = '';
+    this.preparedWsid = '';
+    this.loadedUrl = '';
+    this.playing = false;
+    this.message = message;
   }
 
   private isServerMediaUrl(absolute: string): boolean {
@@ -405,64 +676,45 @@ struct WatchPage {
     return !this.isServerMediaUrl(url);
   }
 
-  private async loadSourceMedia(url: string, target: number, shouldPlay: boolean): Promise<void> {
-    if (this.surfaceId.length === 0) {
-      this.pendingSurfaceUrl = url;
-      this.pendingSurfaceTarget = target;
-      this.pendingSurfacePlay = shouldPlay;
-      return;
-    }
-    this.loadedUrl = url;
-    this.loadingSource = true;
-    this.pendingSeekMs = target;
-    this.pendingPlay = shouldPlay;
-    if (this.isDirectRemote(url)) {
-      await this.engine.loadUrl(url, this.surfaceId);
-      return;
-    }
-    const absolute = ServerSettings.mediaUrl(url);
-    const localPath = await MediaService.cacheRemoteFile(absolute, this.isServerMediaUrl(absolute));
-    if (localPath === null) {
-      this.loadingSource = false;
-      this.loadedUrl = '';
-      this.message = '无法加载视频文件，请稍后重试';
-      return;
-    }
-    try {
-      const oldFd = this.currentFd;
-      const file = fileIo.openSync(localPath, fileIo.OpenMode.READ_ONLY);
-      let fileSize = 0;
-      try {
-        fileSize = fileIo.statSync(file.fd).size;
-      } catch (statError) {
-        fileIo.closeSync(file.fd);
-        throw new Error('无法读取视频文件信息');
-      }
-      this.currentFd = file.fd;
-      await this.engine.loadFileDescriptor(file.fd, fileSize, this.surfaceId);
-      if (oldFd >= 0 && oldFd !== file.fd) {
-        setTimeout(() => {
-          try {
-            fileIo.closeSync(oldFd);
-          } catch (error) {
-            // Old descriptor already closed.
-          }
-        }, 1000);
-      }
-    } catch (error) {
-      this.loadingSource = false;
-      this.loadedUrl = '';
-      this.message = '无法打开视频文件';
-    }
-  }
-
   private async loadSources(): Promise<void> {
+    if (!this.active) {
+      return;
+    }
+    this.sourcesRequestId += 1;
+    const requestId = this.sourcesRequestId;
+    this.sourcesRefreshing = true;
     try {
       const list = await AppEnv.getInstance().api.get<WatchSourceList>('/cottage/watch/sources');
+      if (!this.active || requestId !== this.sourcesRequestId) {
+        return;
+      }
       this.sources = list.items;
       this.syncBookmarks();
     } catch (error) {
-      // The library is secondary; failures surface when retrying.
+      if (this.active && requestId === this.sourcesRequestId) {
+        this.syncBookmarks();
+      }
+    } finally {
+      if (requestId === this.sourcesRequestId) {
+        this.sourcesRefreshing = false;
+      }
+    }
+  }
+
+  private ensureCurrentSource(): void {
+    if (this.currentWsid.length === 0) {
+      this.bookmarks = [];
+      this.bookmarkReady = false;
+      return;
+    }
+    if (this.currentSource() !== null) {
+      this.syncBookmarks();
+      return;
+    }
+    this.bookmarks = [];
+    this.bookmarkReady = false;
+    if (!this.sourcesRefreshing) {
+      this.loadSources();
     }
   }
 
@@ -481,6 +733,8 @@ struct WatchPage {
   private syncBookmarks(): void {
     const source = this.currentSource();
     if (source === null) {
+      this.bookmarks = [];
+      this.bookmarkReady = false;
       return;
     }
     const chips: BookmarkChipView[] = [];
@@ -495,10 +749,15 @@ struct WatchPage {
     }
     chips.sort((a: BookmarkChipView, b: BookmarkChipView): number => a.positionMs - b.positionMs);
     this.bookmarks = chips;
+    this.bookmarkReady = true;
   }
 
-  private reportProgress(ms: number): void {
-    if (this.currentWsid.length === 0 || ms <= 0) {
+  private reportProgress(ms: number, wsid: string): void {
+    if (wsid.length === 0 || ms <= 0 || wsid !== this.currentWsid) {
+      return;
+    }
+    if (this.preparedKey.length === 0 || this.preparedKey !== this.currentKeyValue ||
+      this.preparedWsid !== wsid) {
       return;
     }
     const now = Date.now();
@@ -508,7 +767,7 @@ struct WatchPage {
     this.lastReportAt = now;
     const patch: WatchSourcePatch = { last_position_ms: Math.round(ms) };
     AppEnv.getInstance().api.patch<WatchSource>(
-      `/cottage/watch/sources/${this.currentWsid}`, patch
+      `/cottage/watch/sources/${wsid}`, patch
     ).catch(() => {
       // Position reporting is best effort.
     });
@@ -518,22 +777,24 @@ struct WatchPage {
     if (!this.hasCurrent) {
       return;
     }
+    const ready = this.preparedKey.length > 0 && this.preparedKey === this.currentKeyValue;
     if (this.paused) {
-      const pos = this.engine.isPlaying() ? this.engine.currentPositionMs() : this.positionMs;
+      const pos = ready && this.engine.isPlaying() ? this.engine.currentPositionMs() : this.positionMs;
       const payload: PositionPayload = { position_ms: Math.round(pos) };
       if (this.socket !== null) {
         this.socket.sendFrame('PLAY', payload);
       }
-      this.engine.seek(pos);
-      this.engine.play();
+      if (ready) {
+        this.engine.seek(pos);
+        this.engine.play();
+      }
       this.playing = true;
       this.paused = false;
-      this.pendingPlay = true;
       setTimeout(() => {
         this.loadState();
       }, 300);
     } else {
-      const pos = this.engine.isPlaying() ? this.engine.currentPositionMs() : this.positionMs;
+      const pos = ready && this.engine.isPlaying() ? this.engine.currentPositionMs() : this.positionMs;
       const payload: PositionPayload = { position_ms: Math.round(pos) };
       if (this.socket !== null) {
         this.socket.sendFrame('PAUSE', payload);
@@ -541,9 +802,8 @@ struct WatchPage {
       this.engine.pause();
       this.playing = false;
       this.paused = true;
-      this.pendingPlay = false;
       this.lastReportAt = 0;
-      this.reportProgress(pos);
+      this.reportProgress(pos, this.preparedWsid);
       setTimeout(() => {
         this.loadState();
       }, 300);
@@ -554,11 +814,14 @@ struct WatchPage {
     if (!this.hasCurrent) {
       return;
     }
-    const upper = this.durationMs > 0 ? this.durationMs : targetMs;
+    const upper = this.durationKey === this.currentKeyValue && this.durationMs > 0
+      ? this.durationMs : targetMs;
     const clamped = Math.max(0, Math.min(targetMs, upper));
     this.positionMs = clamped;
     this.sliderValue = clamped;
-    this.engine.seek(clamped);
+    if (this.preparedKey.length > 0 && this.preparedKey === this.currentKeyValue) {
+      this.engine.seek(clamped);
+    }
     const payload: PositionPayload = { position_ms: Math.round(clamped) };
     if (this.socket !== null) {
       this.socket.sendFrame('SEEK', payload);
@@ -697,6 +960,10 @@ struct WatchPage {
       toast('先播放一个片源再添加书签');
       return;
     }
+    if (!this.bookmarkReady || this.currentSource() === null) {
+      toast('正在同步片库，请稍后重试');
+      return;
+    }
     this.bookmarkDraft = '';
     this.showBookmarkSheet = true;
   }
@@ -704,6 +971,10 @@ struct WatchPage {
   private async addBookmark(): Promise<void> {
     if (this.currentWsid.length === 0 || this.bookmarks.length >= 200) {
       toast('书签数量已达上限');
+      return;
+    }
+    if (!this.bookmarkReady || this.currentSource() === null) {
+      toast('正在同步片库，请稍后重试');
       return;
     }
     const position = Math.round(this.engine.isPlaying() ? this.engine.currentPositionMs() : this.positionMs);
@@ -737,6 +1008,10 @@ struct WatchPage {
 
   private deleteBookmark(chip: BookmarkChipView): void {
     if (this.currentWsid.length === 0) {
+      return;
+    }
+    if (!this.bookmarkReady || this.currentSource() === null) {
+      toast('正在同步片库，请稍后重试');
       return;
     }
     const remaining: WatchBookmarkPayload[] = [];
@@ -849,12 +1124,12 @@ struct WatchPage {
         .height('100%')
         .onLoad(() => {
           this.surfaceId = this.surfaceController.getXComponentSurfaceId();
-          if (this.pendingSurfaceUrl.length > 0) {
-            const url = this.pendingSurfaceUrl;
-            const target = this.pendingSurfaceTarget;
-            const shouldPlay = this.pendingSurfacePlay;
+          if (this.pendingSurfaceUrl.length > 0 && this.loadingKey.length > 0) {
+            const url = this.loadingUrl.length > 0 ? this.loadingUrl : this.pendingSurfaceUrl;
+            const wsid = this.loadingWsid;
+            const key = this.loadingKey;
             this.pendingSurfaceUrl = '';
-            this.loadSourceMedia(url, target, shouldPlay);
+            this.startMediaLoad(url, wsid, key, this.mediaGeneration);
           } else if (this.hasCurrent && this.lastCurrent !== null) {
             this.applyCurrent(this.lastCurrent, this.lastCurrentReceivedAt);
           }
@@ -983,6 +1258,7 @@ struct WatchPage {
           .fontColor($r('app.color.love_primary'))
           .height(32)
           .backgroundColor('#1FB44A6F')
+          .enabled(this.hasCurrent && this.bookmarkReady)
           .onClick(() => {
             this.openBookmarkSheet();
           })

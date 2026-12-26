@@ -42,7 +42,7 @@ import {
   ModalSheet,
   PageHeader
 } from '../design/Components';
-import { confirmDialog } from '../design/Components';
+import { confirmDialog, toast } from '../design/Components';
 
 @Entry
 @Component
@@ -257,7 +257,9 @@ struct SettingsPage {
 
   private logout(): void {
     confirmDialog('退出登录', '确定退出当前账号吗？', () => {
-      AppEnv.getInstance().session.logout();
+      AppEnv.getInstance().session.logout().catch(() => {
+        toast('本地会话清理失败，请重启应用后重试');
+      });
     });
   }
 

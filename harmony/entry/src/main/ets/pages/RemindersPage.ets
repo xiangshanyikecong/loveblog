@@ -23,7 +23,7 @@ import {
   Reminder,
   ReminderList,
   ReminderUpsert
-} from '../core/MediaModels';
+} from '../core/Models';
 import { Format } from '../core/Format';
 import { isoFromLocalDateTime, optionalTrim, timeString, ymdToDate } from '../core/Format';
 import {
@@ -65,31 +65,47 @@ struct RemindersPage {
   @State audienceIndex: number = 0;
   @State formError: string = '';
   @State saving: boolean = false;
+  @State selfUid: string = '';
+
+  private refreshSeq: number = 0;
+  private editingAuthorUid: string = '';
 
   aboutToAppear(): void {
+    const profile = AppEnv.getInstance().session.profile;
+    this.selfUid = profile !== null ? profile.uid : '';
     this.refresh();
   }
 
   async refresh(): Promise<void> {
+    const seq = ++this.refreshSeq;
+    const includeDone = this.includeDone;
     if (this.items.length === 0) {
       this.loading = true;
     }
     const query: QueryParam[] = [new QueryParam('limit', '100')];
-    if (this.includeDone) {
+    if (includeDone) {
       query.push(new QueryParam('include_done', 'true'));
     }
     try {
       const list = await AppEnv.getInstance().api.get<ReminderList>('/cottage/reminders', query);
+      if (seq !== this.refreshSeq || includeDone !== this.includeDone) {
+        return;
+      }
       this.items = list.items;
       this.activeCount = list.active;
       this.doneCount = list.done;
       this.dueCount = list.due;
       this.error = '';
     } catch (loadError) {
+      if (seq !== this.refreshSeq || includeDone !== this.includeDone) {
+        return;
+      }
       this.error = ApiError.describe(loadError as Object);
     } finally {
-      this.loading = false;
-      this.refreshing = false;
+      if (seq === this.refreshSeq && includeDone === this.includeDone) {
+        this.loading = false;
+        this.refreshing = false;
+      }
     }
   }
 
@@ -99,6 +115,7 @@ struct RemindersPage {
       const target = new Date(Date.now() + 3600 * 1000);
       const parts = Format.parts(target.getTime());
       this.editingId = '';
+      this.editingAuthorUid = this.selfUid;
       this.titleDraft = '';
       this.noteDraft = '';
       this.dateDraft = target;
@@ -109,20 +126,33 @@ struct RemindersPage {
       const ms = Format.parseServerDate(reminder.remind_at) ?? Date.now();
       const parts = Format.parts(ms);
       this.editingId = reminder.rid;
+      this.editingAuthorUid = reminder.author_uid;
       this.titleDraft = reminder.title;
       this.noteDraft = reminder.note ?? '';
       this.dateDraft = new Date(parts.year, parts.month - 1, parts.day);
       this.hour = parts.hour;
       this.minute = parts.minute;
-      this.audienceIndex = reminder.audience === 'me' ? 1 : (reminder.audience === 'partner' ? 2 : 0);
+      const authorIsSelf = reminder.author_uid === this.selfUid;
+      if (reminder.audience === 'both') {
+        this.audienceIndex = 0;
+      } else if (reminder.audience === 'me') {
+        this.audienceIndex = authorIsSelf ? 1 : 2;
+      } else if (reminder.audience === 'partner') {
+        this.audienceIndex = authorIsSelf ? 2 : 1;
+      } else {
+        this.audienceIndex = 0;
+      }
     }
     this.showEditor = true;
   }
 
   private audienceValue(): string {
-    if (this.audienceIndex === 1) return 'me';
-    if (this.audienceIndex === 2) return 'partner';
-    return 'both';
+    if (this.audienceIndex === 0) return 'both';
+    const authorIsSelf = this.editingAuthorUid === this.selfUid;
+    if (this.audienceIndex === 1) {
+      return authorIsSelf ? 'me' : 'partner';
+    }
+    return authorIsSelf ? 'partner' : 'me';
   }
 
   private selectedTime(): Date {
@@ -185,9 +215,15 @@ struct RemindersPage {
     });
   }
 
-  private audienceLabel(audience: string): string {
-    if (audience === 'me') return '只提醒我';
-    if (audience === 'partner') return '提醒 Ta';
+  private audienceLabel(reminder: Reminder): string {
+    if (reminder.audience === 'both') return '提醒双方';
+    const authorIsSelf = reminder.author_uid === this.selfUid;
+    if (reminder.audience === 'me') {
+      return authorIsSelf ? '只提醒我' : '只提醒 Ta';
+    }
+    if (reminder.audience === 'partner') {
+      return authorIsSelf ? '提醒 Ta' : '只提醒我';
+    }
     return '提醒双方';
   }
 
@@ -367,7 +403,7 @@ struct RemindersPage {
                       .fontSize(11)
                       .fontColor(reminder.is_due && !reminder.is_done ? $r('app.color.love_rose') : $r('app.color.love_secondary'))
                       .layoutWeight(1)
-                    LovePill({ text: this.audienceLabel(reminder.audience), tone: 'lavender' })
+                    LovePill({ text: this.audienceLabel(reminder), tone: 'lavender' })
                   }
                   .width('100%')
                 }

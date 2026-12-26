@@ -56,6 +56,9 @@ export struct EventsTab {
   @State saving: boolean = false;
 
   private dataSub: number = -1;
+  private requestSeq: number = 0;
+  private visibilityDraft: string = 'PartnersOnly';
+  private tagsDraft: string[] = [];
 
   aboutToAppear(): void {
     this.refresh();
@@ -72,18 +75,28 @@ export struct EventsTab {
   }
 
   async refresh(): Promise<void> {
+    this.requestSeq += 1;
+    const seq = this.requestSeq;
     if (this.events.length === 0) {
       this.loading = true;
     }
     try {
       const page = await AppEnv.getInstance().api.get<Page<Event>>('/events');
+      if (seq !== this.requestSeq) {
+        return;
+      }
       this.events = page.items;
       this.error = '';
     } catch (loadError) {
+      if (seq !== this.requestSeq) {
+        return;
+      }
       this.error = ApiError.describe(loadError as Object);
     } finally {
-      this.loading = false;
-      this.refreshing = false;
+      if (seq === this.requestSeq) {
+        this.loading = false;
+        this.refreshing = false;
+      }
     }
   }
 
@@ -96,6 +109,8 @@ export struct EventsTab {
       this.isAnniversary = false;
       this.isImportant = false;
       this.isYearlyRepeat = false;
+      this.visibilityDraft = 'PartnersOnly';
+      this.tagsDraft = [];
     } else {
       this.editingId = event.eid;
       this.titleDraft = event.title;
@@ -103,6 +118,8 @@ export struct EventsTab {
       this.isAnniversary = event.type === 'Anniversary';
       this.isImportant = event.is_important;
       this.isYearlyRepeat = event.is_yearly_repeat;
+      this.visibilityDraft = event.visibility;
+      this.tagsDraft = event.tags.slice();
     }
     this.showEditor = true;
   }
@@ -119,8 +136,8 @@ export struct EventsTab {
       type: this.isAnniversary ? 'Anniversary' : 'Countdown',
       is_important: this.isImportant,
       is_yearly_repeat: this.isYearlyRepeat,
-      visibility: 'PartnersOnly',
-      tags: []
+      visibility: this.visibilityDraft,
+      tags: this.tagsDraft.slice()
     };
     this.saving = true;
     this.formError = '';

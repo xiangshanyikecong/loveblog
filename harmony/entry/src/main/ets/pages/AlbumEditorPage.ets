@@ -31,6 +31,7 @@ import { AlbumEditorParam } from '../core/Models';
 import { optionalTrim, parseTags } from '../core/Format';
 import {
   LoveErrorBanner,
+  LoveErrorView,
   LoveImage,
   LoveLoadingView,
   LovePrimaryButton,
@@ -45,6 +46,7 @@ import { toast } from '../design/Components';
 @Component
 struct AlbumEditorPage {
   @State loading: boolean = false;
+  @State detailLoaded: boolean = false;
   @State saving: boolean = false;
   @State uploading: boolean = false;
   @State error: string = '';
@@ -54,6 +56,8 @@ struct AlbumEditorPage {
   @State uploads: UploadResult[] = [];
 
   private albId: string = '';
+  private existingTags: string[] = [];
+  private tagsDirty: boolean = false;
   private existingItems: AlbumMediaInput[] = [];
   private existingCover: string = '';
   private isEncrypted: boolean = false;
@@ -75,12 +79,15 @@ struct AlbumEditorPage {
 
   private async loadDetail(): Promise<void> {
     this.loading = true;
+    this.detailLoaded = false;
     this.error = '';
     try {
       const detail = await AppEnv.getInstance().api.get<AlbumDetail>(`/albums/${this.albId}`);
       this.titleDraft = detail.title;
       this.descriptionDraft = detail.description ?? '';
+      this.existingTags = detail.tags.slice();
       this.tagsDraft = detail.tags.join(', ');
+      this.tagsDirty = false;
       this.existingCover = detail.cover_url ?? '';
       this.isEncrypted = detail.is_encrypted;
       this.isPublic = detail.is_public;
@@ -97,6 +104,7 @@ struct AlbumEditorPage {
         });
       }
       this.existingItems = items;
+      this.detailLoaded = true;
     } catch (loadError) {
       this.error = ApiError.describe(loadError as Object);
     } finally {
@@ -139,6 +147,10 @@ struct AlbumEditorPage {
   }
 
   private async save(): Promise<void> {
+    if (this.albId.length > 0 && !this.detailLoaded) {
+      this.error = '相册详情尚未加载，请先重试加载';
+      return;
+    }
     const title = this.titleDraft.trim();
     if (title.length === 0) {
       this.error = '请输入相册标题';
@@ -163,7 +175,7 @@ struct AlbumEditorPage {
       is_encrypted: this.isEncrypted,
       is_public: this.isPublic,
       visibility: this.albumVisibility,
-      tags: parseTags(this.tagsDraft),
+      tags: this.tagsDirty ? parseTags(this.tagsDraft) : this.existingTags.slice(),
       media_items: mediaItems
     };
     this.saving = true;
@@ -214,6 +226,7 @@ struct AlbumEditorPage {
               placeholder: '旅行, 夏天',
               onChange: (value: string) => {
                 this.tagsDraft = value;
+                this.tagsDirty = true;
               }
             })
             LoveSectionTitle({ text: '添加照片' })
@@ -292,6 +305,13 @@ struct AlbumEditorPage {
       PageHeader({ title: this.albId.length > 0 ? '编辑相册' : '新建相册' })
       if (this.loading) {
         LoveLoadingView()
+      } else if (this.albId.length > 0 && !this.detailLoaded) {
+        LoveErrorView({
+          message: this.error.length > 0 ? this.error : '加载相册详情失败',
+          onRetry: () => {
+            this.loadDetail();
+          }
+        })
       } else {
         this.pageBody()
       }

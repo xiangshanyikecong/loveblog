@@ -23,7 +23,7 @@ import {
   Coupon,
   CouponCreate,
   CouponList
-} from '../core/MediaModels';
+} from '../core/Models';
 import { Format } from '../core/Format';
 import { optionalTrim } from '../core/Format';
 import {
@@ -62,33 +62,46 @@ struct CouponsPage {
   @State formError: string = '';
   @State saving: boolean = false;
 
+  private refreshSeq: number = 0;
+
   aboutToAppear(): void {
     this.refresh();
   }
 
-  private boxValue(): string {
-    if (this.box === 1) return 'sent';
-    if (this.box === 2) return 'received';
+  private boxValue(box: number): string {
+    if (box === 1) return 'sent';
+    if (box === 2) return 'received';
     return 'all';
   }
 
   async refresh(): Promise<void> {
+    const seq = ++this.refreshSeq;
+    const box = this.box;
+    const boxParam = this.boxValue(box);
     if (this.items.length === 0) {
       this.loading = true;
     }
     try {
       const list = await AppEnv.getInstance().api.get<CouponList>(
-        '/cottage/coupons', [new QueryParam('box', this.boxValue())]
+        '/cottage/coupons', [new QueryParam('box', boxParam)]
       );
+      if (seq !== this.refreshSeq || box !== this.box) {
+        return;
+      }
       this.items = list.items;
       this.activeCount = list.active;
       this.redeemedCount = list.redeemed;
       this.error = '';
     } catch (loadError) {
+      if (seq !== this.refreshSeq || box !== this.box) {
+        return;
+      }
       this.error = ApiError.describe(loadError as Object);
     } finally {
-      this.loading = false;
-      this.refreshing = false;
+      if (seq === this.refreshSeq && box === this.box) {
+        this.loading = false;
+        this.refreshing = false;
+      }
     }
   }
 

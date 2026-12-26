@@ -18,7 +18,8 @@
 import { webSocket } from '@kit.NetworkKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { CookieJar } from '../app/CookieJar';
-import { WsEnvelope } from '../core/MediaModels';
+import { ServerSettings } from '../app/ServerSettings';
+import { WsEnvelope } from '../core/Models';
 
 export class SocketFrame {
   type: string;
@@ -127,7 +128,7 @@ export class CottageSocket {
     const headers: SocketHeaders = {
       'User-Agent': 'LoveJournal-HarmonyOS/0.1.0'
     };
-    const cookie = CookieJar.header();
+    const cookie = CookieJar.headerFor(ServerSettings.apiBase);
     if (cookie.length > 0) {
       headers['Cookie'] = cookie;
     }
@@ -254,10 +255,10 @@ export class CottageSocket {
     }, delay);
   }
 
-  sendFrame(type: string, payload: Object | null): void {
+  sendFrame(type: string, payload: Object | null): boolean {
     const ws = this.ws;
     if (ws === null || !this.opened) {
-      return;
+      return false;
     }
     const frame: OutgoingFrame = { type: type };
     if (payload !== null) {
@@ -267,8 +268,9 @@ export class CottageSocket {
       ws.send(JSON.stringify(frame)).catch(() => {
         // Sending on a dying socket is non-fatal; reconnect will follow.
       });
+      return true;
     } catch (error) {
-      // Ignore transient send failures.
+      return false;
     }
   }
 

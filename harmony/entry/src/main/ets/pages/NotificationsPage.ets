@@ -37,6 +37,8 @@ struct NotificationsPage {
   @State items: AppNotification[] = [];
   @State unreadCount: number = 0;
 
+  private pendingReadIds: Set<string> = new Set<string>();
+
   aboutToAppear(): void {
     this.refresh();
   }
@@ -61,19 +63,32 @@ struct NotificationsPage {
   }
 
   async markRead(item: AppNotification): Promise<void> {
-    if (item.is_read) {
+    if (item.is_read || this.pendingReadIds.has(item.nid)) {
       return;
     }
+    this.pendingReadIds.add(item.nid);
     try {
       const updated = await AppEnv.getInstance().api.post<AppNotification>(`/notifications/${item.nid}/read`);
+      let wasUnread = false;
       const next: AppNotification[] = [];
       for (const current of this.items) {
-        next.push(current.nid === updated.nid ? updated : current);
+        if (current.nid === updated.nid) {
+          if (!current.is_read) {
+            wasUnread = true;
+          }
+          next.push(updated);
+        } else {
+          next.push(current);
+        }
       }
       this.items = next;
-      this.unreadCount = Math.max(0, this.unreadCount - 1);
+      if (wasUnread) {
+        this.unreadCount = Math.max(0, this.unreadCount - 1);
+      }
     } catch (error) {
       // Read-state sync is best effort.
+    } finally {
+      this.pendingReadIds.delete(item.nid);
     }
   }
 

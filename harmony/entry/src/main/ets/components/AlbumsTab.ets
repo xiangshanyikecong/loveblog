@@ -40,6 +40,7 @@ export struct AlbumsTab {
   @State albums: AlbumSummary[] = [];
 
   private dataSub: number = -1;
+  private requestSeq: number = 0;
 
   aboutToAppear(): void {
     this.refresh();
@@ -56,18 +57,28 @@ export struct AlbumsTab {
   }
 
   async refresh(): Promise<void> {
+    this.requestSeq += 1;
+    const seq = this.requestSeq;
     if (this.albums.length === 0) {
       this.loading = true;
     }
     try {
       const page = await AppEnv.getInstance().api.get<Page<AlbumSummary>>('/albums');
+      if (seq !== this.requestSeq) {
+        return;
+      }
       this.albums = page.items;
       this.error = '';
     } catch (loadError) {
+      if (seq !== this.requestSeq) {
+        return;
+      }
       this.error = ApiError.describe(loadError as Object);
     } finally {
-      this.loading = false;
-      this.refreshing = false;
+      if (seq === this.requestSeq) {
+        this.loading = false;
+        this.refreshing = false;
+      }
     }
   }
 

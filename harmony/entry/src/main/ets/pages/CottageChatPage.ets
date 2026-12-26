@@ -70,6 +70,7 @@ interface TypingFramePayload {
 
 interface ChatReadPayload {
   reader_uid?: string;
+  read_at?: string;
 }
 
 interface PokePayload {
@@ -133,6 +134,10 @@ struct CottageChatPage {
   private typingResetTimer: number = -1;
   private outboxSub: number = -1;
   private scroller: Scroller = new Scroller();
+  private unlockGeneration: number = 0;
+  private socketOpenedOnce: boolean = false;
+  private socketClosedOnce: boolean = false;
+  private bootstrapped: boolean = false;
 
   aboutToAppear(): void {
     const profile = AppEnv.getInstance().session.profile;
@@ -166,9 +171,15 @@ struct CottageChatPage {
     const socket = new CottageSocket(() => ServerSettings.webSocketUrl('/cottage/chat/ws'));
     socket.onOpen = () => {
       this.connected = true;
+      const reconnected = this.socketOpenedOnce || this.socketClosedOnce;
+      this.socketOpenedOnce = true;
+      if (reconnected && this.bootstrapped) {
+        this.refreshAfterReconnect();
+      }
     };
     socket.onClose = (code: number) => {
       this.connected = false;
+      this.socketClosedOnce = true;
     };
     socket.onFrame = (frame: SocketFrame) => {
       this.handleFrame(frame);
@@ -185,6 +196,20 @@ struct CottageChatPage {
 
   private async bootstrap(): Promise<void> {
     await this.loadKeyMeta();
+    await this.refreshChatState();
+    await this.loadHistory();
+    await this.markChatRead();
+    this.bootstrapped = true;
+    this.loading = false;
+  }
+
+  private async refreshAfterReconnect(): Promise<void> {
+    await this.refreshChatState();
+    await this.loadHistory();
+    await this.markChatRead();
+  }
+
+  private async refreshChatState(): Promise<void> {
     try {
       const state = await AppEnv.getInstance().api.get<ChatState>('/cottage/chat/state');
       this.partnerUid = state.partner_uid;
@@ -194,13 +219,14 @@ struct CottageChatPage {
     } catch (stateError) {
       this.error = ApiError.describe(stateError as Object);
     }
-    await this.loadHistory();
+  }
+
+  private async markChatRead(): Promise<void> {
     try {
       await AppEnv.getInstance().api.postVoid('/cottage/chat/read');
     } catch (readError) {
       // Marking read is best effort.
     }
-    this.loading = false;
   }
 
   private async loadKeyMeta(): Promise<void> {
@@ -218,6 +244,7 @@ struct CottageChatPage {
   }
 
   private async setupEncryption(passphrase: string): Promise<string> {
+    const generation = this.unlockGeneration;
     this.keyWorking = true;
     try {
       const salt = ChatCrypto.randomSaltBase64();
@@ -234,6 +261,9 @@ struct CottageChatPage {
         verifier_hash: verifier.hash
       };
       const meta = await AppEnv.getInstance().api.post<ChatKeyMeta>('/cottage/chat/keys/setup', body);
+      if (generation !== this.unlockGeneration) {
+        return '加密状态已变更，请重试';
+      }
       this.meta = meta;
       this.chatKey = key;
       this.e2eeStatus = 'unlocked';
@@ -241,6 +271,19 @@ struct CottageChatPage {
       toast('端到端加密已启用');
       return '';
     } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        await this.loadKeyMeta();
+        const refreshed = this.meta;
+        if (refreshed !== null && refreshed.initialized) {
+          this.keySheetMode = 'unlock';
+          this.passphraseDraft = '';
+          this.confirmDraft = '';
+          this.keyError = '';
+          toast('对方已设置加密口令，请输入共享口令解锁');
+          return '';
+        }
+        return '已存在加密口令，但刷新加密状态失败，请稍后重试';
+      }
       return ApiError.describe(error as Object);
     } finally {
       this.keyWorking = false;
@@ -267,10 +310,14 @@ struct CottageChatPage {
     if (meta.algo !== null && meta.algo !== undefined && meta.algo !== 'AES-GCM') {
       return '加密参数异常：不支持的加密算法';
     }
+    const generation = this.unlockGeneration;
     this.keyWorking = true;
     try {
       const key = await ChatCrypto.deriveKey(passphrase, meta.salt, meta.iterations);
       const matches = await ChatCrypto.verifierMatches(key, meta.verifier_iv, meta.verifier_cipher);
+      if (generation !== this.unlockGeneration) {
+        return '解锁状态已变更，请重试';
+      }
       if (!matches) {
         return '口令不正确';
       }
@@ -293,6 +340,7 @@ struct CottageChatPage {
   }
 
   private lockEncryption(): void {
+    this.unlockGeneration += 1;
     this.chatKey = null;
     this.decrypted.clear();
     if (this.e2eeStatus === 'unlocked') {
@@ -342,19 +390,27 @@ struct CottageChatPage {
     }
   }
 
-  private mergeMessage(message: ChatMessage, emit: boolean): void {
+  private mergeMessage(message: ChatMessage, emit: boolean, complete: boolean = true): void {
     const existing = this.messageIndex.get(message.mid);
     if (existing !== undefined) {
-      message.is_favorite = message.is_favorite || existing.is_favorite;
-      message.is_future = message.is_future || existing.is_future;
-      message.can_recall = message.can_recall || existing.can_recall;
-      message.is_self = message.is_self || existing.is_self;
+      if (!complete) {
+        // WebSocket 帧缺少收藏/未来消息等字段时保留本地已知值。
+        message.is_favorite = existing.is_favorite;
+        message.is_future = existing.is_future;
+        message.can_recall = existing.can_recall;
+        message.is_self = existing.is_self;
+      }
       if (message.read_at === null || message.read_at === undefined) {
         message.read_at = existing.read_at;
       }
       if (message.content === null || message.content === undefined) {
         message.content = existing.content;
       }
+    } else if (!complete) {
+      message.is_favorite = false;
+      message.is_future = false;
+      message.can_recall = false;
+      message.is_self = message.sender_uid === this.selfUid;
     }
     this.messageIndex.set(message.mid, message);
     if (emit) {
@@ -372,12 +428,16 @@ struct CottageChatPage {
 
   private async predecrypt(): Promise<void> {
     const key = this.chatKey;
-    if (key === null) {
+    const generation = this.unlockGeneration;
+    if (key === null || this.e2eeStatus !== 'unlocked') {
       return;
     }
     let changed = false;
     const entries: ChatMessage[] = this.indexedMessages();
     for (const message of entries) {
+      if (this.unlockGeneration !== generation || this.chatKey !== key || this.e2eeStatus !== 'unlocked') {
+        return;
+      }
       if (!message.is_encrypted || message.is_recalled) {
         continue;
       }
@@ -389,13 +449,16 @@ struct CottageChatPage {
       }
       try {
         const plain = await ChatCrypto.decryptString(key, message.iv, message.ciphertext);
+        if (this.unlockGeneration !== generation || this.chatKey !== key || this.e2eeStatus !== 'unlocked') {
+          return;
+        }
         this.decrypted.set(message.mid, plain);
         changed = true;
       } catch (decryptError) {
         // Wrong key or tampered ciphertext stays as placeholder.
       }
     }
-    if (changed) {
+    if (changed && this.unlockGeneration === generation && this.chatKey === key && this.e2eeStatus === 'unlocked') {
       this.publishSortedMessages();
     }
   }
@@ -427,11 +490,14 @@ struct CottageChatPage {
       return '消息已撤回';
     }
     if (message.is_encrypted) {
+      if (this.e2eeStatus !== 'unlocked' || this.chatKey === null) {
+        return '🔒 已加密，解锁后查看';
+      }
       const plain = this.decrypted.get(message.mid);
       if (plain !== undefined) {
         return plain;
       }
-      return this.chatKey === null ? '🔒 已加密，解锁后查看' : '解密失败';
+      return '解密失败';
     }
     return message.content ?? '';
   }
@@ -489,52 +555,65 @@ struct CottageChatPage {
       toast('请先解锁悄悄话口令');
       return;
     }
-    const body: ChatSend = {
-      type: 'text',
-      content: text,
-      is_encrypted: false
-    };
-    if (this.futureAt.length > 0) {
-      body.visible_at = this.futureAt;
-    }
-    if (this.e2eeStatus === 'unlocked' && this.chatKey !== null) {
-      try {
-        const envelope = await ChatCrypto.encryptString(this.chatKey, text);
-        body.content = null;
-        body.is_encrypted = true;
-        body.iv = envelope.iv;
-        body.ciphertext = envelope.ciphertext;
-        body.algo = 'AES-GCM';
-      } catch (encryptError) {
-        toast('加密失败，消息未发送');
-        return;
-      }
-    }
-    const key = Ids.next();
     this.sending = true;
     try {
-      const message = await AppEnv.getInstance().api.post<ChatMessage>('/cottage/chat/messages', body, key);
-      if (message.is_encrypted) {
-        this.decrypted.set(message.mid, text);
+      const body: ChatSend = {
+        type: 'text',
+        content: text,
+        is_encrypted: false
+      };
+      if (this.futureAt.length > 0) {
+        body.visible_at = this.futureAt;
       }
-      this.mergeMessage(message, true);
-      this.draft = '';
-      this.futureAt = '';
-      this.futureLabel = '';
-      this.scrollToBottom();
-    } catch (sendError) {
-      if (sendError instanceof ApiError && sendError.isTransport) {
-        const queued = AppEnv.getInstance().outbox.enqueue(ACTION_CHAT_SEND, JSON.stringify(body), key);
-        if (queued) {
-          this.draft = '';
-          this.futureAt = '';
-          this.futureLabel = '';
-          toast('已离线暂存，将在恢复网络后自动发送');
-        } else {
-          toast('登录状态异常，消息未保存，请稍后重试');
+      const key = this.chatKey;
+      const generation = this.unlockGeneration;
+      if (this.e2eeStatus === 'unlocked') {
+        if (key === null) {
+          toast('请先解锁悄悄话口令');
+          return;
         }
-      } else {
-        toast(ApiError.describe(sendError as Object));
+        try {
+          const envelope = await ChatCrypto.encryptString(key, text);
+          if (this.unlockGeneration !== generation || this.chatKey !== key || this.e2eeStatus !== 'unlocked') {
+            toast('加密状态已变更，请重新解锁后发送');
+            return;
+          }
+          body.content = null;
+          body.is_encrypted = true;
+          body.iv = envelope.iv;
+          body.ciphertext = envelope.ciphertext;
+          body.algo = 'AES-GCM';
+        } catch (encryptError) {
+          toast('加密失败，消息未发送');
+          return;
+        }
+      }
+      const idempotencyKey = Ids.next();
+      try {
+        const message = await AppEnv.getInstance().api.post<ChatMessage>('/cottage/chat/messages', body, idempotencyKey);
+        if (message.is_encrypted && key !== null && this.chatKey === key &&
+          this.unlockGeneration === generation && this.e2eeStatus === 'unlocked') {
+          this.decrypted.set(message.mid, text);
+        }
+        this.mergeMessage(message, true);
+        this.draft = '';
+        this.futureAt = '';
+        this.futureLabel = '';
+        this.scrollToBottom();
+      } catch (sendError) {
+        if (sendError instanceof ApiError && sendError.isTransport) {
+          const queued = await AppEnv.getInstance().outbox.enqueue(ACTION_CHAT_SEND, JSON.stringify(body), idempotencyKey);
+          if (queued) {
+            this.draft = '';
+            this.futureAt = '';
+            this.futureLabel = '';
+            toast('已离线暂存，将在恢复网络后自动发送');
+          } else {
+            toast('离线暂存失败，消息未保存，请稍后重试');
+          }
+        } else {
+          toast(ApiError.describe(sendError as Object));
+        }
       }
     } finally {
       this.sending = false;
@@ -584,15 +663,24 @@ struct CottageChatPage {
     }
   }
 
-  private markSelfMessagesRead(): void {
-    const now = new Date().toISOString();
+  private markSelfMessagesRead(readAt: string): void {
+    const boundaryMs = Format.parseServerDate(readAt) ?? Date.now();
     const entries: ChatMessage[] = this.indexedMessages();
     let changed = false;
     for (const message of entries) {
-      if (message.sender_uid === this.selfUid && (message.read_at === null || message.read_at === undefined)) {
-        message.read_at = now;
-        changed = true;
+      if (message.sender_uid !== this.selfUid || (message.read_at !== null && message.read_at !== undefined)) {
+        continue;
       }
+      if (message.visible_at !== null && message.visible_at !== undefined) {
+        const visibleMs = Format.parseServerDate(message.visible_at);
+        if (visibleMs !== null && visibleMs > boundaryMs) {
+          continue;
+        }
+      } else if (message.is_future === true) {
+        continue;
+      }
+      message.read_at = readAt;
+      changed = true;
     }
     if (changed) {
       this.emitMessages();
@@ -606,7 +694,7 @@ struct CottageChatPage {
     }
     if (frame.type === 'CHAT_MESSAGE') {
       const message = payload as ChatMessage;
-      this.mergeMessage(message, true);
+      this.mergeMessage(message, true, false);
       if (this.selfUid.length > 0 && message.sender_uid !== this.selfUid && message.sender_uid.length > 0) {
         AppEnv.getInstance().api.postVoid('/cottage/chat/read').catch(() => {
           // Best effort.
@@ -647,7 +735,9 @@ struct CottageChatPage {
       const read = payload as ChatReadPayload;
       const reader = read.reader_uid ?? '';
       if (reader.length > 0 && reader !== this.selfUid) {
-        this.markSelfMessagesRead();
+        const readAt = read.read_at !== undefined && read.read_at !== null && read.read_at.length > 0
+          ? read.read_at : new Date().toISOString();
+        this.markSelfMessagesRead(readAt);
       }
     } else if (frame.type === 'POKE') {
       const poke = payload as PokePayload;
@@ -684,6 +774,10 @@ struct CottageChatPage {
         return;
       }
       const failure = await this.setupEncryption(this.passphraseDraft);
+      if (this.keySheetMode !== 'setup') {
+        // 初始化冲突后已切换为解锁模式，保留弹窗让用户输入口令。
+        return;
+      }
       if (failure.length > 0) {
         this.keyError = failure;
       } else {

@@ -1,12 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { Base64 } from '../entry/src/main/ets/core/Base64.ts';
-import { CookieParser } from '../entry/src/main/ets/core/CookieParser.ts';
-import { Format } from '../entry/src/main/ets/core/Format.ts';
-import { OutboxRetryPolicy } from '../entry/src/main/ets/core/OutboxRetryPolicy.ts';
-import { OutboxStore } from '../entry/src/main/ets/core/OutboxStore.ts';
-import { ServerAddress } from '../entry/src/main/ets/core/ServerAddress.ts';
+import { Base64, CookieParser, Format, ServerAddress } from '../entry/src/main/ets/core/Format.ts';
+import { OutboxRetryPolicy, OutboxStore } from '../entry/src/main/ets/core/OutboxStore.ts';
 
 
 test('base64 round trips arbitrary bytes', () => {
@@ -125,17 +121,17 @@ test('legacy or corrupt queue data starts empty', () => {
   assert.equal(store.pendingCount(), 0);
 });
 
-test('claiming another scope wipes the previous owner left-overs', () => {
+test('claiming another scope wipes the previous owner left-overs', async () => {
   const storage = new MemoryStorage();
   const store = new OutboxStore(storage);
   store.claim('https://a.example|u1');
-  store.enqueue('checkin.create', '{}', 'k1');
+  await store.enqueue('checkin.create', '{}', 'k1');
   assert.equal(store.pendingCount(), 1);
   store.claim('https://a.example|u1');
   assert.equal(store.pendingCount(), 1);
   store.claim('https://b.example|u2');
   assert.equal(store.pendingCount(), 0);
-  store.enqueue('wish.create', '{}', 'k2');
+  await store.enqueue('wish.create', '{}', 'k2');
   const revived = new OutboxStore(storage);
   revived.claim('https://b.example|u2');
   assert.equal(revived.pendingCount(), 1);
@@ -144,8 +140,8 @@ test('claiming another scope wipes the previous owner left-overs', () => {
 test('drain flushes FIFO and reports flushed actions', async () => {
   const store = new OutboxStore(new MemoryStorage());
   store.claim('scope');
-  store.enqueue('a', '1', 'ka', 1);
-  store.enqueue('b', '2', 'kb', 2);
+  await store.enqueue('a', '1', 'ka', 1);
+  await store.enqueue('b', '2', 'kb', 2);
   const order = [];
   const result = await store.drain(async (item) => {
     order.push(item.action);
@@ -157,7 +153,7 @@ test('drain flushes FIFO and reports flushed actions', async () => {
 test('retryable failure backs off and schedules wake-up at the expiry', async () => {
   const store = new OutboxStore(new MemoryStorage());
   store.claim('scope');
-  store.enqueue('a', '1', 'ka', 1000);
+  await store.enqueue('a', '1', 'ka', 1000);
   const first = await store.drain(async () => {
     throw transportError;
   }, 2000);
@@ -181,7 +177,7 @@ test('permanent failure dead-letters instead of retrying forever', async () => {
   const storage = new MemoryStorage();
   const store = new OutboxStore(storage);
   store.claim('scope');
-  store.enqueue('a', '1', 'ka');
+  await store.enqueue('a', '1', 'ka');
   await store.drain(async () => {
     throw validationError;
   });
@@ -194,7 +190,7 @@ test('exhausted retries dead-letter instead of replaying forever', async () => {
   const storage = new MemoryStorage();
   const store = new OutboxStore(storage);
   store.claim('scope');
-  store.enqueue('a', '1', 'ka', 0);
+  await store.enqueue('a', '1', 'ka', 0);
   let clock = 1;
   for (let i = 0; i < OutboxRetryPolicy.maxAttempts; i++) {
     await store.drain(async () => {
@@ -211,12 +207,12 @@ test('exhausted retries dead-letter instead of replaying forever', async () => {
 test('a mutation enqueued mid-drain is flushed by the follow-up pass', async () => {
   const store = new OutboxStore(new MemoryStorage());
   store.claim('scope');
-  store.enqueue('first', '1', 'k1', 1);
+  await store.enqueue('first', '1', 'k1', 1);
   let added = false;
   const result = await store.drain(async (item) => {
     if (!added) {
       added = true;
-      store.enqueue('second', '2', 'k2', 2);
+      await store.enqueue('second', '2', 'k2', 2);
     }
   });
   assert.deepEqual(result.flushedActions, ['first', 'second']);
@@ -275,12 +271,21 @@ test('explicit non-default port is kept', () => {
   assert.equal(ServerAddress.normalize('https://demo.com:8443/v1'), 'https://demo.com:8443/v1');
 });
 
+test('explicit default port is not replaced by backend port inference', () => {
+  assert.equal(ServerAddress.normalize('https://192.168.1.5:443/v1'), 'https://192.168.1.5/v1');
+  assert.equal(ServerAddress.normalize('http://localhost:80/v1'), 'http://localhost/v1');
+  assert.equal(ServerAddress.normalize('https://demo.com:443/v1'), 'https://demo.com/v1');
+});
+
 test('query and fragment are stripped', () => {
   assert.equal(ServerAddress.normalize('https://demo.com/?from=qr#top'), 'https://demo.com/api/v1');
 });
 
-test('trailing slash stripped and case-insensitive v1 recognized', () => {
-  assert.equal(ServerAddress.normalize('http://192.168.1.5:8000/V1/'), 'http://192.168.1.5:8000/V1');
+test('trailing slash stripped and recognized api/v1 segments normalized to lowercase', () => {
+  assert.equal(ServerAddress.normalize('http://192.168.1.5:8000/V1/'), 'http://192.168.1.5:8000/v1');
+  assert.equal(ServerAddress.normalize('https://demo.com/api/V1'), 'https://demo.com/api/v1');
+  assert.equal(ServerAddress.normalize('https://demo.com/API/v1'), 'https://demo.com/api/v1');
+  assert.equal(ServerAddress.normalize('https://demo.com/MyApp/V1'), 'https://demo.com/MyApp/v1');
 });
 
 test('empty input returns empty', () => {
@@ -342,4 +347,72 @@ test('websocket and media url derivation', () => {
   assert.equal(ServerAddress.mediaUrl('https://demo.com/api/v1', '/uploads/a.jpg'), 'https://demo.com/uploads/a.jpg');
   assert.equal(ServerAddress.mediaUrl('https://demo.com/api/v1', 'https://cdn.example/x.jpg'), 'https://cdn.example/x.jpg');
   assert.equal(ServerAddress.thumbnailPath('/uploads/a/b.jpg'), '/uploads/a/b_thumb.jpg');
+});
+
+class FailingStorage {
+  constructor() {
+    this.value = null;
+  }
+
+  read() {
+    return this.value;
+  }
+
+  async write() {
+    throw new Error('disk full');
+  }
+}
+
+test('enqueue rejects and rolls back when persistence fails', async () => {
+  const storage = new FailingStorage();
+  const store = new OutboxStore(storage);
+  store.claim('scope');
+  await assert.rejects(() => store.enqueue('mood.upsert', '{"mood_date":"2026-12-27","mood":"happy"}', 'k1'));
+  assert.equal(store.pendingCount(), 0);
+  assert.equal(storage.read(), null);
+});
+
+test('later update for the same mood cannot overtake a backed-off earlier one', async () => {
+  const store = new OutboxStore(new MemoryStorage());
+  store.claim('scope');
+  await store.enqueue('mood.upsert', '{"mood_date":"2026-12-27","mood":"first"}', 'k1', 1000);
+  await store.enqueue('mood.upsert', '{"mood_date":"2026-12-27","mood":"second"}', 'k2', 1001);
+  const attempted = [];
+  const first = await store.drain(async (item) => {
+    attempted.push(item.payload);
+    throw transportError;
+  }, 2000);
+  assert.equal(attempted.length, 1);
+  assert.deepEqual(first.flushedActions, []);
+  assert.equal(store.pendingCount(), 2);
+  const due = store.nextDueAt();
+  assert.ok(due > 2000 + 30000);
+
+  const delivered = [];
+  await store.drain(async (item) => {
+    delivered.push(item.payload);
+  }, due + 1);
+  assert.deepEqual(delivered, [
+    '{"mood_date":"2026-12-27","mood":"first"}',
+    '{"mood_date":"2026-12-27","mood":"second"}',
+  ]);
+  assert.equal(store.pendingCount(), 0);
+});
+
+test('scope change invalidates an in-flight drain without touching the new owner queue', async () => {
+  const store = new OutboxStore(new MemoryStorage());
+  store.claim('owner-a');
+  await store.enqueue('mood.upsert', '{"mood_date":"2026-12-27","mood":"a"}', 'k1', 1);
+  const result = await store.drain(async () => {
+    store.claim('owner-b');
+    await store.enqueue('mood.upsert', '{"mood_date":"2026-12-27","mood":"b"}', 'k2', 2);
+  }, 10, undefined, () => true);
+  assert.deepEqual(result.flushedActions, []);
+  assert.equal(store.pendingCount(), 1);
+  const delivered = [];
+  await store.drain(async (item) => {
+    delivered.push(item.payload);
+  }, 20, undefined, () => true);
+  assert.deepEqual(delivered, ['{"mood_date":"2026-12-27","mood":"b"}']);
+  assert.equal(store.pendingCount(), 0);
 });

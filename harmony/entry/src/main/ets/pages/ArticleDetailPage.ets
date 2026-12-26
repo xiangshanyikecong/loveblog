@@ -33,6 +33,7 @@ import {
 import { Format } from '../core/Format';
 import {
   LoveErrorView,
+  LoveImage,
   LoveLoadingView,
   LovePill,
   LoveSectionTitle,
@@ -114,7 +115,8 @@ struct ArticleDetailPage {
   }
 
   private async sendComment(): Promise<void> {
-    const text = this.commentDraft.trim();
+    const draftAtSend = this.commentDraft;
+    const text = draftAtSend.trim();
     if (text.length === 0) {
       return;
     }
@@ -122,7 +124,9 @@ struct ArticleDetailPage {
     try {
       const body: CommentCreate = { content: text };
       await AppEnv.getInstance().api.post<CommentNode>(`/articles/${this.aid}/comments`, body);
-      this.commentDraft = '';
+      if (this.commentDraft === draftAtSend) {
+        this.commentDraft = '';
+      }
       await this.load();
       toast('评论已发送');
     } catch (commentError) {
@@ -178,6 +182,10 @@ struct ArticleDetailPage {
         .width('100%')
         .padding({ left: 12, top: 6, bottom: 6 })
         .border({ width: { left: 3 }, color: $r('app.color.love_lavender') })
+    } else if (block.block_type === 'Image') {
+      LoveImage({ path: block.content, imageRadius: 12 })
+        .width('100%')
+        .height(220)
     } else {
       Text(block.content)
         .fontSize(15)

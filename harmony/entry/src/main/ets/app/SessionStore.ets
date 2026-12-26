@@ -66,7 +66,11 @@ export class SessionStore {
       this.publishState();
     } catch (error) {
       if (error instanceof ApiError && error.kind === 'http' && (error.status === 401 || error.status === 403)) {
-        await CookieJar.clear();
+        try {
+          await CookieJar.clear();
+        } catch (clearError) {
+          // Local memory state must still drop the rejected session.
+        }
       }
       this.profile = null;
       this.state = 'loggedOut';
@@ -105,10 +109,18 @@ export class SessionStore {
     } catch (error) {
       // Best effort: local state must clear even when offline.
     }
-    await CookieJar.clear();
+    let clearError: Error | null = null;
+    try {
+      await CookieJar.clear();
+    } catch (error) {
+      clearError = error as Error;
+    }
     this.profile = null;
     this.state = 'loggedOut';
     this.publishState();
     AppNav.resetToRoot();
+    if (clearError !== null) {
+      throw clearError;
+    }
   }
 }

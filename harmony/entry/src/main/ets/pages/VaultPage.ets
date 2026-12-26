@@ -86,16 +86,39 @@ struct VaultPage {
   private meta: VaultMeta | null = null;
   private vaultKey: cryptoFramework.SymKey | null = null;
   private plaintexts: Map<string, string> = new Map();
+  private sessionGeneration: number = 0;
+  private editGeneration: number = 0;
 
   aboutToAppear(): void {
     this.start();
   }
 
+  aboutToDisappear(): void {
+    this.sessionGeneration += 1;
+    this.editGeneration += 1;
+    this.vaultKey = null;
+    this.plaintexts.clear();
+    this.showEntrySheet = false;
+    this.editingVid = '';
+    this.entryTitle = '';
+    this.entryBody = '';
+    const views: VaultItemView[] = [];
+    for (const item of this.items) {
+      views.push(new VaultItemView(item.entry, null));
+    }
+    this.items = views;
+  }
+
   async start(): Promise<void> {
+    this.sessionGeneration += 1;
+    const generation = this.sessionGeneration;
     this.phase = 'loading';
     this.error = '';
     try {
       const meta = await AppEnv.getInstance().api.get<VaultMeta>('/cottage/vault/meta');
+      if (generation !== this.sessionGeneration) {
+        return;
+      }
       this.meta = meta;
       if (meta.initialized) {
         this.phase = this.vaultKey === null ? 'locked' : 'unlocked';
@@ -106,29 +129,53 @@ struct VaultPage {
         this.phase = 'setup';
       }
     } catch (loadError) {
-      this.error = ApiError.describe(loadError as Object);
+      if (generation === this.sessionGeneration) {
+        this.error = ApiError.describe(loadError as Object);
+      }
     } finally {
-      this.loading = false;
+      if (generation === this.sessionGeneration) {
+        this.loading = false;
+      }
     }
   }
 
   private async loadEntries(): Promise<void> {
+    const generation = this.sessionGeneration;
+    const key = this.vaultKey;
+    if (key === null) {
+      return;
+    }
     try {
       const entries = await AppEnv.getInstance().api.get<VaultEntry[]>('/cottage/vault/entries');
+      if (generation !== this.sessionGeneration || this.vaultKey !== key) {
+        return;
+      }
       const views: VaultItemView[] = [];
       for (const entry of entries) {
+        if (generation !== this.sessionGeneration || this.vaultKey !== key) {
+          return;
+        }
         const envelope = await this.decryptEnvelope(entry);
+        if (generation !== this.sessionGeneration || this.vaultKey !== key) {
+          return;
+        }
         views.push(new VaultItemView(entry, envelope));
+      }
+      if (generation !== this.sessionGeneration || this.vaultKey !== key) {
+        return;
       }
       this.items = views;
       this.error = '';
     } catch (loadError) {
-      this.error = ApiError.describe(loadError as Object);
+      if (generation === this.sessionGeneration && this.vaultKey === key) {
+        this.error = ApiError.describe(loadError as Object);
+      }
     }
   }
 
   private async decryptEnvelope(entry: VaultEntry): Promise<VaultEnvelope | null> {
     const key = this.vaultKey;
+    const generation = this.sessionGeneration;
     if (key === null) {
       return null;
     }
@@ -136,10 +183,13 @@ struct VaultPage {
     if (json === undefined) {
       try {
         json = await ChatCrypto.decryptString(key, entry.iv, entry.ciphertext);
-        this.plaintexts.set(entry.vid, json);
       } catch (error) {
         return null;
       }
+      if (generation !== this.sessionGeneration || this.vaultKey !== key) {
+        return null;
+      }
+      this.plaintexts.set(entry.vid, json);
     }
     try {
       const envelope = JSON.parse(json) as VaultEnvelope;
@@ -177,12 +227,19 @@ struct VaultPage {
   }
 
   private async setupVault(passphrase: string): Promise<void> {
+    const generation = this.sessionGeneration;
     this.working = true;
     this.keyError = '';
     try {
       const salt = ChatCrypto.randomSaltBase64();
       const key = await ChatCrypto.deriveKey(passphrase, salt, ChatCrypto.defaultIterations);
+      if (generation !== this.sessionGeneration) {
+        return;
+      }
       const verifier: VerifierBundle = await ChatCrypto.makeVerifier(key, ChatCrypto.vaultVerifierToken);
+      if (generation !== this.sessionGeneration) {
+        return;
+      }
       const body: VaultSetup = {
         salt: salt,
         kdf: 'PBKDF2',
@@ -192,14 +249,21 @@ struct VaultPage {
         verifier_iv: verifier.iv,
         verifier_cipher: verifier.cipher
       };
-      this.meta = await AppEnv.getInstance().api.post<VaultMeta>('/cottage/vault/setup', body);
+      const meta = await AppEnv.getInstance().api.post<VaultMeta>('/cottage/vault/setup', body);
+      if (generation !== this.sessionGeneration) {
+        return;
+      }
+      this.sessionGeneration += 1;
+      this.meta = meta;
       this.vaultKey = key;
       this.phase = 'unlocked';
       this.showKeySheet = false;
       this.message = '保险箱口令已设置';
       await this.loadEntries();
     } catch (error) {
-      this.keyError = ApiError.describe(error as Object);
+      if (generation === this.sessionGeneration) {
+        this.keyError = ApiError.describe(error as Object);
+      }
     } finally {
       this.working = false;
     }
@@ -229,33 +293,56 @@ struct VaultPage {
       this.keyError = '保险箱参数异常：不支持的加密算法';
       return;
     }
+    const generation = this.sessionGeneration;
     this.working = true;
     this.keyError = '';
     try {
       const key = await ChatCrypto.deriveKey(passphrase, meta.salt, meta.iterations);
+      if (generation !== this.sessionGeneration) {
+        return;
+      }
       const matches = await ChatCrypto.verifierMatches(
         key, meta.verifier_iv, meta.verifier_cipher, ChatCrypto.vaultVerifierToken
       );
+      if (generation !== this.sessionGeneration) {
+        return;
+      }
       if (!matches) {
         this.keyError = '口令不正确，请重试';
         return;
       }
+      this.sessionGeneration += 1;
       this.vaultKey = key;
       this.phase = 'unlocked';
       this.showKeySheet = false;
       await this.loadEntries();
     } catch (error) {
-      this.keyError = ApiError.describe(error as Object);
+      if (generation === this.sessionGeneration) {
+        this.keyError = ApiError.describe(error as Object);
+      }
     } finally {
       this.working = false;
     }
   }
 
   private lockVault(): void {
+    this.sessionGeneration += 1;
+    this.editGeneration += 1;
     this.vaultKey = null;
     this.plaintexts.clear();
     this.phase = 'locked';
     this.expandedVid = '';
+    this.showEntrySheet = false;
+    this.editingVid = '';
+    this.entryTitle = '';
+    this.entryBody = '';
+    this.entryError = '';
+    this.showRekeySheet = false;
+    this.rekeyPass = '';
+    this.rekeyConfirm = '';
+    this.rekeyError = '';
+    this.saving = false;
+    this.working = false;
     const views: VaultItemView[] = [];
     for (const item of this.items) {
       views.push(new VaultItemView(item.entry, null));
@@ -264,6 +351,7 @@ struct VaultPage {
   }
 
   private openEntrySheet(item: VaultItemView | null): void {
+    this.editGeneration += 1;
     this.entryError = '';
     if (item === null) {
       this.editingVid = '';
@@ -288,18 +376,27 @@ struct VaultPage {
       this.entryError = '保险箱已锁定，请先解锁';
       return;
     }
+    const sessionGeneration = this.sessionGeneration;
+    const editGeneration = this.editGeneration;
+    const targetVid = this.editingVid;
     this.saving = true;
     this.entryError = '';
     try {
       const envelope: VaultEnvelope = { title: title, body: this.entryBody };
       const plaintext = JSON.stringify(envelope);
       const sealed: CipherEnvelope = await ChatCrypto.encryptString(key, plaintext);
+      if (sessionGeneration !== this.sessionGeneration || this.vaultKey !== key) {
+        return;
+      }
       const body: VaultCipherBody = { iv: sealed.iv, ciphertext: sealed.ciphertext };
       let entry: VaultEntry;
-      if (this.editingVid.length > 0) {
-        entry = await AppEnv.getInstance().api.put<VaultEntry>(`/cottage/vault/entries/${this.editingVid}`, body);
+      if (targetVid.length > 0) {
+        entry = await AppEnv.getInstance().api.put<VaultEntry>(`/cottage/vault/entries/${targetVid}`, body);
       } else {
         entry = await AppEnv.getInstance().api.post<VaultEntry>('/cottage/vault/entries', body);
+      }
+      if (sessionGeneration !== this.sessionGeneration || this.vaultKey !== key) {
+        return;
       }
       this.plaintexts.set(entry.vid, plaintext);
       const view = new VaultItemView(entry, envelope);
@@ -317,10 +414,16 @@ struct VaultPage {
         next.unshift(view);
       }
       this.items = next;
-      this.showEntrySheet = false;
-      this.message = this.editingVid.length > 0 ? '条目已更新' : '条目已加密保存';
+      if (editGeneration === this.editGeneration) {
+        this.showEntrySheet = false;
+        this.editGeneration += 1;
+        this.message = targetVid.length > 0 ? '条目已更新' : '条目已加密保存';
+      }
     } catch (error) {
-      this.entryError = ApiError.describe(error as Object);
+      if (sessionGeneration === this.sessionGeneration && this.vaultKey === key &&
+        editGeneration === this.editGeneration) {
+        this.entryError = ApiError.describe(error as Object);
+      }
     } finally {
       this.saving = false;
     }
@@ -328,13 +431,20 @@ struct VaultPage {
 
   private deleteEntry(item: VaultItemView): void {
     confirmDialog('删除条目', '删除后保险箱内将不再显示该条目，确定继续吗？', async () => {
+      const generation = this.sessionGeneration;
+      const key = this.vaultKey;
       try {
         await AppEnv.getInstance().api.delVoid(`/cottage/vault/entries/${item.entry.vid}`);
+        if (generation !== this.sessionGeneration || this.vaultKey !== key) {
+          return;
+        }
         this.items = this.items.filter((current: VaultItemView): boolean => current.entry.vid !== item.entry.vid);
         this.plaintexts.delete(item.entry.vid);
         this.message = '条目已删除';
       } catch (error) {
-        this.message = ApiError.describe(error as Object);
+        if (generation === this.sessionGeneration && this.vaultKey === key) {
+          this.message = ApiError.describe(error as Object);
+        }
       }
     });
   }
@@ -360,20 +470,37 @@ struct VaultPage {
       this.rekeyError = '保险箱已锁定，请先解锁';
       return;
     }
+    const generation = this.sessionGeneration;
     this.working = true;
     this.rekeyError = '';
+    let submitted = false;
     try {
       const latestEntries = await AppEnv.getInstance().api.get<VaultEntry[]>('/cottage/vault/entries');
+      if (generation !== this.sessionGeneration || this.vaultKey !== oldKey) {
+        return;
+      }
       const decryptedJson: string[] = [];
       let failedEntry = false;
       for (const entry of latestEntries) {
+        if (generation !== this.sessionGeneration || this.vaultKey !== oldKey) {
+          return;
+        }
         try {
           const json = await ChatCrypto.decryptString(oldKey, entry.iv, entry.ciphertext);
+          if (generation !== this.sessionGeneration || this.vaultKey !== oldKey) {
+            return;
+          }
           decryptedJson.push(json);
         } catch (decryptError) {
+          if (generation !== this.sessionGeneration || this.vaultKey !== oldKey) {
+            return;
+          }
           failedEntry = true;
           break;
         }
+      }
+      if (generation !== this.sessionGeneration || this.vaultKey !== oldKey) {
+        return;
       }
       if (failedEntry) {
         this.rekeyError = '存在无法解密的条目，请确认口令与条目状态后重试';
@@ -381,14 +508,31 @@ struct VaultPage {
       }
       const newSalt = ChatCrypto.randomSaltBase64();
       const newKey = await ChatCrypto.deriveKey(this.rekeyPass, newSalt, ChatCrypto.defaultIterations);
+      if (generation !== this.sessionGeneration || this.vaultKey !== oldKey) {
+        return;
+      }
       const verifier = await ChatCrypto.makeVerifier(newKey, ChatCrypto.vaultVerifierToken);
+      if (generation !== this.sessionGeneration || this.vaultKey !== oldKey) {
+        return;
+      }
       const resealed: VaultRekeyEntry[] = [];
       const refreshedPlaintexts: Map<string, string> = new Map<string, string>();
       for (let i = 0; i < latestEntries.length; i++) {
+        if (generation !== this.sessionGeneration || this.vaultKey !== oldKey) {
+          return;
+        }
         const entry = latestEntries[i];
         const json = decryptedJson[i];
         const sealed = await ChatCrypto.encryptString(newKey, json);
-        resealed.push({ vid: entry.vid, iv: sealed.iv, ciphertext: sealed.ciphertext });
+        if (generation !== this.sessionGeneration || this.vaultKey !== oldKey) {
+          return;
+        }
+        resealed.push({
+          vid: entry.vid,
+          iv: sealed.iv,
+          ciphertext: sealed.ciphertext,
+          expected_updated_at: entry.updated_at
+        });
         refreshedPlaintexts.set(entry.vid, json);
       }
       const body: VaultRekey = {
@@ -401,16 +545,81 @@ struct VaultPage {
         verifier_cipher: verifier.cipher,
         entries: resealed
       };
-      this.meta = await AppEnv.getInstance().api.post<VaultMeta>('/cottage/vault/rekey', body);
+      if (generation !== this.sessionGeneration || this.vaultKey !== oldKey) {
+        return;
+      }
+      submitted = true;
+      const newMeta = await AppEnv.getInstance().api.post<VaultMeta>('/cottage/vault/rekey', body);
+      if (generation !== this.sessionGeneration || this.vaultKey !== oldKey) {
+        return;
+      }
+      this.sessionGeneration += 1;
+      this.meta = newMeta;
       this.vaultKey = newKey;
       this.plaintexts = refreshedPlaintexts;
       this.showRekeySheet = false;
+      this.rekeyPass = '';
+      this.rekeyConfirm = '';
       this.message = '保险箱口令已更新';
       await this.loadEntries();
     } catch (error) {
-      this.rekeyError = ApiError.describe(error as Object);
+      if (generation !== this.sessionGeneration || this.vaultKey !== oldKey) {
+        return;
+      }
+      if (submitted) {
+        const explicitClientError = error instanceof ApiError && error.kind === 'http' &&
+          error.status >= 400 && error.status < 500;
+        if (explicitClientError) {
+          if (error instanceof ApiError && error.status === 409) {
+            this.rekeyError = '部分条目已被对方修改，请重新读取后再试';
+            await this.loadEntries();
+          } else {
+            this.rekeyError = ApiError.describe(error as Object);
+          }
+        } else {
+          await this.handleUncertainRekey();
+        }
+      } else {
+        this.rekeyError = ApiError.describe(error as Object);
+      }
     } finally {
       this.working = false;
+    }
+  }
+
+  private async handleUncertainRekey(): Promise<void> {
+    this.sessionGeneration += 1;
+    const generation = this.sessionGeneration;
+    this.editGeneration += 1;
+    this.vaultKey = null;
+    this.plaintexts.clear();
+    this.phase = 'locked';
+    this.expandedVid = '';
+    this.showEntrySheet = false;
+    this.editingVid = '';
+    this.entryTitle = '';
+    this.entryBody = '';
+    this.entryError = '';
+    this.saving = false;
+    this.showRekeySheet = false;
+    this.rekeyPass = '';
+    this.rekeyConfirm = '';
+    const views: VaultItemView[] = [];
+    for (const item of this.items) {
+      views.push(new VaultItemView(item.entry, null));
+    }
+    this.items = views;
+    const message = '改密结果不确定，已锁定保险箱，请重新解锁并确认条目内容';
+    this.rekeyError = message;
+    this.error = message;
+    try {
+      const meta = await AppEnv.getInstance().api.get<VaultMeta>('/cottage/vault/meta');
+      if (generation === this.sessionGeneration && this.vaultKey === null) {
+        this.meta = meta;
+        this.phase = meta.initialized ? 'locked' : 'setup';
+      }
+    } catch (metaError) {
+      // Stay locked with the refreshed prompt; user must reload metadata by re-entering.
     }
   }
 
@@ -419,12 +628,21 @@ struct VaultPage {
       this.working = true;
       try {
         await AppEnv.getInstance().api.postVoid('/cottage/vault/reset');
+        this.sessionGeneration += 1;
+        this.editGeneration += 1;
         this.vaultKey = null;
         this.meta = null;
         this.plaintexts.clear();
         this.items = [];
         this.phase = 'setup';
         this.expandedVid = '';
+        this.showEntrySheet = false;
+        this.editingVid = '';
+        this.entryTitle = '';
+        this.entryBody = '';
+        this.entryError = '';
+        this.showRekeySheet = false;
+        this.rekeyError = '';
         this.message = '保险箱已重置';
       } catch (error) {
         this.message = ApiError.describe(error as Object);
@@ -531,6 +749,7 @@ struct VaultPage {
       sheetHeight: '80%',
       onClose: () => {
         this.showEntrySheet = false;
+        this.editGeneration += 1;
       }
     }) {
       Column({ space: 12 }) {

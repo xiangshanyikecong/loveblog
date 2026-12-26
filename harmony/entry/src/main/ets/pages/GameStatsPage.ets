@@ -18,7 +18,7 @@
 import { AppEnv } from '../app/AppEnv';
 import { ApiError } from '../net/ApiError';
 import { QueryParam } from '../net/ApiClient';
-import { GameMatch, MatchList, PlayerStat } from '../core/MediaModels';
+import { GameMatch, MatchList, PlayerStat } from '../core/Models';
 import { Format } from '../core/Format';
 import {
   LoveErrorView,

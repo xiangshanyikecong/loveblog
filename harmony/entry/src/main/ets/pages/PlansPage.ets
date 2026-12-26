@@ -18,12 +18,13 @@
 import { AppEnv } from '../app/AppEnv';
 import { DataEvents } from '../app/OutboxSyncer';
 import { ApiError } from '../net/ApiError';
+import { QueryParam } from '../net/ApiClient';
 import {
   Plan,
   PlanChecklistItem,
   PlanList,
   PlanUpsert
-} from '../core/MediaModels';
+} from '../core/Models';
 import { optionalTrim, ymdToDate, dateToYmd } from '../core/Format';
 import { Format } from '../core/Format';
 import {
@@ -60,6 +61,7 @@ struct PlansPage {
   @State completedCount: number = 0;
   @State cancelledCount: number = 0;
   @State filterIndex: number = 0;
+  @State pendingPlanIds: string[] = [];
 
   @State showEditor: boolean = false;
   @State editingId: string = '';
@@ -74,43 +76,123 @@ struct PlansPage {
   @State formError: string = '';
   @State saving: boolean = false;
 
+  private refreshSeq: number = 0;
+
   aboutToAppear(): void {
     this.refresh();
   }
 
+  private statusesForFilter(filter: number): string[] {
+    if (filter === 1) {
+      return ['planned', 'in_progress'];
+    }
+    if (filter === 2) {
+      return ['done'];
+    }
+    if (filter === 3) {
+      return ['cancelled'];
+    }
+    return [];
+  }
+
+  private comparePlans(a: Plan, b: Plan): number {
+    const aDate = a.plan_date ?? '';
+    const bDate = b.plan_date ?? '';
+    const aHasDate = aDate.length > 0;
+    const bHasDate = bDate.length > 0;
+    if (aHasDate !== bHasDate) {
+      return aHasDate ? -1 : 1;
+    }
+    if (aHasDate && aDate !== bDate) {
+      return aDate < bDate ? -1 : 1;
+    }
+    if (a.priority !== b.priority) {
+      return b.priority - a.priority;
+    }
+    if (a.created_at !== b.created_at) {
+      return a.created_at < b.created_at ? 1 : -1;
+    }
+    return 0;
+  }
+
+  private async fetchPlans(statuses: string[]): Promise<PlanList> {
+    const api = AppEnv.getInstance().api;
+    if (statuses.length === 0) {
+      return api.get<PlanList>('/cottage/plans', [new QueryParam('limit', '200')]);
+    }
+    const results: PlanList[] = [];
+    for (const status of statuses) {
+      const list = await api.get<PlanList>('/cottage/plans', [
+        new QueryParam('limit', '200'),
+        new QueryParam('status', status)
+      ]);
+      results.push(list);
+    }
+    if (results.length === 1) {
+      return results[0];
+    }
+    const merged: Plan[] = [];
+    for (const list of results) {
+      for (const plan of list.items) {
+        merged.push(plan);
+      }
+    }
+    merged.sort((a: Plan, b: Plan): number => this.comparePlans(a, b));
+    const first = results[0];
+    const combined: PlanList = {
+      items: merged,
+      total: first.total,
+      active: first.active,
+      completed: first.completed,
+      cancelled: first.cancelled
+    };
+    return combined;
+  }
+
   async refresh(): Promise<void> {
+    const seq = ++this.refreshSeq;
+    const filter = this.filterIndex;
     if (this.plans.length === 0) {
       this.loading = true;
     }
     try {
-      const list = await AppEnv.getInstance().api.get<PlanList>('/cottage/plans');
+      const list = await this.fetchPlans(this.statusesForFilter(filter));
+      if (seq !== this.refreshSeq || filter !== this.filterIndex) {
+        return;
+      }
       this.plans = list.items;
       this.activeCount = list.active;
       this.completedCount = list.completed;
       this.cancelledCount = list.cancelled;
       this.error = '';
     } catch (loadError) {
+      if (seq !== this.refreshSeq || filter !== this.filterIndex) {
+        return;
+      }
       this.error = ApiError.describe(loadError as Object);
     } finally {
-      this.loading = false;
-      this.refreshing = false;
+      if (seq === this.refreshSeq && filter === this.filterIndex) {
+        this.loading = false;
+        this.refreshing = false;
+      }
     }
   }
 
-  private filteredPlans(): Plan[] {
-    const out: Plan[] = [];
-    for (const plan of this.plans) {
-      if (this.filterIndex === 0) {
-        out.push(plan);
-      } else if (this.filterIndex === 1 && (plan.status === 'planned' || plan.status === 'in_progress')) {
-        out.push(plan);
-      } else if (this.filterIndex === 2 && plan.status === 'done') {
-        out.push(plan);
-      } else if (this.filterIndex === 3 && plan.status === 'cancelled') {
-        out.push(plan);
+  private isPlanBusy(pid: string): boolean {
+    return this.pendingPlanIds.includes(pid);
+  }
+
+  private setPlanBusy(pid: string, busy: boolean): void {
+    const next: string[] = [];
+    for (const known of this.pendingPlanIds) {
+      if (known !== pid) {
+        next.push(known);
       }
     }
-    return out;
+    if (busy) {
+      next.push(pid);
+    }
+    this.pendingPlanIds = next;
   }
 
   private statusLabel(status: string): string {
@@ -245,6 +327,9 @@ struct PlansPage {
   }
 
   private async togglePlanItem(plan: Plan, index: number): Promise<void> {
+    if (this.isPlanBusy(plan.pid)) {
+      return;
+    }
     if (index < 0 || index >= plan.checklist.length) {
       return;
     }
@@ -265,12 +350,15 @@ struct PlansPage {
       priority: plan.priority,
       checklist: updatedChecklist
     };
+    this.setPlanBusy(plan.pid, true);
     try {
       await AppEnv.getInstance().api.patch<Plan>(`/cottage/plans/${plan.pid}`, body);
       await this.refresh();
       DataEvents.emit('plans');
     } catch (error) {
       this.message = ApiError.describe(error as Object);
+    } finally {
+      this.setPlanBusy(plan.pid, false);
     }
   }
 
@@ -526,8 +614,11 @@ struct PlansPage {
               Row({ space: 8 }) {
                 Text(item.done ? '✅' : '⭕')
                   .fontSize(16)
+                  .opacity(this.isPlanBusy(plan.pid) ? 0.4 : 1)
                   .onClick(() => {
-                    this.togglePlanItem(plan, index);
+                    if (!this.isPlanBusy(plan.pid)) {
+                      this.togglePlanItem(plan, index);
+                    }
                   })
                 Text(item.text)
                   .fontSize(13)
@@ -607,10 +698,10 @@ struct PlansPage {
               this.refresh();
             }
           })
-        } else if (this.filteredPlans().length === 0) {
+        } else if (this.plans.length === 0) {
           LoveEmptyState({ icon: '🗓', title: '还没有计划', message: '把想一起完成的事列成清单吧。' })
         } else {
-          ForEach(this.filteredPlans(), (plan: Plan) => {
+          ForEach(this.plans, (plan: Plan) => {
             this.planCard(plan)
           }, (plan: Plan) => plan.pid)
         }
@@ -632,7 +723,12 @@ struct PlansPage {
           labels: ['全部', '进行中', '已完成', '已取消'],
           selected: this.filterIndex,
           onSelect: (index: number) => {
+            if (index === this.filterIndex) {
+              return;
+            }
             this.filterIndex = index;
+            this.plans = [];
+            this.refresh();
           }
         })
           .padding({ left: 16, right: 16, top: 4, bottom: 4 })

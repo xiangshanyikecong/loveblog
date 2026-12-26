@@ -23,6 +23,7 @@ import { RecycleItem, RecycleList } from '../core/Models';
 import { Format } from '../core/Format';
 import {
   LoveEmptyState,
+  LoveErrorBanner,
   LoveErrorView,
   LoveLoadingView,
   LovePill,
@@ -48,29 +49,42 @@ struct RecycleBinPage {
   @State items: RecycleItem[] = [];
   @State total: number = 0;
 
+  private refreshSeq: number = 0;
+
   aboutToAppear(): void {
     this.refresh();
   }
 
   async refresh(): Promise<void> {
+    this.refreshSeq += 1;
+    const seq = this.refreshSeq;
+    const filterIndex = this.filterIndex;
     if (this.items.length === 0) {
       this.loading = true;
     }
     const query: QueryParam[] = [];
-    const type = RECYCLE_TYPES[this.filterIndex];
+    const type = RECYCLE_TYPES[filterIndex];
     if (type.length > 0) {
       query.push(new QueryParam('type', type));
     }
     try {
       const page = await AppEnv.getInstance().api.get<RecycleList>('/recycle-bin', query);
+      if (seq !== this.refreshSeq || filterIndex !== this.filterIndex) {
+        return;
+      }
       this.items = page.items;
       this.total = page.total;
       this.error = '';
     } catch (loadError) {
+      if (seq !== this.refreshSeq || filterIndex !== this.filterIndex) {
+        return;
+      }
       this.error = ApiError.describe(loadError as Object);
     } finally {
-      this.loading = false;
-      this.refreshing = false;
+      if (seq === this.refreshSeq && filterIndex === this.filterIndex) {
+        this.loading = false;
+        this.refreshing = false;
+      }
     }
   }
 
@@ -100,10 +114,12 @@ struct RecycleBinPage {
     try {
       await AppEnv.getInstance().api.postVoid(`/recycle-bin/${item.type}/${item.id}/restore`);
       this.message = '已恢复';
+      this.error = '';
       DataEvents.emit(item.type === 'article' ? 'articles' : (item.type === 'album' ? 'albums' : (item.type === 'moment' ? 'timeline' : (item.type === 'message' ? 'messages' : 'events'))));
       await this.refresh();
     } catch (error) {
       this.error = ApiError.describe(error as Object);
+      this.message = '';
     } finally {
       this.working = false;
     }
@@ -115,9 +131,11 @@ struct RecycleBinPage {
       try {
         await AppEnv.getInstance().api.delVoid(`/recycle-bin/${item.type}/${item.id}`);
         this.message = '已彻底删除';
+        this.error = '';
         await this.refresh();
       } catch (error) {
         this.error = ApiError.describe(error as Object);
+        this.message = '';
       } finally {
         this.working = false;
       }
@@ -130,9 +148,11 @@ struct RecycleBinPage {
       try {
         await AppEnv.getInstance().api.delVoid('/recycle-bin');
         this.message = '回收站已清空';
+        this.error = '';
         await this.refresh();
       } catch (error) {
         this.error = ApiError.describe(error as Object);
+        this.message = '';
       } finally {
         this.working = false;
       }
@@ -167,50 +187,55 @@ struct RecycleBinPage {
               this.refresh();
             }
           })
-        } else if (this.items.length === 0) {
-          LoveEmptyState({ icon: '🗑', title: '回收站是空的', message: '删除的内容会暂存在这里。' })
         } else {
-          ForEach(this.items, (item: RecycleItem) => {
-            LoveSoftCard() {
-              Row({ space: 10 }) {
-                Column({ space: 5 }) {
-                  Row({ space: 6 }) {
-                    LovePill({ text: this.typeLabel(item.type), tone: this.typeTone(item.type) })
-                    Text(item.title)
-                      .fontSize(14)
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor($r('app.color.love_text'))
-                      .maxLines(2)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      .layoutWeight(1)
+          if (this.error.length > 0) {
+            LoveErrorBanner({ message: this.error })
+          }
+          if (this.items.length === 0) {
+            LoveEmptyState({ icon: '🗑', title: '回收站是空的', message: '删除的内容会暂存在这里。' })
+          } else {
+            ForEach(this.items, (item: RecycleItem) => {
+              LoveSoftCard() {
+                Row({ space: 10 }) {
+                  Column({ space: 5 }) {
+                    Row({ space: 6 }) {
+                      LovePill({ text: this.typeLabel(item.type), tone: this.typeTone(item.type) })
+                      Text(item.title)
+                        .fontSize(14)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor($r('app.color.love_text'))
+                        .maxLines(2)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .layoutWeight(1)
+                    }
+                    .width('100%')
+                    Text(`删除于 ${Format.formatDateTime(Format.parseServerDate(item.deleted_at) ?? Date.now())}`)
+                      .fontSize(11)
+                      .fontColor($r('app.color.love_secondary'))
                   }
-                  .width('100%')
-                  Text(`删除于 ${Format.formatDateTime(Format.parseServerDate(item.deleted_at) ?? Date.now())}`)
-                    .fontSize(11)
-                    .fontColor($r('app.color.love_secondary'))
+                  .alignItems(HorizontalAlign.Start)
+                  .layoutWeight(1)
+                  Column({ space: 8 }) {
+                    Text('恢复')
+                      .fontSize(13)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor($r('app.color.love_primary'))
+                      .onClick(() => {
+                        this.restore(item);
+                      })
+                    Text('彻底删除')
+                      .fontSize(12)
+                      .fontColor($r('app.color.love_rose'))
+                      .onClick(() => {
+                        this.purge(item);
+                      })
+                  }
+                  .alignItems(HorizontalAlign.End)
                 }
-                .alignItems(HorizontalAlign.Start)
-                .layoutWeight(1)
-                Column({ space: 8 }) {
-                  Text('恢复')
-                    .fontSize(13)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor($r('app.color.love_primary'))
-                    .onClick(() => {
-                      this.restore(item);
-                    })
-                  Text('彻底删除')
-                    .fontSize(12)
-                    .fontColor($r('app.color.love_rose'))
-                    .onClick(() => {
-                      this.purge(item);
-                    })
-                }
-                .alignItems(HorizontalAlign.End)
+                .width('100%')
               }
-              .width('100%')
-            }
-          }, (item: RecycleItem) => `${item.type}-${item.id}`)
+            }, (item: RecycleItem) => `${item.type}-${item.id}`)
+          }
         }
       }
       .width('100%')

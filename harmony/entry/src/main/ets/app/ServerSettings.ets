@@ -18,7 +18,7 @@
 import { preferences } from '@kit.ArkData';
 import BuildProfile from 'BuildProfile';
 import { common } from '@kit.AbilityKit';
-import { ServerAddress } from '../core/ServerAddress';
+import { ServerAddress } from '../core/Format';
 import { CookieJar } from './CookieJar';
 
 export class ServerSettings {
@@ -59,11 +59,8 @@ export class ServerSettings {
 
   static setAddress(raw: string): string {
     const normalized = ServerAddress.normalize(raw);
-    const previous = ServerSettings.apiBaseValue;
-    if (normalized.length > 0 && normalized !== previous) {
-      CookieJar.clear().catch(() => {
-        // Clearing a missing secure entry is harmless.
-      });
+    if (normalized.length > 0) {
+      CookieJar.switchAccount(normalized);
     }
     ServerSettings.apiBaseValue = normalized;
     if (ServerSettings.pref !== null) {

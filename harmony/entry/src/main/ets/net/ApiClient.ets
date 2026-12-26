@@ -17,7 +17,7 @@
 
 import { http } from '@kit.NetworkKit';
 import { util } from '@kit.ArkTS';
-import { ServerAddress } from '../core/ServerAddress';
+import { ServerAddress } from '../core/Format';
 import { ServerSettings } from '../app/ServerSettings';
 import { CookieJar } from '../app/CookieJar';
 import { Ids } from '../core/ChatCrypto';
@@ -168,17 +168,19 @@ export class ApiClient {
     }
   }
 
-  private absorbFromResponse(apiBase: string, response: http.HttpResponse): void {
-    if (apiBase.length === 0) {
+  private absorbFromResponse(apiBase: string, cookieEpoch: number, response: http.HttpResponse): void {
+    if (apiBase.length === 0 || cookieEpoch < 0) {
       return;
     }
     const headerText = JSON.stringify(response.header ?? {});
     const rawCookies = response.cookies ?? '';
-    CookieJar.absorb(apiBase, headerText, rawCookies);
+    CookieJar.absorb(apiBase, cookieEpoch, headerText, rawCookies);
   }
 
   private async executeRequest(method: string, path: string, options: ApiOptions): Promise<RawOutcome> {
     const apiBase = ServerSettings.apiBase;
+    const cookieEpoch = CookieJar.epochFor(apiBase);
+    const cookieHeader = CookieJar.headerFor(apiBase);
     const url = this.buildUrl(apiBase, path, options.query);
     const hasBody = options.body !== null || options.rawBody.length > 0;
     let payload: string | null = null;
@@ -188,7 +190,7 @@ export class ApiClient {
       payload = JSON.stringify(options.body);
     }
     const headers = this.buildHeaders(
-      CookieJar.header(),
+      cookieHeader,
       hasBody ? options.contentType : '',
       options.idempotencyKey,
       options.bootstrapToken,
@@ -208,7 +210,7 @@ export class ApiClient {
         httpOptions.extraData = payload;
       }
       const response = await client.request(url, httpOptions);
-      this.absorbFromResponse(apiBase, response);
+      this.absorbFromResponse(apiBase, cookieEpoch, response);
       const outcome = new RawOutcome();
       outcome.status = Number(response.responseCode);
       outcome.text = typeof response.result === 'string' ? response.result : JSON.stringify(response.result);
@@ -318,16 +320,15 @@ export class ApiClient {
 
   async getBinaryAbsolute(absoluteUrl: string, withAuth: boolean): Promise<ArrayBuffer> {
     const apiBase = ServerSettings.apiBase;
-    const headers = this.buildHeaders(withAuth ? CookieJar.header() : '', '', '', '', '', '*/*');
+    const sameServer = ServerAddress.origin(absoluteUrl) === ServerAddress.origin(apiBase);
+    const cookie = withAuth && sameServer ? CookieJar.headerFor(apiBase) : '';
+    const headers = this.buildHeaders(cookie, '', '', '', '', '*/*');
     const outcome = await this.perform('GET', absoluteUrl, headers, null, true, 60000);
     if (outcome.status < 200 || outcome.status >= 300) {
       throw ApiError.http(outcome.status, '');
     }
     if (outcome.bytes === null) {
       throw ApiError.decoding('empty binary response');
-    }
-    if (withAuth && apiBase.length > 0) {
-      // Media responses do not set cookies, nothing else to absorb here.
     }
     return outcome.bytes;
   }
@@ -366,6 +367,8 @@ export class ApiClient {
       throw ApiError.decoding('unsupported upload mime type');
     }
     const apiBase = ServerSettings.apiBase;
+    const cookieEpoch = CookieJar.epochFor(apiBase);
+    const cookieHeader = CookieJar.headerFor(apiBase);
     const url = this.buildUrl(apiBase, path, []);
     const boundary = `LoveJournal-${Ids.next()}`;
     const safeName = fileName.replace(/[\r\n"]/g, '_');
@@ -380,7 +383,7 @@ export class ApiClient {
     combined.set(bodyBytes, head.length);
     combined.set(tail, head.length + bodyBytes.length);
     const headers = this.buildHeaders(
-      CookieJar.header(),
+      cookieHeader,
       `multipart/form-data; boundary=${boundary}`,
       '',
       '',
@@ -398,7 +401,7 @@ export class ApiClient {
         usingCache: false
       };
       const response = await client.request(url, httpOptions);
-      this.absorbFromResponse(apiBase, response);
+      this.absorbFromResponse(apiBase, cookieEpoch, response);
       const status = Number(response.responseCode);
       const text = typeof response.result === 'string' ? response.result : '';
       if (status < 200 || status >= 300) {

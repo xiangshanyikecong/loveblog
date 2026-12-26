@@ -17,7 +17,7 @@
 
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { util } from '@kit.ArkTS';
-import { Base64 } from './Base64';
+import { Base64 } from './Format';
 
 export class CipherEnvelope {
   iv: string;

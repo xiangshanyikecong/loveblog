@@ -25,7 +25,7 @@ import {
   DrawState,
   Stroke,
   StrokeSeg
-} from '../core/MediaModels';
+} from '../core/Models';
 import {
   LoveErrorView,
   LoveLoadingView,
@@ -134,6 +134,9 @@ struct DrawGamePage {
   private tickTimer: number = -1;
   private emoteTimer: number = -1;
   private bannerTimer: number = -1;
+  private pendingPresenceOnline: string[] = [];
+  private hasPendingPresence: boolean = false;
+  private pendingPresenceEvents: Map<string, boolean> = new Map<string, boolean>();
 
   aboutToAppear(): void {
     const profile = AppEnv.getInstance().session.profile;
@@ -168,10 +171,15 @@ struct DrawGamePage {
     socket.onOpen = () => {
       this.connected = true;
       this.loading = false;
+      this.error = '';
       socket.sendFrame('SYNC_REQUEST', null);
     };
     socket.onClose = (code: number) => {
       this.connected = false;
+      if (code === 4401 || code === 4403) {
+        this.loading = false;
+        this.error = code === 4401 ? '登录状态已失效，请重新登录' : '没有权限访问该画板';
+      }
     };
     socket.onFrame = (frame: SocketFrame) => {
       this.handleFrame(frame);
@@ -208,6 +216,18 @@ struct DrawGamePage {
       this.partnerUid = aUid;
     } else if (this.partnerUid.length === 0) {
       this.partnerUid = aUid !== this.selfUid && aUid.length > 0 ? aUid : bUid;
+    }
+    if (this.partnerUid.length > 0 && (this.hasPendingPresence || this.pendingPresenceEvents.size > 0)) {
+      if (this.hasPendingPresence) {
+        this.partnerOnline = this.pendingPresenceOnline.includes(this.partnerUid);
+        this.pendingPresenceOnline = [];
+        this.hasPendingPresence = false;
+      }
+      const pending = this.pendingPresenceEvents.get(this.partnerUid);
+      if (pending !== undefined) {
+        this.partnerOnline = pending;
+      }
+      this.pendingPresenceEvents.clear();
     }
   }
 
@@ -351,15 +371,26 @@ struct DrawGamePage {
     }
     if (type === 'PRESENCE_SNAPSHOT') {
       const payload = frame.payload as PresenceSnapshotPayload | null;
-      if (payload !== null && payload.online !== undefined && this.partnerUid.length > 0) {
-        this.partnerOnline = payload.online.includes(this.partnerUid);
+      if (payload !== null && payload.online !== undefined) {
+        if (this.partnerUid.length > 0) {
+          this.partnerOnline = payload.online.includes(this.partnerUid);
+        } else {
+          this.pendingPresenceOnline = payload.online.slice();
+          this.hasPendingPresence = true;
+        }
       }
       return;
     }
     if (type === 'PRESENCE') {
       const payload = frame.payload as PresencePayload | null;
-      if (payload !== null && payload.uid !== undefined && payload.uid === this.partnerUid) {
-        this.partnerOnline = payload.online === true;
+      if (payload !== null && payload.uid !== undefined && payload.online !== undefined) {
+        if (this.partnerUid.length > 0) {
+          if (payload.uid === this.partnerUid) {
+            this.partnerOnline = payload.online === true;
+          }
+        } else {
+          this.pendingPresenceEvents.set(payload.uid, payload.online === true);
+        }
       }
       return;
     }
@@ -376,24 +407,24 @@ struct DrawGamePage {
   }
 
   private applyRemoteSegs(segs: StrokeSeg[]): void {
-    const sid = segs[0].sid;
-    const copy: StrokeSeg[] = [];
+    if (segs.length === 0) {
+      return;
+    }
     for (const seg of segs) {
-      copy.push(seg);
-    }
-    let found = false;
-    for (const stroke of this.strokes) {
-      if (stroke.sid === sid) {
-        for (const seg of copy) {
-          stroke.segs.push(seg);
+      let found: Stroke | null = null;
+      for (const stroke of this.strokes) {
+        if (stroke.sid === seg.sid) {
+          found = stroke;
+          break;
         }
-        found = true;
-        break;
       }
-    }
-    if (!found) {
-      const created: Stroke = { sid: sid, segs: copy };
-      this.strokes.push(created);
+      if (found !== null) {
+        found.segs.push(seg);
+      } else {
+        const segsList: StrokeSeg[] = [seg];
+        const created: Stroke = { sid: seg.sid, segs: segsList };
+        this.strokes.push(created);
+      }
     }
     this.rebuildSegments();
   }
@@ -834,6 +865,19 @@ struct DrawGamePage {
           }
           if (this.loading) {
             LoveLoadingView({ text: '连接画板中…' })
+          } else if (this.error.length > 0) {
+            LoveErrorView({
+              message: this.error,
+              onRetry: () => {
+                if (this.socket !== null) {
+                  this.socket.close();
+                  this.socket = null;
+                }
+                this.error = '';
+                this.loading = true;
+                this.connectSocket();
+              }
+            })
           } else {
             this.scoreHeader()
             this.wordCard()

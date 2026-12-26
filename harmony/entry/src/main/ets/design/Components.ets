@@ -187,6 +187,7 @@ export struct LoveTextField {
   @Prop multiline: boolean = false;
   @Prop minHeight: number = 46;
   @Prop numeric: boolean = false;
+  @Prop usable: boolean = true;
   onChange: (value: string) => void = () => {
   };
 
@@ -210,6 +211,8 @@ export struct LoveTextField {
       }
       if (this.multiline) {
         TextArea({ text: this.value, placeholder: this.placeholder })
+          .enabled(this.usable)
+          .opacity(this.usable ? 1 : 0.6)
           .fontSize(15)
           .fontColor($r('app.color.love_text'))
           .placeholderColor($r('app.color.love_secondary'))
@@ -223,6 +226,8 @@ export struct LoveTextField {
           })
       } else {
         TextInput({ text: this.value, placeholder: this.placeholder })
+          .enabled(this.usable)
+          .opacity(this.usable ? 1 : 0.6)
           .type(this.inputType())
           .fontSize(15)
           .fontColor($r('app.color.love_text'))

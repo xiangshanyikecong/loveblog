@@ -100,7 +100,8 @@ struct AlbumDetailPage {
   }
 
   private async sendComment(): Promise<void> {
-    const text = this.commentDraft.trim();
+    const draftAtSend = this.commentDraft;
+    const text = draftAtSend.trim();
     if (text.length === 0) {
       return;
     }
@@ -108,7 +109,9 @@ struct AlbumDetailPage {
     try {
       const body: CommentCreate = { content: text };
       await AppEnv.getInstance().api.post<CommentNode>(`/albums/${this.albId}/comments`, body);
-      this.commentDraft = '';
+      if (this.commentDraft === draftAtSend) {
+        this.commentDraft = '';
+      }
       await this.load();
       toast('评论已发送');
     } catch (commentError) {

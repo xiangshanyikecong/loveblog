@@ -272,6 +272,21 @@ def rekey_vault(
             detail=get_message("error.rekey_requires_all_entries"),
         )
 
+    def _normalized_utc(value: datetime) -> datetime:
+        if value.tzinfo is None:
+            return value
+        return value.astimezone(timezone.utc).replace(tzinfo=None)
+
+    for item in payload.entries:
+        entry = existing.get(item.vid)
+        if entry is None or item.expected_updated_at is None:
+            continue
+        if _normalized_utc(item.expected_updated_at) != _normalized_utc(entry.updated_at):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="vault entries changed during rekey; reload and retry",
+            )
+
     meta.salt = payload.salt
     meta.kdf = payload.kdf
     meta.kdf_hash = payload.kdf_hash

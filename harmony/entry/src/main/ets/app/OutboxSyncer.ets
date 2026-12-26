@@ -82,15 +82,9 @@ class PreferencesOutboxStorage implements OutboxStorage {
     }
   }
 
-  write(data: string): void {
-    try {
-      this.pref.putSync(PreferencesOutboxStorage.KEY, data);
-      this.pref.flush().catch(() => {
-        // The in-memory queue remains usable if flushing fails.
-      });
-    } catch (error) {
-      // Ignore write failures; the store keeps its memory copy.
-    }
+  async write(data: string): Promise<void> {
+    this.pref.putSync(PreferencesOutboxStorage.KEY, data);
+    await this.pref.flush();
   }
 }
 
@@ -139,15 +133,23 @@ export class OutboxSyncer {
     return `${ServerSettings.apiBase}|${profile.uid}`;
   }
 
-  enqueue(action: string, payload: string, idempotencyKey: string): boolean {
+  async enqueue(action: string, payload: string, idempotencyKey: string): Promise<boolean> {
     const scope = this.currentScope();
     if (scope === null) {
       return false;
     }
     this.store.claim(scope);
-    this.store.enqueue(action, payload, idempotencyKey);
+    try {
+      await this.store.enqueue(action, payload, idempotencyKey);
+    } catch (error) {
+      return false;
+    }
     this.drainIfNeeded();
     return true;
+  }
+
+  hasPending(action: string, payload: string): boolean {
+    return this.store.hasPendingResource(action, payload);
   }
 
   drainIfNeeded(): void {
@@ -166,20 +168,35 @@ export class OutboxSyncer {
   }
 
   private async drain(): Promise<void> {
+    const drainScope = this.currentScope();
+    if (drainScope === null) {
+      this.draining = false;
+      return;
+    }
+    const ownerValid = (): boolean => this.currentScope() === drainScope;
     try {
       const result: OutboxDrainResult = await this.store.drain(async (item: OutboxItem): Promise<void> => {
+        if (!ownerValid()) {
+          throw new Error('outbox owner changed');
+        }
         const route = this.routeFor(item.action);
         if (route === null) {
           throw new ApiError('decoding', `未知离线操作: ${item.action}`);
         }
         await this.api.requestVoidRaw(route.method, route.path, item.payload, item.idempotencyKey);
-      });
-      this.scheduleRetry();
-      if (result.flushedActions.length > 0) {
-        OutboxEvents.publish(result.flushedActions);
+      }, undefined, undefined, ownerValid);
+      if (ownerValid()) {
+        this.scheduleRetry();
+        if (result.flushedActions.length > 0) {
+          OutboxEvents.publish(result.flushedActions);
+        }
       }
     } finally {
       this.draining = false;
+      const currentScope = this.currentScope();
+      if (currentScope !== null && currentScope !== drainScope && this.store.pendingCount() > 0) {
+        this.drainIfNeeded();
+      }
     }
   }
 

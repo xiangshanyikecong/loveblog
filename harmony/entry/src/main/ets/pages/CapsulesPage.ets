@@ -205,11 +205,13 @@ struct CapsulesPage {
           })
         }
         .width('100%')
-        if (capsule.is_open && capsule.content !== null && capsule.content !== undefined) {
-          Text(capsule.content)
-            .fontSize(15)
-            .fontColor($r('app.color.love_text'))
-            .width('100%')
+        if (capsule.is_open) {
+          if (capsule.content !== null && capsule.content !== undefined && capsule.content.length > 0) {
+            Text(capsule.content)
+              .fontSize(15)
+              .fontColor($r('app.color.love_text'))
+              .width('100%')
+          }
         } else {
           Text(`将于 ${Format.formatDateTime(Format.parseServerDate(capsule.open_at) ?? Date.now())} 自动开启`)
             .fontSize(13)

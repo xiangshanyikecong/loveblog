@@ -20,7 +20,7 @@ import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { AppEnv } from '../app/AppEnv';
 import { ServerSettings } from '../app/ServerSettings';
-import { Base64 } from '../core/Base64';
+import { Base64 } from '../core/Format';
 import { UploadResult } from '../core/Models';
 
 const MAX_IMAGE_DIMENSION = 1600;
@@ -58,6 +58,8 @@ export class MediaService {
   private static pixelCache: Map<string, image.PixelMap> = new Map();
   private static pixelPending: Map<string, Promise<image.PixelMap | null>> = new Map();
   private static pixelOrder: string[] = [];
+  private static cacheGeneration: number = 0;
+  private static filePending: Map<string, Promise<string | null>> = new Map();
   private static readonly MAX_CACHED_PIXELS: number = 80;
 
   private static isServerUrl(url: string): boolean {
@@ -111,11 +113,18 @@ export class MediaService {
     if (pending !== undefined) {
       return pending;
     }
+    const generation = MediaService.cacheGeneration;
     const task = MediaService.fetchPixelMap(path, preferThumb);
     MediaService.pixelPending.set(cacheKey, task);
-    const result = await task;
-    MediaService.pixelPending.delete(cacheKey);
-    if (result !== null) {
+    let result: image.PixelMap | null = null;
+    try {
+      result = await task;
+    } finally {
+      if (MediaService.pixelPending.get(cacheKey) === task) {
+        MediaService.pixelPending.delete(cacheKey);
+      }
+    }
+    if (result !== null && generation === MediaService.cacheGeneration) {
       MediaService.cachePixel(cacheKey, result);
     }
     return result;
@@ -160,6 +169,7 @@ export class MediaService {
   }
 
   static evictPixelMapCache(): void {
+    MediaService.cacheGeneration += 1;
     MediaService.pixelCache.clear();
     MediaService.pixelPending.clear();
     MediaService.pixelOrder = [];
@@ -291,11 +301,43 @@ export class MediaService {
     } catch (error) {
       // Cache miss.
     }
+    const pending = MediaService.filePending.get(targetPath);
+    if (pending !== undefined) {
+      return pending;
+    }
+    const task = MediaService.downloadCacheFile(absoluteUrl, withAuth, targetPath);
+    MediaService.filePending.set(targetPath, task);
+    try {
+      return await task;
+    } finally {
+      if (MediaService.filePending.get(targetPath) === task) {
+        MediaService.filePending.delete(targetPath);
+      }
+    }
+  }
+
+  private static async downloadCacheFile(absoluteUrl: string, withAuth: boolean, targetPath: string): Promise<string | null> {
+    const tempPath = `${targetPath}.${Date.now()}.${Math.floor(Math.random() * 1000000)}.tmp`;
     try {
       const bytes = await AppEnv.getInstance().api.getBinaryAbsolute(absoluteUrl, withAuth);
-      await MediaService.writeFile(targetPath, bytes);
+      await MediaService.writeFile(tempPath, bytes);
+      try {
+        if (fileIo.accessSync(targetPath)) {
+          fileIo.unlinkSync(targetPath);
+        }
+      } catch (removeError) {
+        // Rename below still publishes the fresh file atomically.
+      }
+      fileIo.renameSync(tempPath, targetPath);
       return targetPath;
     } catch (error) {
+      try {
+        if (fileIo.accessSync(tempPath)) {
+          fileIo.unlinkSync(tempPath);
+        }
+      } catch (cleanupError) {
+        // Best-effort cleanup of the partial temporary file.
+      }
       return null;
     }
   }
@@ -303,7 +345,10 @@ export class MediaService {
   static async writeFile(targetPath: string, bytes: ArrayBuffer): Promise<void> {
     const file = fileIo.openSync(targetPath, fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
     try {
-      fileIo.writeSync(file.fd, bytes);
+      const written = fileIo.writeSync(file.fd, bytes);
+      if (written !== bytes.byteLength) {
+        throw new Error('incomplete file write');
+      }
     } finally {
       fileIo.closeSync(file);
     }

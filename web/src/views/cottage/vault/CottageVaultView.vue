@@ -443,7 +443,12 @@ async function doRekey() {
     const reEntries = [];
     for (const e of entries.value) {
       const enc = await encryptJSON(newKey, { title: e.title, body: e.body });
-      reEntries.push({ vid: e.vid, iv: enc.iv, ciphertext: enc.ciphertext });
+      reEntries.push({
+        vid: e.vid,
+        iv: enc.iv,
+        ciphertext: enc.ciphertext,
+        expected_updated_at: e.updated_at,
+      });
     }
     meta.value = await rekeyVault({
       salt,

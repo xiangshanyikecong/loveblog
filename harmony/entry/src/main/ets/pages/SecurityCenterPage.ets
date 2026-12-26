@@ -71,6 +71,7 @@ struct SecurityCenterPage {
   @State totpCode: string = '';
   @State totpError: string = '';
   @State recoveryCodes: string[] = [];
+  @State totpConfirming: boolean = false;
 
   @State showTotpDisable: boolean = false;
   @State disableCode: string = '';
@@ -204,18 +205,24 @@ struct SecurityCenterPage {
       this.totpError = '请输入 6 位验证码';
       return;
     }
+    if (this.totpConfirming) {
+      return;
+    }
     this.working = true;
+    this.totpConfirming = true;
     this.totpError = '';
     try {
       const body: TotpCodeBody = { code: code };
       const enabled = await AppEnv.getInstance().api.post<TotpEnabled>('/auth/totp/enable', body);
       this.recoveryCodes = enabled.recovery_codes;
       this.totpStage = 2;
+      this.showTotpSetup = true;
       await this.refresh();
     } catch (error) {
       this.totpError = ApiError.describe(error as Object);
     } finally {
       this.working = false;
+      this.totpConfirming = false;
     }
   }
 
@@ -334,6 +341,9 @@ struct SecurityCenterPage {
       title: '启用两步验证',
       sheetHeight: '86%',
       onClose: () => {
+        if (this.totpConfirming) {
+          return;
+        }
         this.showTotpSetup = false;
       }
     }) {
@@ -401,7 +411,11 @@ struct SecurityCenterPage {
           .borderRadius(12)
           LovePrimaryButton({
             title: '我已完成保存',
+            usable: !this.totpConfirming,
             onTap: () => {
+              if (this.totpConfirming) {
+                return;
+              }
               this.showTotpSetup = false;
             }
           })

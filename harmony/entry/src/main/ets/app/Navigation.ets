@@ -48,6 +48,7 @@ export class AppNav {
 
   static resetToRoot(): void {
     const state = router.getState();
+    router.clear();
     if (state !== undefined && state !== null && state.path === 'pages/Index') {
       return;
     }

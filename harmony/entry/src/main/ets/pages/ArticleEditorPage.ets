@@ -32,6 +32,7 @@ import { ArticleEditorParam } from '../core/Models';
 import { parseTags } from '../core/Format';
 import {
   LoveErrorBanner,
+  LoveErrorView,
   LoveLoadingView,
   LovePrimaryButton,
   LoveSecondaryButton,
@@ -47,6 +48,7 @@ import { toast } from '../design/Components';
 @Component
 struct ArticleEditorPage {
   @State loading: boolean = false;
+  @State detailLoaded: boolean = false;
   @State saving: boolean = false;
   @State error: string = '';
   @State titleDraft: string = '';
@@ -70,6 +72,10 @@ struct ArticleEditorPage {
   private isCoCreated: boolean = false;
   private partnerCanEdit: boolean = false;
   private hasRichBlocks: boolean = false;
+  private existingTags: string[] = [];
+  private tagsDirty: boolean = false;
+  private originalVisibility: string = '';
+  private visibilityDirty: boolean = false;
 
   aboutToAppear(): void {
     const raw = AppNav.params();
@@ -96,10 +102,12 @@ struct ArticleEditorPage {
 
   private async loadDetail(): Promise<void> {
     this.loading = true;
+    this.detailLoaded = false;
     this.error = '';
     try {
       const detail = await AppEnv.getInstance().api.get<ArticleDetail>(`/articles/${this.aid}`);
       this.applyDetail(detail);
+      this.detailLoaded = true;
     } catch (loadError) {
       this.error = ApiError.describe(loadError as Object);
     } finally {
@@ -122,13 +130,30 @@ struct ArticleEditorPage {
     }
     this.hasRichBlocks = rich;
     this.bodyDraft = parts.join('\n\n');
+    this.existingTags = detail.tags.slice();
     this.tagsDraft = detail.tags.join(', ');
+    this.tagsDirty = false;
     this.published = detail.status === 'Published';
-    this.visibilityIndex = detail.visibility === 'partners_only' ? 1 : 0;
+    this.originalVisibility = detail.visibility;
+    this.visibilityDirty = false;
+    if (detail.visibility === 'public') {
+      this.visibilityIndex = 0;
+    } else if (detail.visibility === 'partners_only') {
+      this.visibilityIndex = 1;
+    } else {
+      this.visibilityIndex = -1;
+    }
     this.version = detail.version;
     this.isEncrypted = detail.is_encrypted;
     this.isCoCreated = detail.is_co_created;
     this.partnerCanEdit = detail.partner_can_edit;
+  }
+
+  private resolvedVisibility(): string {
+    if (!this.visibilityDirty && this.originalVisibility.length > 0) {
+      return this.originalVisibility;
+    }
+    return this.visibilityIndex === 1 ? 'partners_only' : 'public';
   }
 
   private buildPayload(): ArticleUpsert {
@@ -144,8 +169,8 @@ struct ArticleEditorPage {
       is_encrypted: this.isEncrypted,
       is_co_created: this.isCoCreated,
       partner_can_edit: this.partnerCanEdit,
-      visibility: this.visibilityIndex === 1 ? 'partners_only' : 'public',
-      tags: parseTags(this.tagsDraft),
+      visibility: this.resolvedVisibility(),
+      tags: this.tagsDirty ? parseTags(this.tagsDraft) : this.existingTags.slice(),
       blocks: blocks
     };
     if (excerpt.length > 0) {
@@ -155,6 +180,10 @@ struct ArticleEditorPage {
   }
 
   private async save(forceOverwrite: boolean): Promise<void> {
+    if (this.aid.length > 0 && !this.detailLoaded) {
+      this.error = '文章详情尚未加载，请先重试加载';
+      return;
+    }
     const title = this.titleDraft.trim();
     const body = this.bodyDraft.trim();
     if (title.length === 0) {
@@ -347,6 +376,7 @@ struct ArticleEditorPage {
               placeholder: '旅行, 纪念日',
               onChange: (value: string) => {
                 this.tagsDraft = value;
+                this.tagsDirty = true;
               }
             })
             Text('可见范围')
@@ -359,8 +389,15 @@ struct ArticleEditorPage {
               selected: this.visibilityIndex,
               onSelect: (index: number) => {
                 this.visibilityIndex = index;
+                this.visibilityDirty = true;
               }
             })
+            if (this.visibilityIndex < 0) {
+              Text('当前为其他可见范围，未修改时保存将保持原设置；选择上方选项可更改。')
+                .fontSize(11)
+                .fontColor($r('app.color.love_secondary'))
+                .width('100%')
+            }
             Row() {
               Text('立即发布')
                 .fontSize(15)
@@ -430,6 +467,13 @@ struct ArticleEditorPage {
       PageHeader({ title: this.aid.length > 0 ? '编辑文章' : '写文章' })
       if (this.loading) {
         LoveLoadingView()
+      } else if (this.aid.length > 0 && !this.detailLoaded) {
+        LoveErrorView({
+          message: this.error.length > 0 ? this.error : '加载文章详情失败',
+          onRetry: () => {
+            this.loadDetail();
+          }
+        })
       } else {
         this.pageBody()
       }

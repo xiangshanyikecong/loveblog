@@ -886,6 +886,31 @@ class ContentProtectionRegressionTests(DatabaseTestCase):
         self.assertEqual(updated.visibility, ContentVisibility.password_protected)
         self.assertTrue(updated.requires_password)
 
+    def test_article_update_accepts_blocks_without_bid(self) -> None:
+        partner = self.create_user(username="article_blocks", role=UserRole.partner_a, nickname="Article Blocks")
+        created = create_article(
+            payload=ArticleCreateRequest(
+                title="Blocked article",
+                blocks=[{"block_type": "Paragraph", "content": "First draft"}],
+            ),
+            db=self.db,
+            current_user=partner,
+        )
+        updated = update_article(
+            aid=created.aid,
+            payload=ArticleCreateRequest(
+                title="Edited article",
+                blocks=[{"block_type": "Paragraph", "content": "Updated body"}],
+            ),
+            db=self.db,
+            current_user=partner,
+            response=Response(),
+            if_match=None,
+        )
+        self.assertEqual(updated.title, "Edited article")
+        self.assertEqual(len(updated.blocks), 1)
+        self.assertEqual(updated.blocks[0].content, "Updated body")
+
     def test_article_versions_keep_password_protection_data_but_hide_hash_in_response(self) -> None:
         partner = self.create_user(username="article_history", role=UserRole.partner_a, nickname="Article History")
         created = create_article(

@@ -38,7 +38,7 @@ import {
   PageHeader,
   SegmentTabs
 } from '../design/Components';
-import { confirmDialog } from '../design/Components';
+import { confirmDialog, toast } from '../design/Components';
 
 @Entry
 @Component
@@ -62,6 +62,7 @@ struct BoardMessagesPage {
 
   private outboxSub: number = -1;
   private dataSub: number = -1;
+  private editSession: number = 0;
 
   aboutToAppear(): void {
     const profile = AppEnv.getInstance().session.profile;
@@ -113,7 +114,8 @@ struct BoardMessagesPage {
   }
 
   private async send(): Promise<void> {
-    const text = this.draft.trim();
+    const draftAtSend = this.draft;
+    const text = draftAtSend.trim();
     if (text.length === 0 || this.sending) {
       return;
     }
@@ -127,16 +129,20 @@ struct BoardMessagesPage {
     try {
       const created = await AppEnv.getInstance().api.post<Message>('/messages', body, key);
       this.messages = this.messages.concat([created]);
-      this.draft = '';
+      if (this.draft === draftAtSend) {
+        this.draft = '';
+      }
       this.status = '已发送';
       DataEvents.emit('messages');
     } catch (sendError) {
       if (sendError instanceof ApiError && sendError.isTransport) {
-        if (AppEnv.getInstance().outbox.enqueue(ACTION_MESSAGE_CREATE, JSON.stringify(body), key)) {
-          this.draft = '';
+        if (await AppEnv.getInstance().outbox.enqueue(ACTION_MESSAGE_CREATE, JSON.stringify(body), key)) {
+          if (this.draft === draftAtSend) {
+            this.draft = '';
+          }
           this.status = '已离线暂存，将在恢复网络后自动发送';
         } else {
-          this.status = '登录状态异常，留言未保存，请稍后重试';
+          this.status = '离线暂存失败，留言未保存，请稍后重试';
         }
       } else {
         this.status = ApiError.describe(sendError as Object);
@@ -147,10 +153,12 @@ struct BoardMessagesPage {
   }
 
   private openEdit(message: Message): void {
+    this.editSession += 1;
     this.editId = message.msg_id;
     this.editDraft = message.content;
     this.editIsPublic = message.is_public;
     this.editError = '';
+    this.savingEdit = false;
     this.showEdit = true;
   }
 
@@ -184,6 +192,9 @@ struct BoardMessagesPage {
     }
     this.savingEdit = true;
     this.editError = '';
+    const session = this.editSession;
+    const draftAtSave = this.editDraft;
+    const isPublicAtSave = this.editIsPublic;
     try {
       const updated = await AppEnv.getInstance().api.patch<Message>(`/messages/${this.editId}`, patch);
       const next: Message[] = [];
@@ -191,13 +202,23 @@ struct BoardMessagesPage {
         next.push(item.msg_id === updated.msg_id ? updated : item);
       }
       this.messages = next;
-      this.status = '保存成功';
-      this.showEdit = false;
+      if (session === this.editSession) {
+        this.status = '保存成功';
+        if (this.editDraft === draftAtSave && this.editIsPublic === isPublicAtSave) {
+          this.showEdit = false;
+        } else {
+          toast('已保存，检测到新的修改尚未保存');
+        }
+      }
       DataEvents.emit('messages');
     } catch (saveError) {
-      this.editError = ApiError.describe(saveError as Object);
+      if (session === this.editSession) {
+        this.editError = ApiError.describe(saveError as Object);
+      }
     } finally {
-      this.savingEdit = false;
+      if (session === this.editSession) {
+        this.savingEdit = false;
+      }
     }
   }
 
@@ -229,7 +250,11 @@ struct BoardMessagesPage {
     ModalSheet({
       title: '编辑留言',
       onClose: () => {
+        if (this.savingEdit) {
+          return;
+        }
         this.showEdit = false;
+        this.editSession += 1;
       }
     }) {
       Column({ space: 12 }) {

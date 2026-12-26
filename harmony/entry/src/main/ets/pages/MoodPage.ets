@@ -92,8 +92,12 @@ struct MoodPage {
       this.loading = true;
     }
     try {
-      const todayData = await AppEnv.getInstance().api.get<TodayMoods>('/cottage/mood/today');
-      const now = Format.parts(Date.now());
+      const nowMs = Date.now();
+      const todayYmd = Format.todayString(nowMs);
+      const now = Format.parts(nowMs);
+      const todayData = await AppEnv.getInstance().api.get<TodayMoods>('/cottage/mood/today', [
+        new QueryParam('on', todayYmd)
+      ]);
       const calendar = await AppEnv.getInstance().api.get<MoodCalendar>('/cottage/mood/calendar', [
         new QueryParam('year', `${now.year}`),
         new QueryParam('month', `${now.month}`)
@@ -116,32 +120,47 @@ struct MoodPage {
       return;
     }
     const option = MOOD_OPTIONS[this.selectedMood];
+    const nowMs = Date.now();
     const body: MoodCreate = {
       mood: option.mood,
       emoji: option.emoji,
       note: optionalTrim(this.noteDraft),
-      mood_date: Format.todayString()
+      mood_date: Format.todayString(nowMs)
     };
     const key = Ids.next();
+    const payload = JSON.stringify(body);
+    const outbox = AppEnv.getInstance().outbox;
     this.saving = true;
     this.savingFailed = false;
     try {
-      await AppEnv.getInstance().api.post<Mood>('/cottage/mood', body, key);
-      this.message = '今天的心情已记录';
-      this.noteDraft = '';
-      await this.refresh();
-    } catch (saveError) {
-      if (saveError instanceof ApiError && saveError.isTransport) {
-        if (AppEnv.getInstance().outbox.enqueue(ACTION_MOOD_UPSERT, JSON.stringify(body), key)) {
-          this.message = '已离线暂存，将在恢复网络后自动同步';
+      if (outbox.hasPending(ACTION_MOOD_UPSERT, payload)) {
+        if (await outbox.enqueue(ACTION_MOOD_UPSERT, payload, key)) {
+          this.message = '心情更新已加入同步队列，将按顺序自动同步';
           this.noteDraft = '';
         } else {
-          this.message = '登录状态异常，心情未保存，请稍后重试';
+          this.message = '离线暂存失败，心情未保存，请稍后重试';
           this.savingFailed = true;
         }
-      } else {
-        this.message = ApiError.describe(saveError as Object);
-        this.savingFailed = true;
+        return;
+      }
+      try {
+        await AppEnv.getInstance().api.post<Mood>('/cottage/mood', body, key);
+        this.message = '今天的心情已记录';
+        this.noteDraft = '';
+        await this.refresh();
+      } catch (saveError) {
+        if (saveError instanceof ApiError && saveError.isTransport) {
+          if (await outbox.enqueue(ACTION_MOOD_UPSERT, payload, key)) {
+            this.message = '已离线暂存，将在恢复网络后自动同步';
+            this.noteDraft = '';
+          } else {
+            this.message = '离线暂存失败，心情未保存，请稍后重试';
+            this.savingFailed = true;
+          }
+        } else {
+          this.message = ApiError.describe(saveError as Object);
+          this.savingFailed = true;
+        }
       }
     } finally {
       this.saving = false;

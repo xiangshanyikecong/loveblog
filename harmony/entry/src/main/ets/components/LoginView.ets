@@ -48,6 +48,7 @@ export struct LoginView {
   @State showTotpField: boolean = false;
   @State loading: boolean = false;
   @State testingConnection: boolean = false;
+  @State addressLocked: boolean = false;
   @State connectionOk: string = '';
   @State error: string = '';
   @State showBootstrapEntry: boolean = false;
@@ -79,6 +80,10 @@ export struct LoginView {
 
   private validateAddress(raw: string): string | null {
     return ServerSettings.validateInput(raw);
+  }
+
+  private operationBusy(): boolean {
+    return this.loading || this.testingConnection || this.bootstrapSubmitting || this.recoverySubmitting;
   }
 
   private presentableLoginError(error: Object): string {
@@ -123,18 +128,23 @@ export struct LoginView {
   }
 
   private async testConnection(): Promise<void> {
-    const validation = this.validateAddress(this.serverAddress);
+    if (this.operationBusy()) {
+      return;
+    }
+    const candidate = this.serverAddress;
+    const validation = this.validateAddress(candidate);
     if (validation !== null) {
       this.error = validation;
       this.connectionOk = '';
       return;
     }
     this.testingConnection = true;
+    this.addressLocked = true;
     this.error = '';
     this.connectionOk = '';
     try {
-      const message = await AppEnv.getInstance().api.checkHealth(this.serverAddress);
-      ServerSettings.setAddress(this.serverAddress);
+      const message = await AppEnv.getInstance().api.checkHealth(candidate);
+      ServerSettings.setAddress(candidate);
       this.connectionOk = message;
       this.bootstrapCheckedFor = '';
       await this.checkBootstrapStatus(ServerSettings.displayAddress);
@@ -142,11 +152,16 @@ export struct LoginView {
       this.error = ApiError.describe(requestError as Object);
     } finally {
       this.testingConnection = false;
+      this.addressLocked = false;
     }
   }
 
   private async login(): Promise<void> {
-    const validation = this.validateAddress(this.serverAddress);
+    if (this.operationBusy()) {
+      return;
+    }
+    const candidate = this.serverAddress;
+    const validation = this.validateAddress(candidate);
     if (validation !== null) {
       this.error = validation;
       return;
@@ -156,8 +171,9 @@ export struct LoginView {
       return;
     }
     this.loading = true;
+    this.addressLocked = true;
     this.error = '';
-    ServerSettings.setAddress(this.serverAddress);
+    const operationBase = ServerSettings.setAddress(candidate);
     const request: LoginRequest = {
       username: this.username.trim(),
       password: this.password
@@ -166,31 +182,42 @@ export struct LoginView {
     if (code.length > 0) {
       request.totp_code = code;
     }
+    let stage: string = 'login';
     try {
       await AppEnv.getInstance().api.post<TokenResponse>('/auth/login', request);
-    } catch (loginError) {
-      if (loginError instanceof ApiError && loginError.kind === 'http' && loginError.status === 401 &&
-        loginError.detail === 'totp_required') {
-        this.showTotpField = true;
-        this.error = '该账号已启用两步验证，请输入 6 位验证码或恢复码';
-      } else {
-        this.error = this.presentableLoginError(loginError as Object);
+      stage = 'profile';
+      if (ServerSettings.apiBase !== operationBase) {
+        throw new Error('服务器地址已变化，请重新登录');
       }
-      this.loading = false;
-      return;
-    }
-    try {
       const profile = await AppEnv.getInstance().api.get<UserProfile>('/auth/me');
+      if (ServerSettings.apiBase !== operationBase) {
+        throw new Error('服务器地址已变化，请重新登录');
+      }
       await AppEnv.getInstance().session.handleLoginSuccess(profile);
-    } catch (profileError) {
-      await CookieJar.clear();
-      if (profileError instanceof ApiError && profileError.kind === 'http' && profileError.status === 401) {
-        this.error = '登录成功但会话未保持。若使用 http 自部署，请确认服务端 COOKIE_SECURE 未强制开启，且反代未误传 X-Forwarded-Proto: https';
+    } catch (loginError) {
+      if (stage === 'login') {
+        if (loginError instanceof ApiError && loginError.kind === 'http' && loginError.status === 401 &&
+          loginError.detail === 'totp_required') {
+          this.showTotpField = true;
+          this.error = '该账号已启用两步验证，请输入 6 位验证码或恢复码';
+        } else {
+          this.error = this.presentableLoginError(loginError as Object);
+        }
       } else {
-        this.error = ApiError.describe(profileError as Object);
+        try {
+          await CookieJar.clear();
+        } catch (clearError) {
+          // Report the original login failure.
+        }
+        if (loginError instanceof ApiError && loginError.kind === 'http' && loginError.status === 401) {
+          this.error = '登录成功但会话未保持。若使用 http 自部署，请确认服务端 COOKIE_SECURE 未强制开启，且反代未误传 X-Forwarded-Proto: https';
+        } else {
+          this.error = ApiError.describe(loginError as Object);
+        }
       }
     } finally {
       this.loading = false;
+      this.addressLocked = false;
     }
   }
 
@@ -215,6 +242,9 @@ export struct LoginView {
   }
 
   private async submitBootstrap(): Promise<void> {
+    if (this.operationBusy()) {
+      return;
+    }
     const validation = this.validateAddress(this.serverAddress);
     if (validation !== null) {
       this.bootstrapError = validation;
@@ -255,6 +285,7 @@ export struct LoginView {
       payload.love_start_date = isoStart;
     }
     this.bootstrapSubmitting = true;
+    this.addressLocked = true;
     this.bootstrapError = '';
     ServerSettings.setAddress(this.serverAddress);
     try {
@@ -271,10 +302,14 @@ export struct LoginView {
       this.bootstrapError = ApiError.describe(submitError as Object);
     } finally {
       this.bootstrapSubmitting = false;
+      this.addressLocked = false;
     }
   }
 
   private async submitRecovery(): Promise<void> {
+    if (this.operationBusy()) {
+      return;
+    }
     const validation = this.validateAddress(this.serverAddress);
     if (validation !== null) {
       this.recoveryError = validation;
@@ -293,6 +328,7 @@ export struct LoginView {
       new_password: this.recoveryPassword
     };
     this.recoverySubmitting = true;
+    this.addressLocked = true;
     this.recoveryError = '';
     ServerSettings.setAddress(this.serverAddress);
     try {
@@ -305,6 +341,7 @@ export struct LoginView {
       this.recoveryError = ApiError.describe(submitError as Object);
     } finally {
       this.recoverySubmitting = false;
+      this.addressLocked = false;
     }
   }
 
@@ -349,6 +386,7 @@ export struct LoginView {
             label: '服务器地址',
             value: this.serverAddress,
             placeholder: 'https://你的域名 或 http://192.168.1.5:8000',
+            usable: !this.addressLocked,
             onChange: (value: string) => {
               this.serverAddress = value;
               this.checkBootstrapStatus();

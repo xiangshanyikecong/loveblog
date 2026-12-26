@@ -71,6 +71,7 @@ class VaultRekeyEntry(BaseModel):
     vid: str = Field(min_length=1, max_length=36)
     iv: str = Field(min_length=8, max_length=64)
     ciphertext: str = Field(min_length=1, max_length=2_000_000)
+    expected_updated_at: datetime | None = None
 
 
 class VaultRekeyRequest(BaseModel):

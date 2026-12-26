@@ -187,6 +187,8 @@ struct TimelinePage {
 
   private outboxSub: number = -1;
   private dataSub: number = -1;
+  private composerSession: number = 0;
+  private commentSession: number = 0;
 
   aboutToAppear(): void {
     const profile = AppEnv.getInstance().session.profile;
@@ -239,12 +241,24 @@ struct TimelinePage {
     if (target === null) {
       return;
     }
+    const latest = this.findMoment(target.mid);
+    if (latest !== null) {
+      this.commentTarget = latest;
+    }
+  }
+
+  private findMoment(mid: string): Moment | null {
     for (const moment of this.moments) {
-      if (moment.mid === target.mid) {
-        this.commentTarget = moment;
-        return;
+      if (moment.mid === mid) {
+        return moment;
       }
     }
+    for (const moment of this.memories) {
+      if (moment.mid === mid) {
+        return moment;
+      }
+    }
+    return null;
   }
 
   async loadMemories(): Promise<void> {
@@ -264,10 +278,13 @@ struct TimelinePage {
   }
 
   private openComposer(): void {
+    this.composerSession += 1;
     this.draft = '';
     this.visibilityIndex = 0;
     this.draftMedia = [];
     this.composerError = '';
+    this.uploading = false;
+    this.posting = false;
     this.showComposer = true;
   }
 
@@ -275,31 +292,42 @@ struct TimelinePage {
     if (this.uploading) {
       return;
     }
+    const session = this.composerSession;
     const remaining = 9 - this.draftMedia.length;
     if (remaining <= 0) {
       this.composerError = '最多添加 9 张图片';
       return;
     }
     const picked: PickedImage[] = await MediaService.pickImages(remaining);
-    if (picked.length === 0) {
+    if (picked.length === 0 || session !== this.composerSession || !this.showComposer) {
       return;
     }
     this.uploading = true;
     this.composerError = '';
     try {
       for (const image of picked) {
+        if (session !== this.composerSession || !this.showComposer) {
+          break;
+        }
         if (this.draftMedia.length >= 9) {
           break;
         }
         const uploaded = await MediaService.uploadImage(image.bytes, '/uploads/timeline');
+        if (session !== this.composerSession || !this.showComposer) {
+          break;
+        }
         const next = this.draftMedia.slice();
         next.push(uploaded.url);
         this.draftMedia = next;
       }
     } catch (uploadError) {
-      this.composerError = ApiError.describe(uploadError as Object);
+      if (session === this.composerSession && this.showComposer) {
+        this.composerError = ApiError.describe(uploadError as Object);
+      }
     } finally {
-      this.uploading = false;
+      if (session === this.composerSession) {
+        this.uploading = false;
+      }
     }
   }
 
@@ -319,68 +347,90 @@ struct TimelinePage {
       this.composerError = '写点什么或添加图片吧';
       return;
     }
+    if (this.posting) {
+      return;
+    }
     const body: MomentCreate = {
       content: content,
       media_urls: this.draftMedia.slice(),
       visibility: this.visibilityIndex === 1 ? 'Public' : 'PartnersOnly'
     };
     const key = Ids.next();
+    const session = this.composerSession;
     this.posting = true;
     this.composerError = '';
     try {
       await AppEnv.getInstance().api.post<Moment>('/timeline', body, key);
-      this.message = '已发布';
-      this.showComposer = false;
+      if (session === this.composerSession) {
+        this.message = '已发布';
+        this.showComposer = false;
+      }
       await this.refresh();
       DataEvents.emit('timeline');
     } catch (postError) {
       if (postError instanceof ApiError && postError.isTransport) {
-        if (AppEnv.getInstance().outbox.enqueue(ACTION_MOMENT_CREATE, JSON.stringify(body), key)) {
-          this.message = '已离线保存，将在恢复网络后自动发布';
-          this.showComposer = false;
+        if (await AppEnv.getInstance().outbox.enqueue(ACTION_MOMENT_CREATE, JSON.stringify(body), key)) {
+          if (session === this.composerSession) {
+            this.message = '已离线保存，将在恢复网络后自动发布';
+            this.showComposer = false;
+          }
           DataEvents.emit('timeline');
-        } else {
-          this.composerError = '登录状态异常，动态未保存，请稍后重试';
+        } else if (session === this.composerSession) {
+          this.composerError = '离线暂存失败，动态未保存，请稍后重试';
         }
-      } else {
+      } else if (session === this.composerSession) {
         this.composerError = ApiError.describe(postError as Object);
       }
     } finally {
-      this.posting = false;
+      if (session === this.composerSession) {
+        this.posting = false;
+      }
     }
   }
 
   private openComments(mid: string): void {
-    for (const moment of this.moments) {
-      if (moment.mid === mid) {
-        this.commentTarget = moment;
-        this.commentDraft = '';
-        this.showComments = true;
-        return;
-      }
+    const target = this.findMoment(mid);
+    if (target === null) {
+      toast('找不到这条动态，请刷新后重试');
+      return;
     }
+    this.commentSession += 1;
+    this.commentTarget = target;
+    this.commentDraft = '';
+    this.commentSending = false;
+    this.showComments = true;
   }
 
   private async sendComment(): Promise<void> {
     const target = this.commentTarget;
-    if (target === null) {
+    if (target === null || this.commentSending) {
       return;
     }
-    const text = this.commentDraft.trim();
+    const draftAtSend = this.commentDraft;
+    const text = draftAtSend.trim();
     if (text.length === 0) {
       return;
     }
+    const session = this.commentSession;
     this.commentSending = true;
     try {
       const body: CommentCreate = { content: text };
       await AppEnv.getInstance().api.post<CommentNode>(`/timeline/${target.mid}/comments`, body);
-      this.commentDraft = '';
+      if (session === this.commentSession && this.commentDraft === draftAtSend) {
+        this.commentDraft = '';
+      }
       await this.refresh();
-      toast('评论已发送');
+      if (session === this.commentSession) {
+        toast('评论已发送');
+      }
     } catch (commentError) {
-      toast(ApiError.describe(commentError as Object));
+      if (session === this.commentSession) {
+        toast(ApiError.describe(commentError as Object));
+      }
     } finally {
-      this.commentSending = false;
+      if (session === this.commentSession) {
+        this.commentSending = false;
+      }
     }
   }
 
@@ -403,8 +453,12 @@ struct TimelinePage {
     ModalSheet({
       title: '评论',
       onClose: () => {
+        if (this.commentSending) {
+          return;
+        }
         this.showComments = false;
         this.commentTarget = null;
+        this.commentSession += 1;
       }
     }) {
       Column({ space: 12 }) {
@@ -480,7 +534,11 @@ struct TimelinePage {
     ModalSheet({
       title: '发布动态',
       onClose: () => {
+        if (this.uploading || this.posting) {
+          return;
+        }
         this.showComposer = false;
+        this.composerSession += 1;
       }
     }) {
       Column({ space: 12 }) {

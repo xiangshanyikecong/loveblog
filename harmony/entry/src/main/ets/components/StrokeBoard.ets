@@ -16,7 +16,7 @@
  */
 
 import { Ids } from '../core/ChatCrypto';
-import { StrokeSeg } from '../core/MediaModels';
+import { StrokeSeg } from '../core/Models';
 
 export const STROKE_BOARD_WIDTH: number = 320;
 export const STROKE_BOARD_HEIGHT: number = 200;
@@ -51,7 +51,7 @@ export struct StrokeBoard {
   @Prop eraser: boolean = false;
   @Prop readOnlyLabel: string = '';
   @Prop @Watch('onCursorChanged') cursorX: number = -1;
-  @Prop cursorY: number = -1;
+  @Prop @Watch('onCursorChanged') cursorY: number = -1;
   bridge: StrokeBoardBridge | null = null;
   onBatch: (segs: StrokeSeg[]) => void = () => {
   };

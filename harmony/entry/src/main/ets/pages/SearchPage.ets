@@ -60,6 +60,8 @@ struct SearchPage {
   @State semantic: SemanticResultView[] = [];
   @State indexedCount: number = 0;
 
+  private searchSeq: number = 0;
+
   aboutToAppear(): void {
     this.loadAiStatus();
   }
@@ -78,12 +80,18 @@ struct SearchPage {
     if (trimmed.length === 0) {
       return;
     }
+    this.searchSeq += 1;
+    const seq = this.searchSeq;
+    const mode = this.mode;
     this.loading = true;
     this.error = '';
     try {
-      if (this.mode === 1 && this.aiSupported) {
+      if (mode === 1 && this.aiSupported) {
         const body: SemanticSearchRequest = { query: trimmed, top_k: 5 };
         const response = await AppEnv.getInstance().api.post<SemanticSearchResponse>('/ai/article/search', body);
+        if (seq !== this.searchSeq) {
+          return;
+        }
         const mapped: SemanticResultView[] = [];
         for (const item of response.results) {
           mapped.push({
@@ -102,26 +110,38 @@ struct SearchPage {
           new QueryParam('page', '1'),
           new QueryParam('page_size', '20')
         ]);
+        if (seq !== this.searchSeq) {
+          return;
+        }
         this.results = response.items;
         this.total = response.total;
         this.searched = true;
       }
     } catch (searchError) {
+      if (seq !== this.searchSeq) {
+        return;
+      }
       if (searchError instanceof ApiError && searchError.kind === 'http' && searchError.status === 503) {
         this.error = '此实例未启用 AI 辅助功能';
       } else {
         this.error = ApiError.describe(searchError as Object);
       }
     } finally {
-      this.loading = false;
+      if (seq === this.searchSeq) {
+        this.loading = false;
+      }
     }
   }
 
   private resetSearch(): void {
+    this.searchSeq += 1;
+    this.loading = false;
     this.query = '';
     this.searched = false;
     this.results = [];
     this.semantic = [];
+    this.total = 0;
+    this.indexedCount = 0;
     this.error = '';
   }
 
@@ -297,6 +317,8 @@ struct SearchPage {
           onSelect: (index: number) => {
             this.mode = index;
             this.error = '';
+            this.searchSeq += 1;
+            this.loading = false;
             if (this.searched) {
               this.search();
             }

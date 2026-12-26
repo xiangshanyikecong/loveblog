@@ -30,7 +30,7 @@ import {
   Stroke,
   StrokeDocument,
   StrokeSeg
-} from '../core/MediaModels';
+} from '../core/Models';
 import {
   StrokeBoard,
   StrokeBoardBridge
@@ -108,6 +108,7 @@ struct CanvasBoardPage {
 
   private socket: CottageSocket | null = null;
   private strokes: Stroke[] = [];
+  private localPendingSids: string[] = [];
   private bridge: StrokeBoardBridge = new StrokeBoardBridge();
   private lastCursorSentAt: number = 0;
   private playbackStrokes: Stroke[] = [];
@@ -122,13 +123,13 @@ struct CanvasBoardPage {
   }
 
   aboutToDisappear(): void {
+    this.closeViewer();
     if (this.socket !== null) {
       const leave: OutgoingCursorPayload = { x: -1, y: -1, leave: true };
       this.socket.sendFrame('CURSOR', leave);
       this.socket.close();
       this.socket = null;
     }
-    this.stopPlayback();
     if (this.messageTimer !== -1) {
       clearTimeout(this.messageTimer);
       this.messageTimer = -1;
@@ -155,6 +156,11 @@ struct CanvasBoardPage {
     this.socket = socket;
   }
 
+  private canEdit(): boolean {
+    const socket = this.socket;
+    return this.connected && socket !== null && socket.isConnected();
+  }
+
   private showMessage(text: string, durationMs: number = 3500): void {
     this.message = text;
     if (this.messageTimer !== -1) {
@@ -174,7 +180,7 @@ struct CanvasBoardPage {
     if (type === 'STROKE') {
       const payload = frame.payload as StrokeFramePayload | null;
       if (payload !== null && payload.segs !== undefined && payload.segs.length > 0) {
-        this.applySegs(payload.segs);
+        this.applySegs(payload.segs, false);
       }
       return;
     }
@@ -183,14 +189,18 @@ struct CanvasBoardPage {
       const sid = payload !== null && payload.sid !== undefined ? payload.sid : '';
       if (sid.length > 0) {
         this.strokes = this.strokes.filter((stroke: Stroke): boolean => stroke.sid !== sid);
+        this.localPendingSids = this.localPendingSids.filter((pendingSid: string): boolean => pendingSid !== sid);
       } else if (this.strokes.length > 0) {
+        const removed = this.strokes[this.strokes.length - 1];
         this.strokes.pop();
+        this.localPendingSids = this.localPendingSids.filter((pendingSid: string): boolean => pendingSid !== removed.sid);
       }
       this.rebuildSegments();
       return;
     }
     if (type === 'CLEAR') {
       this.strokes = [];
+      this.localPendingSids = [];
       this.displaySegments = [];
       return;
     }
@@ -230,34 +240,45 @@ struct CanvasBoardPage {
       remoteIds.push(stroke.sid);
       merged.push(stroke);
     }
+    const existingIds: string[] = [];
     for (const local of this.strokes) {
-      if (!remoteIds.includes(local.sid)) {
+      existingIds.push(local.sid);
+      if (!this.localPendingSids.includes(local.sid)) {
+        continue;
+      }
+      if (remoteIds.includes(local.sid)) {
+        this.localPendingSids = this.localPendingSids.filter((sid: string): boolean => sid !== local.sid);
+      } else {
         merged.push(local);
       }
     }
+    this.localPendingSids = this.localPendingSids.filter((sid: string): boolean => existingIds.includes(sid));
     this.strokes = merged;
     this.rebuildSegments();
   }
 
-  private applySegs(segs: StrokeSeg[]): void {
-    const sid = segs[0].sid;
-    const copy: StrokeSeg[] = [];
+  private applySegs(segs: StrokeSeg[], local: boolean): void {
+    if (segs.length === 0) {
+      return;
+    }
     for (const seg of segs) {
-      copy.push(seg);
-    }
-    let found = false;
-    for (const stroke of this.strokes) {
-      if (stroke.sid === sid) {
-        for (const seg of copy) {
-          stroke.segs.push(seg);
+      let found: Stroke | null = null;
+      for (const stroke of this.strokes) {
+        if (stroke.sid === seg.sid) {
+          found = stroke;
+          break;
         }
-        found = true;
-        break;
       }
-    }
-    if (!found) {
-      const created: Stroke = { sid: sid, segs: copy };
-      this.strokes.push(created);
+      if (found !== null) {
+        found.segs.push(seg);
+      } else {
+        const segsList: StrokeSeg[] = [seg];
+        const created: Stroke = { sid: seg.sid, segs: segsList };
+        this.strokes.push(created);
+      }
+      if (local && !this.localPendingSids.includes(seg.sid)) {
+        this.localPendingSids.push(seg.sid);
+      }
     }
     this.rebuildSegments();
   }
@@ -266,11 +287,16 @@ struct CanvasBoardPage {
     if (segs.length === 0) {
       return;
     }
-    this.applySegs(segs);
-    const payload: StrokeFramePayload = { segs: segs };
-    if (this.socket !== null) {
-      this.socket.sendFrame('STROKE', payload);
+    const socket = this.socket;
+    if (!this.canEdit() || socket === null) {
+      return;
     }
+    const payload: StrokeFramePayload = { segs: segs };
+    if (!socket.sendFrame('STROKE', payload)) {
+      this.showMessage('连接已断开，画笔未能发送');
+      return;
+    }
+    this.applySegs(segs, true);
   }
 
   private handleLocalCursor(x: number, y: number, leave: boolean): void {
@@ -315,21 +341,35 @@ struct CanvasBoardPage {
     if (this.strokes.length === 0) {
       return;
     }
-    const last = this.strokes[this.strokes.length - 1];
-    this.strokes.pop();
-    this.rebuildSegments();
-    const payload: UndoFramePayload = { sid: last.sid };
-    if (this.socket !== null) {
-      this.socket.sendFrame('UNDO', payload);
+    const socket = this.socket;
+    if (!this.canEdit() || socket === null) {
+      this.showMessage('连接已断开，暂时无法撤销');
+      return;
     }
+    const last = this.strokes[this.strokes.length - 1];
+    const payload: UndoFramePayload = { sid: last.sid };
+    if (!socket.sendFrame('UNDO', payload)) {
+      this.showMessage('连接已断开，撤销未发送');
+      return;
+    }
+    this.strokes.pop();
+    this.localPendingSids = this.localPendingSids.filter((sid: string): boolean => sid !== last.sid);
+    this.rebuildSegments();
   }
 
   private clearAll(): void {
-    this.strokes = [];
-    this.displaySegments = [];
-    if (this.socket !== null) {
-      this.socket.sendFrame('CLEAR', null);
+    const socket = this.socket;
+    if (!this.canEdit() || socket === null) {
+      this.showMessage('连接已断开，暂时无法清空画板');
+      return;
     }
+    if (!socket.sendFrame('CLEAR', null)) {
+      this.showMessage('连接已断开，清空未发送');
+      return;
+    }
+    this.strokes = [];
+    this.localPendingSids = [];
+    this.displaySegments = [];
   }
 
   private openSaveSheet(): void {
@@ -445,6 +485,7 @@ struct CanvasBoardPage {
     this.viewerGeneration += 1;
     this.stopPlayback();
     this.viewing = null;
+    this.viewerLoading = false;
     this.viewerError = '';
     this.playbackStrokes = [];
     this.playbackSegments = [];
@@ -769,7 +810,8 @@ struct CanvasBoardPage {
             Column() {
               StrokeBoard({
                 segments: this.displaySegments,
-                canPaint: true,
+                canPaint: this.canEdit(),
+                readOnlyLabel: this.canEdit() ? '' : '画板未连接，暂不可编辑',
                 brushColor: this.brushColor,
                 brushSize: this.brushSize,
                 eraser: this.eraser,
@@ -843,6 +885,7 @@ struct CanvasBoardPage {
                     .backgroundColor(Color.Transparent)
                     .border({ width: 1, color: $r('app.color.love_outline') })
                     .height(34)
+                    .enabled(this.canEdit())
                     .onClick(() => {
                       this.undo();
                     })
@@ -852,6 +895,7 @@ struct CanvasBoardPage {
                     .backgroundColor(Color.Transparent)
                     .border({ width: 1, color: $r('app.color.love_outline') })
                     .height(34)
+                    .enabled(this.canEdit())
                     .onClick(() => {
                       confirmDialog('清空画板', '确定清空双方共享的画板吗？', () => {
                         this.clearAll();

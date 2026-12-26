@@ -37,7 +37,7 @@ import {
   SongUrl,
   ToplistItem,
   ToplistList
-} from '../core/MediaModels';
+} from '../core/Models';
 import {
   LoveEmptyState,
   LoveErrorBanner,
@@ -129,6 +129,7 @@ struct ListenPage {
   @State lyricLines: SongLyricView[] = [];
   @State currentLyricIndex: number = 0;
   @State loginPanelForced: boolean = false;
+  @State neteaseLoggedIn: boolean = false;
   @State cookieDraft: string = '';
   @State importingCookie: boolean = false;
 
@@ -154,24 +155,30 @@ struct ListenPage {
   private retryTimer: number = -1;
   private stateGeneration: number = 0;
   private loadGeneration: number = 0;
+  private active: boolean = false;
   private lastAppliedSeq: number = -1;
   private lastCurrent: ListenCurrent | null = null;
+  private lastCurrentReceivedAt: number = 0;
   private loadedSongId: string = '';
   private loadingSongId: string = '';
-  private pendingInitialSeek: number = -1;
+  private preparedSongId: string = '';
+  private durationSongId: string = '';
   private pendingPlayWhenReady: boolean = false;
   private sliderDragging: boolean = false;
   private stalledTicks: number = 0;
   private lastEnginePosition: number = -1;
+  private completedSyncTimer: number = -1;
+  private actionSyncTimer: number = -1;
   private urlCache: Map<string, SongUrlCacheEntry> = new Map<string, SongUrlCacheEntry>();
 
   aboutToAppear(): void {
+    this.active = true;
     const profile = AppEnv.getInstance().session.profile;
     this.selfUid = profile !== null ? profile.uid : '';
     this.setupEngine();
     this.connectSocket();
     this.heartbeatTimer = setInterval(() => {
-      if (this.socket !== null) {
+      if (this.active && this.socket !== null) {
         this.socket.sendFrame('HEARTBEAT', null);
       }
     }, 20000);
@@ -182,6 +189,17 @@ struct ListenPage {
   }
 
   aboutToDisappear(): void {
+    this.active = false;
+    this.stateGeneration += 1;
+    this.loadGeneration += 1;
+    this.resolving = false;
+    this.loadedSongId = '';
+    this.loadingSongId = '';
+    this.preparedSongId = '';
+    this.pendingPlayWhenReady = false;
+    this.playing = false;
+    this.lastCurrent = null;
+    this.lastCurrentReceivedAt = 0;
     if (this.heartbeatTimer !== -1) {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = -1;
@@ -194,6 +212,14 @@ struct ListenPage {
       clearTimeout(this.retryTimer);
       this.retryTimer = -1;
     }
+    if (this.completedSyncTimer !== -1) {
+      clearTimeout(this.completedSyncTimer);
+      this.completedSyncTimer = -1;
+    }
+    if (this.actionSyncTimer !== -1) {
+      clearTimeout(this.actionSyncTimer);
+      this.actionSyncTimer = -1;
+    }
     if (this.socket !== null) {
       this.socket.close();
       this.socket = null;
@@ -201,25 +227,53 @@ struct ListenPage {
     this.engine.release();
   }
 
+  private computeCurrentTarget(songId: string, current: ListenCurrent, receivedAt: number): number {
+    const elapsed = current.paused ? 0 : Math.max(0, Date.now() - receivedAt);
+    let target = current.position_ms + elapsed;
+    if (this.durationSongId === songId && this.durationMs > 0 && target > this.durationMs) {
+      target = this.durationMs;
+    }
+    return Math.max(0, target);
+  }
+
+  private isPreparedCurrentSong(): boolean {
+    return this.active && !this.resolving && this.currentSongId.length > 0 &&
+      this.loadedSongId === this.currentSongId && this.preparedSongId === this.currentSongId;
+  }
+
   private setupEngine(): void {
     this.engine.onPrepared = (preparedDuration: number) => {
+      if (!this.active) {
+        return;
+      }
+      const songId = this.loadingSongId.length > 0 ? this.loadingSongId : this.loadedSongId;
+      if (!this.resolving || songId.length === 0 || songId !== this.currentSongId ||
+        this.loadedSongId !== songId) {
+        return;
+      }
       this.resolving = false;
+      this.loadingSongId = '';
+      this.preparedSongId = songId;
       if (preparedDuration > 0) {
         this.durationMs = preparedDuration;
+        this.durationSongId = songId;
       }
-      let target = this.pendingInitialSeek;
-      this.pendingInitialSeek = -1;
-      if (target >= 0) {
-        if (this.durationMs > 0 && target > this.durationMs) {
-          target = this.durationMs;
-        }
-        this.positionMs = target;
-        if (!this.sliderDragging) {
-          this.sliderValue = target;
-        }
-        this.engine.seek(target);
+      const current = this.lastCurrent;
+      let target = Math.max(0, this.positionMs);
+      let shouldPlay = this.pendingPlayWhenReady;
+      if (current !== null && (current.song_id ?? '') === songId) {
+        target = this.computeCurrentTarget(songId, current, this.lastCurrentReceivedAt);
+        shouldPlay = !current.paused;
+        this.roomPaused = current.paused;
       }
-      if (this.pendingPlayWhenReady) {
+      this.pendingPlayWhenReady = shouldPlay;
+      this.positionMs = target;
+      if (!this.sliderDragging) {
+        this.sliderValue = target;
+      }
+      this.updateLyricIndex(target);
+      this.engine.seek(target);
+      if (shouldPlay) {
         this.pendingPlayWhenReady = false;
         this.engine.play();
         this.playing = true;
@@ -231,6 +285,9 @@ struct ListenPage {
       this.lastEnginePosition = -1;
     };
     this.engine.onTime = (ms: number) => {
+      if (!this.isPreparedCurrentSong()) {
+        return;
+      }
       this.positionMs = ms;
       if (!this.sliderDragging) {
         this.sliderValue = ms;
@@ -239,19 +296,34 @@ struct ListenPage {
       this.updateLyricIndex(ms);
     };
     this.engine.onCompleted = () => {
+      if (!this.isPreparedCurrentSong()) {
+        return;
+      }
       this.playing = false;
       const payload: NextPayload = { expected_song_id: this.currentSongId };
       if (this.socket !== null) {
         this.socket.sendFrame('NEXT', payload);
       }
-      setTimeout(() => {
-        this.loadState(false);
+      if (this.completedSyncTimer !== -1) {
+        clearTimeout(this.completedSyncTimer);
+      }
+      this.completedSyncTimer = setTimeout(() => {
+        this.completedSyncTimer = -1;
+        if (this.active) {
+          this.loadState(false);
+        }
       }, 250);
     };
     this.engine.onError = () => {
+      if (!this.active) {
+        return;
+      }
+      this.loadGeneration += 1;
       this.playing = false;
       this.resolving = false;
       this.loadedSongId = '';
+      this.loadingSongId = '';
+      this.preparedSongId = '';
       this.stalledTicks = 0;
       this.message = '播放失败，正在重新同步…';
       if (this.retryTimer !== -1) {
@@ -259,7 +331,9 @@ struct ListenPage {
       }
       this.retryTimer = setTimeout(() => {
         this.retryTimer = -1;
-        this.loadState(true);
+        if (this.active) {
+          this.loadState(true);
+        }
       }, 3000);
     };
   }
@@ -267,13 +341,21 @@ struct ListenPage {
   private connectSocket(): void {
     const socket = new CottageSocket(() => ServerSettings.webSocketUrl('/cottage/listen/ws'));
     socket.onOpen = () => {
+      if (!this.active) {
+        return;
+      }
       this.connected = true;
       this.loadState(true);
     };
     socket.onClose = (code: number) => {
-      this.connected = false;
+      if (this.active) {
+        this.connected = false;
+      }
     };
     socket.onFrame = (frame: SocketFrame) => {
+      if (!this.active) {
+        return;
+      }
       this.handleFrame(frame);
     };
     socket.connect();
@@ -282,20 +364,32 @@ struct ListenPage {
 
   private async start(): Promise<void> {
     await this.loadState(true);
-    this.loading = false;
+    if (this.active) {
+      this.loading = false;
+    }
   }
 
   private applyPartners(partners: ListenPartner[]): void {
     this.partners = partners;
+    let loggedIn = false;
+    for (const partner of partners) {
+      if (partner.user_uid === this.selfUid && partner.netease_logged_in) {
+        loggedIn = true;
+      }
+    }
+    this.neteaseLoggedIn = loggedIn;
   }
 
   private async loadState(force: boolean): Promise<void> {
+    if (!this.active) {
+      return;
+    }
     const generation = this.stateGeneration + 1;
     this.stateGeneration = generation;
     try {
       const state = await AppEnv.getInstance().api.get<ListenState>('/cottage/listen/state');
       const receivedAt = Date.now();
-      if (generation !== this.stateGeneration) {
+      if (!this.active || generation !== this.stateGeneration) {
         return;
       }
       if (!force && state.event_seq < this.lastAppliedSeq) {
@@ -308,27 +402,37 @@ struct ListenPage {
       if (state.current === null || state.current === undefined || state.current.song_id === null ||
         state.current.song_id === undefined || state.current.song_id.length === 0) {
         this.lastCurrent = null;
+        this.lastCurrentReceivedAt = 0;
         this.currentSongId = '';
         this.currentTitle = '';
         this.currentArtist = '';
         this.currentAlbum = '';
         this.currentCover = '';
+        this.durationMs = 0;
+        this.durationSongId = '';
+        this.loadGeneration += 1;
+        this.resolving = false;
+        this.loadedSongId = '';
+        this.loadingSongId = '';
+        this.preparedSongId = '';
+        this.pendingPlayWhenReady = false;
         this.roomPaused = true;
         this.playing = false;
         this.positionMs = 0;
         this.sliderValue = 0;
         this.engine.pause();
+        this.engine.release();
         return;
       }
       this.applyCurrent(state.current, false, receivedAt);
     } catch (loadError) {
-      if (generation === this.stateGeneration) {
+      if (this.active && generation === this.stateGeneration) {
         this.error = ApiError.describe(loadError as Object);
       }
     }
   }
 
-  private updateSongMeta(meta: SongMeta | null | undefined): void {
+  private updateSongMeta(songId: string, meta: SongMeta | null | undefined): void {
     if (meta === null || meta === undefined) {
       return;
     }
@@ -338,41 +442,59 @@ struct ListenPage {
     this.currentCover = meta.cover_url ?? '';
     if (meta.duration_ms !== null && meta.duration_ms !== undefined && meta.duration_ms > 0) {
       this.durationMs = meta.duration_ms;
+      this.durationSongId = songId;
     }
   }
 
   private applyCurrent(current: ListenCurrent, forceReload: boolean, serverReceivedAt: number = Date.now()): void {
+    if (!this.active) {
+      return;
+    }
     this.lastCurrent = current;
+    this.lastCurrentReceivedAt = serverReceivedAt;
     const songId = current.song_id ?? '';
     if (songId.length === 0) {
       return;
     }
-    this.updateSongMeta(current.song_meta);
-    const elapsed = current.paused ? 0 : Math.max(0, Date.now() - serverReceivedAt);
-    let target = current.position_ms + elapsed;
-    if (this.durationMs > 0 && target > this.durationMs) {
-      target = this.durationMs;
+    if (this.currentSongId !== songId) {
+      const hadOldEngineSong = this.loadedSongId.length > 0 || this.loadingSongId.length > 0 ||
+        this.preparedSongId.length > 0;
+      this.currentSongId = songId;
+      if (this.durationSongId !== songId) {
+        this.durationMs = 0;
+        this.durationSongId = '';
+      }
+      this.playing = false;
+      this.resolving = false;
+      this.pendingPlayWhenReady = false;
+      this.stalledTicks = 0;
+      this.lastEnginePosition = -1;
+      this.engine.pause();
+      if (hadOldEngineSong) {
+        this.engine.release();
+      }
+      this.loadedSongId = '';
+      this.loadingSongId = '';
+      this.preparedSongId = '';
+      this.loadGeneration += 1;
+      this.loadLyric(songId);
     }
     this.roomPaused = current.paused;
+    this.updateSongMeta(songId, current.song_meta);
+    const target = this.computeCurrentTarget(songId, current, serverReceivedAt);
     this.positionMs = target;
     this.updateLyricIndex(target);
     if (!this.sliderDragging) {
       this.sliderValue = target;
     }
-    if (this.currentSongId !== songId) {
-      this.currentSongId = songId;
-      this.loadLyric(songId);
-    }
     if (this.resolving && this.loadingSongId === songId) {
-      this.pendingInitialSeek = target;
       this.pendingPlayWhenReady = !current.paused;
       if (current.paused) {
         this.engine.pause();
       }
       return;
     }
-    if (this.loadedSongId === songId && !forceReload && !this.resolving) {
-      this.pendingInitialSeek = target;
+    if (this.loadedSongId === songId && this.preparedSongId === songId && !forceReload && !this.resolving) {
       this.pendingPlayWhenReady = !current.paused;
       if (current.paused) {
         this.engine.pause();
@@ -385,41 +507,58 @@ struct ListenPage {
         if (drift > 1500 || !this.engine.isPlaying()) {
           this.engine.seek(target);
         }
-        this.engine.play();
+        if (!this.engine.isPlaying()) {
+          this.engine.play();
+        }
         this.playing = true;
       }
       return;
     }
-    this.loadAndPlay(songId, current.song_meta, target, !current.paused);
+    this.loadAndPlay(songId, current.song_meta, !current.paused);
   }
 
-  private async loadAndPlay(songId: string, meta: SongMeta | null | undefined, targetPos: number, shouldPlay: boolean): Promise<void> {
+  private async loadAndPlay(songId: string, meta: SongMeta | null | undefined,
+    shouldPlay: boolean): Promise<void> {
+    if (!this.active) {
+      return;
+    }
     if (this.resolving && this.loadingSongId === songId) {
+      this.pendingPlayWhenReady = shouldPlay;
+      if (!shouldPlay) {
+        this.engine.pause();
+      }
       return;
     }
     this.loadGeneration += 1;
     const generation = this.loadGeneration;
+    this.engine.pause();
+    this.engine.release();
     this.loadingSongId = songId;
     this.resolving = true;
-    this.pendingInitialSeek = targetPos;
+    this.preparedSongId = '';
+    this.loadedSongId = '';
     this.pendingPlayWhenReady = shouldPlay;
     this.playing = false;
+    if (this.durationSongId !== songId) {
+      this.durationMs = 0;
+      this.durationSongId = '';
+    }
     if (meta !== null && meta !== undefined) {
-      this.updateSongMeta(meta);
+      this.updateSongMeta(songId, meta);
     }
     const url = await this.resolveSongUrl(songId);
-    if (generation !== this.loadGeneration) {
+    if (!this.active || generation !== this.loadGeneration) {
       return;
     }
     if (url.length === 0) {
       this.resolving = false;
       this.loadingSongId = '';
       this.loadedSongId = '';
+      this.preparedSongId = '';
       this.message = '该歌曲暂无可用音源，或需要登录网易云';
       return;
     }
     this.loadedSongId = songId;
-    this.loadingSongId = '';
     await this.engine.loadUrl(url);
   }
 
@@ -466,7 +605,7 @@ struct ListenPage {
     this.currentLyricIndex = 0;
     try {
       const lyric = await AppEnv.getInstance().api.get<SongLyric>(`/cottage/listen/songs/${songId}/lyric`);
-      if (this.currentSongId !== songId) {
+      if (!this.active || this.currentSongId !== songId) {
         return;
       }
       this.lyricKind = lyric.kind;
@@ -484,12 +623,12 @@ struct ListenPage {
       }
       this.lyricLines = view;
     } catch (error) {
-      if (this.currentSongId === songId) {
+      if (this.active && this.currentSongId === songId) {
         this.lyricKind = LYRIC_KIND_NONE;
         this.lyricLines = [];
       }
     } finally {
-      if (this.currentSongId === songId) {
+      if (this.active && this.currentSongId === songId) {
         this.lyricLoading = false;
       }
     }
@@ -532,11 +671,18 @@ struct ListenPage {
   }
 
   private onTick(): void {
-    const duration = this.engine.currentDurationMs();
-    if (duration > 0) {
-      this.durationMs = duration;
+    if (!this.active) {
+      return;
     }
-    if (this.engine.isPlaying()) {
+    const songReady = this.isPreparedCurrentSong();
+    if (songReady) {
+      const duration = this.engine.currentDurationMs();
+      if (duration > 0) {
+        this.durationMs = duration;
+        this.durationSongId = this.currentSongId;
+      }
+    }
+    if (songReady && this.engine.isPlaying()) {
       this.playing = true;
       this.stalledTicks = 0;
       const pos = this.engine.currentPositionMs();
@@ -549,8 +695,7 @@ struct ListenPage {
       return;
     }
     this.playing = false;
-    if (this.roomPaused || this.currentSongId.length === 0 || this.loadedSongId !== this.currentSongId ||
-      this.resolving) {
+    if (!songReady || this.roomPaused || this.currentSongId.length === 0 || this.resolving) {
       this.stalledTicks = 0;
       return;
     }
@@ -569,6 +714,9 @@ struct ListenPage {
   }
 
   private handleFrame(frame: SocketFrame): void {
+    if (!this.active) {
+      return;
+    }
     const type = frame.type;
     if (type === 'PING' || type === 'PONG') {
       return;
@@ -577,12 +725,14 @@ struct ListenPage {
       const payload = frame.payload as CookieExpiredPayload | null;
       if (payload !== null && payload.user_uid !== undefined && payload.user_uid === this.selfUid) {
         this.loginPanelForced = true;
+        this.neteaseLoggedIn = false;
       }
       this.loadState(true);
       return;
     }
     if (type === 'LOGIN_OK') {
       this.loginPanelForced = false;
+      this.neteaseLoggedIn = true;
       this.loadState(true);
       return;
     }
@@ -612,8 +762,14 @@ struct ListenPage {
   }
 
   private afterActionSync(): void {
-    setTimeout(() => {
-      this.loadState(true);
+    if (this.actionSyncTimer !== -1) {
+      clearTimeout(this.actionSyncTimer);
+    }
+    this.actionSyncTimer = setTimeout(() => {
+      this.actionSyncTimer = -1;
+      if (this.active) {
+        this.loadState(true);
+      }
     }, 250);
   }
 
@@ -631,7 +787,7 @@ struct ListenPage {
       if (this.socket !== null) {
         this.socket.sendFrame('PLAY', payload);
       }
-      if (this.loadedSongId !== this.currentSongId) {
+      if (!this.isPreparedCurrentSong()) {
         this.pendingPlayWhenReady = true;
         this.engine.play();
         this.playing = true;
@@ -663,7 +819,7 @@ struct ListenPage {
     if (this.currentAlbum.length > 0) {
       meta.album = this.currentAlbum;
     }
-    if (this.durationMs > 0) {
+    if (this.durationSongId === this.currentSongId && this.durationMs > 0) {
       meta.duration_ms = this.durationMs;
     }
     if (this.currentCover.length > 0) {
@@ -676,10 +832,14 @@ struct ListenPage {
     if (this.currentSongId.length === 0) {
       return;
     }
-    const clamped = Math.max(0, Math.min(positionMs, this.durationMs > 0 ? this.durationMs : positionMs));
+    const knownDuration = this.durationSongId === this.currentSongId && this.durationMs > 0
+      ? this.durationMs : positionMs;
+    const clamped = Math.max(0, Math.min(positionMs, knownDuration));
     this.positionMs = clamped;
     this.sliderValue = clamped;
-    this.engine.seek(clamped);
+    if (this.isPreparedCurrentSong()) {
+      this.engine.seek(clamped);
+    }
     const payload: PositionPayload = { position_ms: Math.round(clamped) };
     if (this.socket !== null) {
       this.socket.sendFrame('SEEK', payload);
@@ -750,11 +910,18 @@ struct ListenPage {
     try {
       const body: CookieImport = { cookie: value };
       await AppEnv.getInstance().api.postVoid('/cottage/listen/auth/import-cookie', body);
+      if (!this.active) {
+        return;
+      }
       this.cookieDraft = '';
       this.loginPanelForced = false;
+      this.neteaseLoggedIn = true;
       this.message = '网易云音乐已登录';
       await this.loadState(true);
     } catch (importError) {
+      if (!this.active) {
+        return;
+      }
       if (importError instanceof ApiError && importError.kind === 'http' && importError.status === 409) {
         this.loginPanelForced = true;
         this.message = 'Cookie 已失效，请重新导入';
@@ -856,7 +1023,12 @@ struct ListenPage {
       );
       this.searchResults = result.items;
     } catch (error) {
-      this.message = ApiError.describe(error as Object);
+      if (error instanceof ApiError && error.kind === 'http' && error.status === 409) {
+        this.loginPanelForced = true;
+        this.message = '网易云音乐未登录，请先导入 Cookie';
+      } else {
+        this.message = ApiError.describe(error as Object);
+      }
     } finally {
       this.searchLoading = false;
     }
@@ -1446,7 +1618,7 @@ struct ListenPage {
           } else {
             this.nowPlayingCard()
             this.lyricPanel()
-            if (this.loginPanelForced) {
+            if (!this.neteaseLoggedIn || this.loginPanelForced) {
               this.neteaseLoginCard()
             }
             this.libraryTabs()

@@ -194,23 +194,19 @@ struct PeriodPage {
     return detail;
   }
 
-  private periodEndMs(period: Period, avgPeriodDays: number): number {
-    const start = ymdToDate(period.start_date).getTime();
+  private periodEndMs(period: Period, todayStart: number): number {
     if (period.end_date !== null && period.end_date !== undefined && period.end_date.length > 0) {
       return ymdToDate(period.end_date).getTime();
     }
-    const today = Format.startOfDay(Date.now());
-    const estimate = start + Math.max(1, avgPeriodDays) * 86400000 - 1;
-    return Math.max(today, estimate);
+    return todayStart;
   }
 
   private buildCalendar(): CalendarCell[] {
-    const now = Format.parts(Date.now());
+    const nowMs = Date.now();
+    const now = Format.parts(nowMs);
     const firstWeekday = Format.firstWeekday(now.year, now.month);
     const days = Format.daysInMonth(now.year, now.month);
-    const todayStart = Format.startOfDay(Date.now());
-    const avgPeriodDays = this.summary !== null && this.summary.avg_period_days !== null &&
-      this.summary.avg_period_days !== undefined ? this.summary.avg_period_days : 5;
+    const todayStart = Format.startOfDay(nowMs);
     let predictedDayMs = -1;
     if (this.summary !== null && this.summary.predicted_next_start !== null &&
       this.summary.predicted_next_start !== undefined) {
@@ -232,7 +228,7 @@ struct PeriodPage {
       cell.isPredicted = predictedDayMs >= 0 && predictedDayMs === dayMs;
       for (const period of this.items) {
         const start = ymdToDate(period.start_date).getTime();
-        const end = this.periodEndMs(period, avgPeriodDays);
+        const end = this.periodEndMs(period, todayStart);
         if (dayMs >= start && dayMs <= end) {
           cell.isPeriod = true;
           break;

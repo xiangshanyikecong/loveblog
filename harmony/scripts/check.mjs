@@ -23,11 +23,198 @@ function fail(message) {
   errors.push(message);
 }
 
+function parseJson5(text) {
+  let index = 0;
+
+  function skipSpaceAndComments() {
+    while (index < text.length) {
+      const ch = text[index];
+      if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f' || ch === '\v' || ch === '\ufeff' || ch === '\u00a0') {
+        index += 1;
+        continue;
+      }
+      if (ch === '/' && text[index + 1] === '/') {
+        index += 2;
+        while (index < text.length && text[index] !== '\n' && text[index] !== '\r') index += 1;
+        continue;
+      }
+      if (ch === '/' && text[index + 1] === '*') {
+        const end = text.indexOf('*/', index + 2);
+        if (end < 0) throw new Error('unterminated block comment');
+        index = end + 2;
+        continue;
+      }
+      break;
+    }
+  }
+
+  function parseString() {
+    const quote = text[index];
+    index += 1;
+    let value = '';
+    while (index < text.length) {
+      const ch = text[index];
+      index += 1;
+      if (ch === quote) return value;
+      if (ch === '\n' || ch === '\r') throw new Error('unescaped newline in string');
+      if (ch !== '\\') {
+        value += ch;
+        continue;
+      }
+      if (index >= text.length) throw new Error('unterminated escape');
+      const escape = text[index];
+      index += 1;
+      if (escape === '\n' || escape === '\r') {
+        if (escape === '\r' && text[index] === '\n') index += 1;
+        continue;
+      }
+      const simple = { b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v', '0': '\0' };
+      if (Object.prototype.hasOwnProperty.call(simple, escape)) {
+        value += simple[escape];
+        continue;
+      }
+      if (escape === 'x') {
+        const hex = text.slice(index, index + 2);
+        if (!/^[0-9a-fA-F]{2}$/.test(hex)) throw new Error('invalid hex escape');
+        value += String.fromCharCode(parseInt(hex, 16));
+        index += 2;
+        continue;
+      }
+      if (escape === 'u') {
+        const hex = text.slice(index, index + 4);
+        if (!/^[0-9a-fA-F]{4}$/.test(hex)) throw new Error('invalid unicode escape');
+        value += String.fromCharCode(parseInt(hex, 16));
+        index += 4;
+        continue;
+      }
+      value += escape;
+    }
+    throw new Error('unterminated string');
+  }
+
+  function parseIdentifier() {
+    const match = /^[A-Za-z_$][A-Za-z0-9_$]*/.exec(text.slice(index));
+    if (match === null) throw new Error('invalid identifier');
+    index += match[0].length;
+    return match[0];
+  }
+
+  function parseNumber() {
+    const match = /^[+-]?(?:0[xX][0-9a-fA-F]+|Infinity|NaN|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)/.exec(text.slice(index));
+    if (match === null) throw new Error('invalid number');
+    index += match[0].length;
+    const token = match[0];
+    const unsigned = token.startsWith('+') || token.startsWith('-') ? token.slice(1) : token;
+    if (unsigned.startsWith('0x') || unsigned.startsWith('0X')) {
+      const sign = token.startsWith('-') ? -1 : 1;
+      return sign * parseInt(unsigned.slice(2), 16);
+    }
+    return Number(token);
+  }
+
+  function parseObject() {
+    index += 1;
+    const result = {};
+    skipSpaceAndComments();
+    if (text[index] === '}') {
+      index += 1;
+      return result;
+    }
+    while (index < text.length) {
+      skipSpaceAndComments();
+      let key;
+      if (text[index] === '"' || text[index] === "'") {
+        key = parseString();
+      } else {
+        key = parseIdentifier();
+      }
+      skipSpaceAndComments();
+      if (text[index] !== ':') throw new Error('expected colon');
+      index += 1;
+      const value = parseValue();
+      result[key] = value;
+      skipSpaceAndComments();
+      if (text[index] === '}') {
+        index += 1;
+        return result;
+      }
+      if (text[index] !== ',') throw new Error('expected comma or closing brace');
+      index += 1;
+      skipSpaceAndComments();
+      if (text[index] === '}') {
+        index += 1;
+        return result;
+      }
+    }
+    throw new Error('unterminated object');
+  }
+
+  function parseArray() {
+    index += 1;
+    const result = [];
+    skipSpaceAndComments();
+    if (text[index] === ']') {
+      index += 1;
+      return result;
+    }
+    while (index < text.length) {
+      const value = parseValue();
+      result.push(value);
+      skipSpaceAndComments();
+      if (text[index] === ']') {
+        index += 1;
+        return result;
+      }
+      if (text[index] !== ',') throw new Error('expected comma or closing bracket');
+      index += 1;
+      skipSpaceAndComments();
+      if (text[index] === ']') {
+        index += 1;
+        return result;
+      }
+    }
+    throw new Error('unterminated array');
+  }
+
+  function parseValue() {
+    skipSpaceAndComments();
+    const ch = text[index];
+    if (ch === '{') return parseObject();
+    if (ch === '[') return parseArray();
+    if (ch === '"' || ch === "'") return parseString();
+    if (ch === undefined) throw new Error('unexpected end of input');
+    const wordMatch = /^(?:true|false|null)\b/.exec(text.slice(index));
+    if (wordMatch !== null) {
+      index += wordMatch[0].length;
+      if (wordMatch[0] === 'true') return true;
+      if (wordMatch[0] === 'false') return false;
+      return null;
+    }
+    if (/^[+-.0-9]/.test(ch) || text.startsWith('Infinity', index) || text.startsWith('NaN', index)) {
+      return parseNumber();
+    }
+    throw new Error(`unexpected token at ${index}`);
+  }
+
+  const value = parseValue();
+  skipSpaceAndComments();
+  if (index !== text.length) throw new Error(`trailing data at ${index}`);
+  return value;
+}
+
 function validateJson(file) {
   try {
     JSON.parse(readFileSync(file, 'utf8'));
   } catch (error) {
     fail(`${relative(root, file)}: invalid JSON (${error.message})`);
+  }
+}
+
+function validateJson5(file) {
+  try {
+    parseJson5(readFileSync(file, 'utf8'));
+  } catch (error) {
+    fail(`${relative(root, file)}: invalid JSON5 (${error.message})`);
   }
 }
 
@@ -41,8 +228,10 @@ for (const dir of ['.', 'AppScope', 'entry', 'hvigor']) {
       if (stat.isDirectory()) {
         if (folder === root && ['tests', 'scripts', 'ios', 'server', 'web', 'Android'].includes(name)) continue;
         scan(full);
-      } else if (name.endsWith('.json') || name.endsWith('.json5')) {
+      } else if (name.endsWith('.json')) {
         validateJson(full);
+      } else if (name.endsWith('.json5')) {
+        validateJson5(full);
       }
     }
   };

@@ -27,7 +27,7 @@ import {
   LedgerSummary,
   LedgerUpsert,
   PayerBreakdown
-} from '../core/MediaModels';
+} from '../core/Models';
 import { Format } from '../core/Format';
 import { dateToYmd, formatYuan, optionalTrim, parseYuanToCents, ymdToDate } from '../core/Format';
 import {
@@ -77,39 +77,59 @@ struct LedgerPage {
   @State formError: string = '';
   @State saving: boolean = false;
 
+  private refreshRequestId: number = 0;
+  private loadMoreRequestId: number = 0;
+  private originalCategory: string | null = null;
+  private categoryModified: boolean = false;
+
   aboutToAppear(): void {
     const profile = AppEnv.getInstance().session.profile;
     this.selfUid = profile !== null ? profile.uid : '';
     this.refresh();
   }
 
-  private async fetchPage(page: number): Promise<LedgerPageResponse> {
+  private async fetchPage(page: number, monthKey: string): Promise<LedgerPageResponse> {
     return AppEnv.getInstance().api.get<LedgerPageResponse>('/cottage/ledger', [
-      new QueryParam('month', this.monthKey),
+      new QueryParam('month', monthKey),
       new QueryParam('page', `${page}`),
       new QueryParam('page_size', '30')
     ]);
   }
 
   async refresh(): Promise<void> {
+    const monthKey = this.monthKey;
+    this.refreshRequestId += 1;
+    const requestId = this.refreshRequestId;
+    this.loadMoreRequestId += 1;
+    this.loadingMore = false;
     if (this.entries.length === 0) {
       this.loading = true;
     }
     try {
       const summary = await AppEnv.getInstance().api.get<LedgerSummary>(
-        '/cottage/ledger/summary', [new QueryParam('month', this.monthKey)]
+        '/cottage/ledger/summary', [new QueryParam('month', monthKey)]
       );
-      const first = await this.fetchPage(1);
+      if (requestId !== this.refreshRequestId || monthKey !== this.monthKey) {
+        return;
+      }
+      const first = await this.fetchPage(1, monthKey);
+      if (requestId !== this.refreshRequestId || monthKey !== this.monthKey) {
+        return;
+      }
       this.summary = summary;
       this.entries = first.items;
       this.page = first.page;
       this.hasNext = first.has_next;
       this.error = '';
     } catch (loadError) {
-      this.error = ApiError.describe(loadError as Object);
+      if (requestId === this.refreshRequestId && monthKey === this.monthKey) {
+        this.error = ApiError.describe(loadError as Object);
+      }
     } finally {
-      this.loading = false;
-      this.refreshing = false;
+      if (requestId === this.refreshRequestId && monthKey === this.monthKey) {
+        this.loading = false;
+        this.refreshing = false;
+      }
     }
   }
 
@@ -117,9 +137,18 @@ struct LedgerPage {
     if (this.loadingMore || !this.hasNext) {
       return;
     }
+    const monthKey = this.monthKey;
+    const requestedPage = this.page + 1;
+    const refreshId = this.refreshRequestId;
+    this.loadMoreRequestId += 1;
+    const requestId = this.loadMoreRequestId;
     this.loadingMore = true;
     try {
-      const next = await this.fetchPage(this.page + 1);
+      const next = await this.fetchPage(requestedPage, monthKey);
+      if (monthKey !== this.monthKey || refreshId !== this.refreshRequestId ||
+        requestId !== this.loadMoreRequestId) {
+        return;
+      }
       const merged = this.entries.slice();
       for (const entry of next.items) {
         if (!merged.some((known: LedgerEntry): boolean => known.leid === entry.leid)) {
@@ -130,9 +159,14 @@ struct LedgerPage {
       this.page = next.page;
       this.hasNext = next.has_next;
     } catch (loadError) {
-      this.message = ApiError.describe(loadError as Object);
+      if (monthKey === this.monthKey && refreshId === this.refreshRequestId &&
+        requestId === this.loadMoreRequestId) {
+        this.message = ApiError.describe(loadError as Object);
+      }
     } finally {
-      this.loadingMore = false;
+      if (requestId === this.loadMoreRequestId) {
+        this.loadingMore = false;
+      }
     }
   }
 
@@ -145,17 +179,22 @@ struct LedgerPage {
     this.monthKey = Format.currentMonthKey(date.getTime());
     this.entries = [];
     this.summary = null;
+    this.page = 1;
+    this.hasNext = false;
+    this.loadingMore = false;
     this.refresh();
   }
 
   private openEditor(entry: LedgerEntry | null): void {
     this.formError = '';
+    this.categoryModified = false;
     if (entry === null) {
       this.editingId = '';
       this.titleDraft = '';
       this.amountDraft = '';
       this.noteDraft = '';
       this.categoryIndex = -1;
+      this.originalCategory = null;
       this.payerIndex = 0;
       this.splitIndex = 0;
       this.spentDate = ymdToDate(Format.todayString());
@@ -164,8 +203,9 @@ struct LedgerPage {
       this.titleDraft = entry.title;
       this.amountDraft = formatYuan(entry.amount_cents);
       this.noteDraft = entry.note ?? '';
-      this.categoryIndex = entry.category !== null && entry.category !== undefined
-        ? CATEGORY_KEYS.indexOf(entry.category) : -1;
+      this.originalCategory = entry.category !== null && entry.category !== undefined ? entry.category : null;
+      this.categoryIndex = this.originalCategory !== null
+        ? CATEGORY_KEYS.indexOf(this.originalCategory) : -1;
       this.payerIndex = entry.payer_uid === this.selfUid ? 0 : 1;
       this.splitIndex = entry.split_type === 'treat' ? 1 : (entry.split_type === 'owed_full' ? 2 : 0);
       this.spentDate = ymdToDate(entry.spent_on);
@@ -198,11 +238,17 @@ struct LedgerPage {
       this.formError = '请输入大于 0 且不超过 10,000,000 的金额（最多两位小数）';
       return;
     }
+    let category: string | null = null;
+    if (!this.categoryModified) {
+      category = this.originalCategory;
+    } else if (this.categoryIndex >= 0 && this.categoryIndex < CATEGORY_KEYS.length) {
+      category = CATEGORY_KEYS[this.categoryIndex];
+    }
     const body: LedgerUpsert = {
       title: title,
       amount_cents: cents,
       note: optionalTrim(this.noteDraft),
-      category: this.categoryIndex >= 0 ? CATEGORY_KEYS[this.categoryIndex] : null,
+      category: category,
       payer: this.payerIndex === 1 ? 'partner' : 'me',
       split_type: this.splitIndex === 1 ? 'treat' : (this.splitIndex === 2 ? 'owed_full' : 'aa'),
       spent_on: dateToYmd(this.spentDate)
@@ -289,6 +335,7 @@ struct LedgerPage {
               .border({ width: 1, color: $r('app.color.love_outline') })
               .borderRadius(16)
               .onClick(() => {
+                this.categoryModified = true;
                 this.categoryIndex = this.categoryIndex === index ? -1 : index;
               })
           }, (key: string) => key)
