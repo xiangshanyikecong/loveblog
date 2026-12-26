@@ -50,19 +50,21 @@ curl -fsSL https://raw.githubusercontent.com/xiangshanyikecong/loveblog/main/ins
 
 ### 本地开发
 
-需要 Python 3.11+、Node.js 20+、Docker（用于 PostgreSQL / Redis）。
+需要 Python 3.11+、Node.js 22+、Docker（用于 PostgreSQL / Redis）。
 
 ```bash
 # 方式一：Docker Compose 一键启动（postgres + redis + netease + backend + web）
 docker compose up --build
 
 # 方式二：手动启动
-# 后端（server/）
-python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\Activate.ps1
+# 后端（在仓库根目录执行 cd server；Windows 激活命令：.venv\Scripts\Activate.ps1）
+cd server
+python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.lock && cp .env.example .env
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
-# 前端（web/）
+# 前端（另开一个终端，在仓库根目录执行 cd web）
+cd web
 npm install && cp .env.example .env && npm run dev
 ```
 

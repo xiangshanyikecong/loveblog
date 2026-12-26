@@ -272,7 +272,7 @@ if ($Build) {
         if ($missingServices.Count -gt 0) {
             Write-Host "   本地缺少应用镜像（$($missingServices -join ', ')），改为在本机构建（等同 -Build）..." -ForegroundColor Yellow
             try {
-                Invoke-Compose build backend web netease
+                Invoke-Compose build @missingServices
             } catch {
                 Write-Host "❌ 本机构建失败（基础镜像可能也无法拉取）。" -ForegroundColor Red
                 Write-Host "  请检查网络或为 Docker 配置镜像加速后重试" -ForegroundColor Yellow

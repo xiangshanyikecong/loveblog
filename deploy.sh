@@ -640,10 +640,12 @@ PREDEPLOY_BACKUP_DIR="backups/predeploy"
 mkdir -p "$PREDEPLOY_BACKUP_DIR"
 PREDEPLOY_DB_FILE="${PREDEPLOY_BACKUP_DIR}/db_$(date +%Y%m%d_%H%M%S).sql.gz"
 if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'love-postgres-prod'; then
-    # 子 shell 内开启 pipefail：docker exec 失败时（gzip 仍可能返回 0）不能误判备份成功
+    # 子 shell 内开启 pipefail：docker exec 失败时（gzip 仍可能返回 0）不能误判备份成功；
+    # 另校验解压后的 SQL 非空（gzip 对空输出仍会生成非空文件头，只看压缩文件大小无法发现）。
     if ( set -o pipefail; docker exec love-postgres-prod sh -c \
         'pg_dump -U "${POSTGRES_USER:-love}" -d "${POSTGRES_DB:-love_node}"' \
-        | gzip > "$PREDEPLOY_DB_FILE" ) && [ -s "$PREDEPLOY_DB_FILE" ]; then
+        | gzip > "$PREDEPLOY_DB_FILE" ) && [ -s "$PREDEPLOY_DB_FILE" ] \
+        && ( set +o pipefail; gzip -dc "$PREDEPLOY_DB_FILE" | grep -q '[^[:space:]]' ); then
         # 全库 dump 含全部用户数据，收紧为仅属主可读。
         chmod 600 "$PREDEPLOY_DB_FILE"
         echo -e "${GREEN}✅ 数据库已备份到 ${PREDEPLOY_DB_FILE}${NC}"

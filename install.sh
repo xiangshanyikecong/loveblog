@@ -71,10 +71,17 @@ download() {
 
 # ---- 1. 前置依赖检查 ----
 MISSING=()
-command -v curl &>/dev/null || command -v wget &>/dev/null || MISSING+=("curl(或wget)")
+MISSING_NOTE=""
+if ! command -v curl &>/dev/null && ! command -v wget &>/dev/null; then
+    MISSING+=(curl)
+    MISSING_NOTE="curl 与 wget 安装任意一个即可"
+fi
 command -v openssl &>/dev/null || MISSING+=(openssl)
 if [ "${#MISSING[@]}" -gt 0 ]; then
     echo -e "${RED}❌ 缺少必要命令：${MISSING[*]}${NC}"
+    if [ -n "$MISSING_NOTE" ]; then
+        echo "  说明：$MISSING_NOTE"
+    fi
     echo "  请先安装："
     if command -v apt-get &>/dev/null; then
         echo "    sudo apt-get update && sudo apt-get install -y ${MISSING[*]}"
@@ -225,8 +232,11 @@ extract_tarball_to() {
                 break
             done
             if [ -n "$cand" ] && [ -f "$cand/deploy.sh" ] && [ -f "$cand/.env.production.example" ]; then
-                mkdir -p "$dest"
-                cp -a "$cand"/. "$dest"/
+                if ! mkdir -p "$dest" || ! cp -a "$cand"/. "$dest"/; then
+                    echo -e "${RED}❌ 复制源码包文件到 $dest 失败（磁盘空间或权限不足），已中止安装${NC}" >&2
+                    rm -rf "$tmp"
+                    exit 1
+                fi
                 rm -rf "$tmp"
                 return 0
             fi
@@ -314,12 +324,13 @@ if ! command -v docker &>/dev/null; then
     echo -e "${GREEN}✅ Docker 安装完成${NC}"
 fi
 
-# 确保 Docker 守护进程已启动并开机自启（HCE/openEuler 的 dnf 路径与
-# Alpine/openSUSE 等无 systemd 的系统需要手动启动，未启动会导致后续
-# docker info 全部失败）
+# 无论 Docker 当前是否已在运行，都尝试启用开机自启（幂等）；守护进程已就绪
+# 时也不能跳过 enable，否则重启服务器后不会自动恢复。随后再单独判断是否需要
+# 启动并等待守护进程就绪（HCE/openEuler 的 dnf 路径与 Alpine/openSUSE 等无
+# systemd 的系统需要手动启动，未启动会导致后续 docker info 全部失败）。
+start_docker_service || true
 if ! docker info &>/dev/null; then
     echo "🔄 正在启动 Docker 服务..."
-    start_docker_service || true
     DOCKER_WAIT_STATUS=0
     wait_for_docker || DOCKER_WAIT_STATUS=$?
     if [ "$DOCKER_WAIT_STATUS" -eq 2 ]; then
