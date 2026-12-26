@@ -859,6 +859,7 @@ export interface VaultEntry {
 export interface VaultCipherBody {
   iv: string;
   ciphertext: string;
+  expected_key_salt?: string;
 }
 
 export interface VaultEnvelope {

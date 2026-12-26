@@ -47,11 +47,13 @@ class VaultSetupRequest(BaseModel):
 class VaultEntryCreateRequest(BaseModel):
     iv: str = Field(min_length=8, max_length=64)
     ciphertext: str = Field(min_length=1, max_length=2_000_000)
+    expected_key_salt: str | None = Field(default=None, max_length=128)
 
 
 class VaultEntryUpdateRequest(BaseModel):
     iv: str = Field(min_length=8, max_length=64)
     ciphertext: str = Field(min_length=1, max_length=2_000_000)
+    expected_key_salt: str | None = Field(default=None, max_length=128)
 
 
 class VaultEntryResponse(BaseModel):

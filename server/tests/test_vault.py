@@ -198,6 +198,29 @@ class VaultTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 201, msg=resp.text)
         return resp.json()["vid"]
 
+    def test_entry_write_validates_key_salt(self) -> None:
+        self.client.post("/v1/cottage/vault/setup", json=_SETUP)
+        stale = {
+            "iv": "aXZpdml2aXY=",
+            "ciphertext": "Y2lwaGVy",
+            "expected_key_salt": "c3RhbGUtc2FsdA==",
+        }
+        rejected = self.client.post("/v1/cottage/vault/entries", json=stale)
+        self.assertEqual(rejected.status_code, 409, msg=rejected.text)
+        created = self.client.post(
+            "/v1/cottage/vault/entries",
+            json={**stale, "expected_key_salt": _SETUP["salt"]},
+        )
+        self.assertEqual(created.status_code, 201, msg=created.text)
+        vid = created.json()["vid"]
+        rejected_update = self.client.put(f"/v1/cottage/vault/entries/{vid}", json=stale)
+        self.assertEqual(rejected_update.status_code, 409, msg=rejected_update.text)
+        updated = self.client.put(
+            f"/v1/cottage/vault/entries/{vid}",
+            json={**stale, "ciphertext": "bmV3", "expected_key_salt": _SETUP["salt"]},
+        )
+        self.assertEqual(updated.status_code, 200, msg=updated.text)
+
     def test_rekey_replaces_meta_and_ciphertext(self) -> None:
         self.client.post("/v1/cottage/vault/setup", json=_SETUP)
         vid1 = self._create_entry("aXZvbmUx", "Y2lwaGVyb25l")

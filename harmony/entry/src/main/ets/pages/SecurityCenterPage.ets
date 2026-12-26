@@ -142,7 +142,8 @@ struct SecurityCenterPage {
       const body: ChangePasswordBody = { old_password: this.oldPwd, new_password: this.newPwd };
       await AppEnv.getInstance().api.post<SecurityProfile>(`/security/users/${this.selfUid}/change-password`, body);
       this.showChangePwd = false;
-      this.message = '密码已修改，请重新登录';
+      toast('密码已修改，请重新登录');
+      AppEnv.getInstance().session.markSessionExpired();
     } catch (error) {
       this.changeError = ApiError.describe(error as Object);
     } finally {
@@ -156,7 +157,8 @@ struct SecurityCenterPage {
       try {
         const body: ConfirmBody = { confirm: true };
         await AppEnv.getInstance().api.postVoid(`/security/users/${this.selfUid}/revoke-own-sessions`, body);
-        this.message = '其他会话已撤销，请重新登录';
+        toast('会话已撤销，请重新登录');
+        AppEnv.getInstance().session.markSessionExpired();
       } catch (error) {
         this.message = ApiError.describe(error as Object);
       } finally {
@@ -502,6 +504,7 @@ struct SecurityCenterPage {
             }
           })
         } else {
+          LoveErrorBanner({ message: this.error })
           ForEach(this.profiles, (profile: SecurityProfile) => {
             LoveSoftCard() {
               Column({ space: 6 }) {

@@ -376,9 +376,15 @@ struct VaultPage {
       this.entryError = '保险箱已锁定，请先解锁';
       return;
     }
+    if (this.working) {
+      this.entryError = '保险箱正在处理改密或解锁，请稍后重试';
+      return;
+    }
     const sessionGeneration = this.sessionGeneration;
     const editGeneration = this.editGeneration;
     const targetVid = this.editingVid;
+    const meta = this.meta;
+    const expectedSalt = meta !== null && meta.salt !== null && meta.salt !== undefined ? meta.salt : '';
     this.saving = true;
     this.entryError = '';
     try {
@@ -389,6 +395,9 @@ struct VaultPage {
         return;
       }
       const body: VaultCipherBody = { iv: sealed.iv, ciphertext: sealed.ciphertext };
+      if (expectedSalt.length > 0) {
+        body.expected_key_salt = expectedSalt;
+      }
       let entry: VaultEntry;
       if (targetVid.length > 0) {
         entry = await AppEnv.getInstance().api.put<VaultEntry>(`/cottage/vault/entries/${targetVid}`, body);
@@ -468,6 +477,10 @@ struct VaultPage {
     const oldKey = this.vaultKey;
     if (oldKey === null) {
       this.rekeyError = '保险箱已锁定，请先解锁';
+      return;
+    }
+    if (this.saving) {
+      this.rekeyError = '正在保存条目，请稍后重试改密';
       return;
     }
     const generation = this.sessionGeneration;
@@ -618,7 +631,7 @@ struct VaultPage {
       const meta = await AppEnv.getInstance().api.get<VaultMeta>('/cottage/vault/meta');
       if (generation === this.sessionGeneration && this.vaultKey === null) {
         this.meta = meta;
-        this.error = '';
+        this.error = message;
         this.phase = meta.initialized ? 'locked' : 'setup';
       }
     } catch (metaError) {

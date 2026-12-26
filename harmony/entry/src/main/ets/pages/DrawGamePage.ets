@@ -520,6 +520,7 @@ struct DrawGamePage {
       this.showBanner('连接已断开，猜测未发送', 3000);
       return;
     }
+    const draftAtSend = this.guessDraft;
     const payload: GuessPayload = { text: text };
     const sent = await socket.sendFrame('GUESS', payload);
     if (!sent) {
@@ -527,7 +528,9 @@ struct DrawGamePage {
       return;
     }
     this.appendGuess(this.selfUid, text, false);
-    this.guessDraft = '';
+    if (this.guessDraft === draftAtSend) {
+      this.guessDraft = '';
+    }
   }
 
   private async undoStroke(): Promise<void> {

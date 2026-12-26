@@ -26,6 +26,7 @@ import {
 } from '../core/Models';
 import { Format } from '../core/Format';
 import {
+  LoveErrorBanner,
   LoveErrorView,
   LoveLoadingView,
   LovePill,
@@ -122,6 +123,7 @@ struct PrivacyCenterPage {
             }
           })
         } else if (this.summary !== null) {
+          LoveErrorBanner({ message: this.error })
           LoveSoftCard() {
             Column({ space: 8 }) {
               LoveSectionTitle({ text: '可见范围统计' })

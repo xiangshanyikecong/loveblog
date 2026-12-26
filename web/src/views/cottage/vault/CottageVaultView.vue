@@ -346,7 +346,7 @@ function cancelEdit() {
 }
 
 async function saveEntry() {
-  if (!editing.value) return;
+  if (busy.value || !editing.value) return;
   const title = (editing.value.title || "").trim();
   const body = editing.value.body || "";
   if (!title && !body.trim()) {
@@ -357,6 +357,7 @@ async function saveEntry() {
   formError.value = "";
   try {
     const payload = await encryptJSON(vaultKey, { title, body });
+    payload.expected_key_salt = meta.value?.salt;
     if (editing.value.vid) {
       const updated = await updateVaultEntry(editing.value.vid, payload);
       const idx = entries.value.findIndex((e) => e.vid === editing.value.vid);
@@ -422,6 +423,7 @@ function toggleChange() {
 }
 
 async function doRekey() {
+  if (busy.value) return;
   changeError.value = "";
   if (newPass1.value.length < 6) {
     changeError.value = t('cottageVault.errNewPassTooShort');

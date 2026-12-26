@@ -155,8 +155,19 @@ def create_vault_entry(
     current_user: User = Depends(get_current_user),
 ) -> VaultEntryResponse:
     ensure_partner(current_user)
-    if db.query(VaultMeta).filter(VaultMeta.id == 1).first() is None:
+    meta = (
+        db.query(VaultMeta)
+        .filter(VaultMeta.id == 1)
+        .with_for_update()
+        .first()
+    )
+    if meta is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=get_message("error.vault_not_initialized"))
+    if payload.expected_key_salt is not None and payload.expected_key_salt != meta.salt:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="vault key changed; reload and retry",
+        )
     entry = VaultEntry(
         author_id=current_user.id,
         iv=payload.iv,
@@ -182,6 +193,19 @@ def update_vault_entry(
     current_user: User = Depends(get_current_user),
 ) -> VaultEntryResponse:
     ensure_partner(current_user)
+    meta = (
+        db.query(VaultMeta)
+        .filter(VaultMeta.id == 1)
+        .with_for_update()
+        .first()
+    )
+    if meta is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=get_message("error.vault_not_initialized"))
+    if payload.expected_key_salt is not None and payload.expected_key_salt != meta.salt:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="vault key changed; reload and retry",
+        )
     entry = (
         db.query(VaultEntry)
         .options(joinedload(VaultEntry.author))

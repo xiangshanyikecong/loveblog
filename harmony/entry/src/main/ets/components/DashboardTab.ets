@@ -110,15 +110,9 @@ export struct DashboardTab {
       this.error = '';
       if (syncClock || this.clockFetchedAt === 0) {
         const clock = data.love_clock;
-        const nextBase = ((clock.days * 24 + clock.hours) * 60 + clock.minutes) * 60 + clock.seconds;
-        const projected = this.clockFetchedAt > 0
-          ? this.clockBaseSeconds + Math.max(0, Math.floor((Date.now() - this.clockFetchedAt) / 1000))
-          : -1;
-        if (nextBase >= projected) {
-          this.clockBaseSeconds = nextBase;
-          this.clockFetchedAt = Date.now();
-          this.updateClock();
-        }
+        this.clockBaseSeconds = ((clock.days * 24 + clock.hours) * 60 + clock.minutes) * 60 + clock.seconds;
+        this.clockFetchedAt = Date.now();
+        this.updateClock();
       }
       try {
         const onThisDay = await AppEnv.getInstance().api.get<OnThisDay>('/memories/on-this-day');
