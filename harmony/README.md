@@ -57,9 +57,10 @@ npm run check     # 校验 JSON/JSON5、页面注册、import 解析、颜色/�
 > CI 目前运行上述静态检查与纯逻辑测试（`.github/workflows/harmony.yml`）。完整 HAP 编译需要
 > DevEco Studio 的 HarmonyOS SDK 与签名材料，在本地或带 SDK 的构建机执行。
 >
-> 本分支已在 OpenHarmony 5.0.0.71（API 12）SDK 上通过 `assembleHap` 编译验证（验证副本把
-> `runtimeOS` 设为 `OpenHarmony`、`deviceTypes` 设为 `default`，以便在没有 DevEco 的环境里使用
-> 开源 SDK）；仓库内工程保持 `HarmonyOS` + `phone/tablet` 配置，未在真机/模拟器上执行运行时验证。
+> 本分支已在 OpenHarmony 5.0.0.71（API 12）SDK 上通过 Debug 与 Release 两种模式的 `assembleHap`
+> 编译验证（验证副本把 `runtimeOS` 设为 `OpenHarmony`、`deviceTypes` 设为 `default`，以便在没有
+> DevEco 的环境里使用开源 SDK）；仓库内工程保持 `HarmonyOS` + `phone/tablet` 配置，未在真机/模拟器上
+> 执行运行时验证。Debug 构建允许私有地址 HTTP 自托管，Release 构建通过 `BuildProfile.DEBUG` 关闭明文回退。
 
 ## 网络与安全
 
