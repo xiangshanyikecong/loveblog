@@ -294,12 +294,21 @@ Invoke-Compose up -d --remove-orphans
 
 # web/backend 重建后 IP 变化，nginx 需 reload 才会重新解析 upstream；
 # 刚启动的 nginx 可能尚未就绪，短暂重试直到 reload 成功。
+# reload 最终失败时必须终止：后续健康检查只走 /health/ready，无法发现前端 upstream 未刷新。
+$ReloadOk = $false
 for ($reloadTry = 1; $reloadTry -le 5; $reloadTry++) {
     try {
         Invoke-Compose exec -T nginx nginx -s reload *> $null
-        if ($LASTEXITCODE -eq 0) { break }
+        if ($LASTEXITCODE -eq 0) { $ReloadOk = $true; break }
     } catch { }
     Start-Sleep -Seconds 1
+}
+if (-not $ReloadOk) {
+    Write-Host "❌ 错误：nginx reload 失败（已重试 5 次），上游可能仍指向旧容器 IP，前端可能返回 502" -ForegroundColor Red
+    Write-Host "  请检查 nginx 日志并重启 nginx 后重试：" -ForegroundColor Yellow
+    Write-Host "  docker compose --env-file .env.production -f docker-compose.prod.yml logs --tail=50 nginx" -ForegroundColor Yellow
+    Write-Host "  docker compose --env-file .env.production -f docker-compose.prod.yml restart nginx" -ForegroundColor Yellow
+    exit 1
 }
 
 # -------------------- 等待服务启动 --------------------

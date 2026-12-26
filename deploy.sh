@@ -707,7 +707,13 @@ for _reload_try in 1 2 3 4 5; do
     sleep 1
 done
 if [ "$_nginx_reload_ok" != true ] && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'love-nginx-prod'; then
-    echo -e "${YELLOW}⚠️  nginx reload 未成功，后续健康检查会确认服务状态${NC}"
+    # 后续健康检查只走 /health/ready，无法发现前端 upstream 未刷新（首页可能 502），
+    # reload 最终失败必须终止部署。
+    echo -e "${RED}❌ 错误：nginx reload 失败（已重试 5 次），上游可能仍指向旧容器 IP${NC}"
+    echo "  请检查 nginx 日志并重启 nginx 后重试："
+    echo "    $COMPOSE $PROD_COMPOSE_FILES logs --tail=50 nginx"
+    echo "    $COMPOSE $PROD_COMPOSE_FILES restart nginx"
+    exit 1
 fi
 
 # 等待服务启动
