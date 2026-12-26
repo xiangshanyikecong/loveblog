@@ -143,8 +143,12 @@ struct WishesPage {
           this.message = '心愿已添加';
         } catch (innerError) {
           if (innerError instanceof ApiError && innerError.isTransport) {
-            AppEnv.getInstance().outbox.enqueue(ACTION_WISH_CREATE, JSON.stringify(body), key);
-            this.message = '已离线暂存，将在恢复网络后自动同步';
+            if (AppEnv.getInstance().outbox.enqueue(ACTION_WISH_CREATE, JSON.stringify(body), key)) {
+              this.message = '已离线暂存，将在恢复网络后自动同步';
+            } else {
+              this.formError = '登录状态异常，心愿未保存，请稍后重试';
+              return;
+            }
           } else {
             this.formError = ApiError.describe(innerError as Object);
             return;

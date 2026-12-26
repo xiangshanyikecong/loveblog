@@ -39,15 +39,27 @@ export class AvPlayerEngine {
       return this.player;
     }
     const player = await media.createAVPlayer();
+    if (this.player !== null) {
+      return this.player;
+    }
     this.player = player;
     this.state = 'idle';
     player.on('stateChange', (state: string, reason: media.StateChangeReason) => {
+      if (this.player !== player) {
+        return;
+      }
       this.handleState(state);
     });
     player.on('timeUpdate', (ms: number) => {
+      if (this.player !== player) {
+        return;
+      }
       this.onTime(ms);
     });
     player.on('error', (err: BusinessError) => {
+      if (this.player !== player) {
+        return;
+      }
       this.state = 'error';
       this.onError();
     });
@@ -69,6 +81,9 @@ export class AvPlayerEngine {
         }
       }
       player.prepare((err: BusinessError) => {
+        if (this.player !== player) {
+          return;
+        }
         if (err && err.code) {
           this.onError();
         }
@@ -98,6 +113,9 @@ export class AvPlayerEngine {
     }
     try {
       player.play((err: BusinessError) => {
+        if (this.player !== player) {
+          return;
+        }
         if (err && err.code) {
           this.onError();
         }
@@ -128,6 +146,9 @@ export class AvPlayerEngine {
     }
     try {
       player.reset((err: BusinessError) => {
+        if (this.player !== player) {
+          return;
+        }
         if (err && err.code) {
           this.onError();
           return;
@@ -158,6 +179,9 @@ export class AvPlayerEngine {
     }
     try {
       player.reset((err: BusinessError) => {
+        if (this.player !== player) {
+          return;
+        }
         if (err && err.code) {
           this.onError();
           return;

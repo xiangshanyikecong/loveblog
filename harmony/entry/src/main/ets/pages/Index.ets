@@ -16,13 +16,20 @@
  */
 
 import { AppEnv } from '../app/AppEnv';
+import { MediaService } from '../net/MediaService';
 import { LoginView } from '../components/LoginView';
 import { MainTabs } from '../components/MainTabs';
 
 @Entry
 @Component
 struct Index {
-  @StorageLink('loveSessionState') sessionState: string = 'restoring';
+  @StorageLink('loveSessionState') @Watch('onSessionStateChanged') sessionState: string = 'restoring';
+
+  onSessionStateChanged(): void {
+    if (this.sessionState !== 'loggedIn') {
+      MediaService.evictPixelMapCache();
+    }
+  }
 
   aboutToAppear(): void {
     if (this.sessionState === 'restoring') {

@@ -70,6 +70,7 @@ class BookmarkChipView {
   positionMs: number = 0;
   label: string = '';
   createdAtIso: string = '';
+  createdByUid: string = '';
 }
 
 @Entry
@@ -122,6 +123,7 @@ struct WatchPage {
   private sliderDragging: boolean = false;
   private lastReportAt: number = 0;
   private lastCurrent: WatchCurrent | null = null;
+  private lastCurrentReceivedAt: number = 0;
 
   aboutToAppear(): void {
     const profile = AppEnv.getInstance().session.profile;
@@ -276,6 +278,7 @@ struct WatchPage {
     const requestId = this.stateRequestId;
     try {
       const state = await AppEnv.getInstance().api.get<WatchState>('/cottage/watch/state');
+      const receivedAt = Date.now();
       if (requestId !== this.stateRequestId) {
         return;
       }
@@ -284,7 +287,7 @@ struct WatchPage {
         state.current.source_url === undefined || state.current.source_url.length === 0) {
         this.clearCurrent();
       } else {
-        this.applyCurrent(state.current);
+        this.applyCurrent(state.current, receivedAt);
       }
       this.error = '';
     } catch (loadError) {
@@ -295,19 +298,19 @@ struct WatchPage {
   }
 
   private applyPartners(partners: WatchPartner[]): void {
-    let onlineCount = 0;
+    let partnerOnline = false;
     const names: string[] = [];
     for (const partner of partners) {
+      if (partner.user_uid === this.selfUid) {
+        continue;
+      }
       names.push(partner.nickname);
       if (partner.online) {
-        onlineCount += 1;
-        this.partnerOnline = true;
+        partnerOnline = true;
       }
     }
+    this.partnerOnline = partnerOnline;
     this.partnersText = names.length > 0 ? names.join('、') : '等待对方加入';
-    if (onlineCount === 0) {
-      this.partnerOnline = false;
-    }
   }
 
   private clearCurrent(): void {
@@ -323,10 +326,30 @@ struct WatchPage {
     this.loadedUrl = '';
     this.pendingSurfaceUrl = '';
     this.engine.pause();
+    const fd = this.currentFd;
+    this.currentFd = -1;
+    this.engine.release().then(() => {
+      if (fd >= 0) {
+        try {
+          fileIo.closeSync(fd);
+        } catch (error) {
+          // Descriptor already closed.
+        }
+      }
+    }).catch(() => {
+      if (fd >= 0) {
+        try {
+          fileIo.closeSync(fd);
+        } catch (error) {
+          // Descriptor already closed.
+        }
+      }
+    });
   }
 
-  private applyCurrent(current: WatchCurrent): void {
+  private applyCurrent(current: WatchCurrent, serverReceivedAt: number = Date.now()): void {
     this.lastCurrent = current;
+    this.lastCurrentReceivedAt = serverReceivedAt;
     const url = current.source_url ?? '';
     if (url.length === 0) {
       return;
@@ -335,8 +358,7 @@ struct WatchPage {
     this.currentTitle = current.source_title ?? '';
     this.currentWsid = current.source_wsid ?? '';
     this.paused = current.paused;
-    const serverTs = current.server_ts_ms !== null && current.server_ts_ms !== undefined ? current.server_ts_ms : Date.now();
-    const elapsed = current.paused ? 0 : Math.max(0, Date.now() - serverTs);
+    const elapsed = current.paused ? 0 : Math.max(0, Date.now() - serverReceivedAt);
     let target = current.position_ms + Math.round(elapsed * (current.rate > 0 ? current.rate : 1));
     if (this.durationMs > 0 && target > this.durationMs) {
       target = this.durationMs;
@@ -409,9 +431,15 @@ struct WatchPage {
     try {
       const oldFd = this.currentFd;
       const file = fileIo.openSync(localPath, fileIo.OpenMode.READ_ONLY);
-      const stat = fileIo.statSync(file.fd);
+      let fileSize = 0;
+      try {
+        fileSize = fileIo.statSync(file.fd).size;
+      } catch (statError) {
+        fileIo.closeSync(file.fd);
+        throw new Error('无法读取视频文件信息');
+      }
       this.currentFd = file.fd;
-      await this.engine.loadFileDescriptor(file.fd, stat.size, this.surfaceId);
+      await this.engine.loadFileDescriptor(file.fd, fileSize, this.surfaceId);
       if (oldFd >= 0 && oldFd !== file.fd) {
         setTimeout(() => {
           try {
@@ -462,6 +490,7 @@ struct WatchPage {
       chip.positionMs = bookmark.position_ms;
       chip.label = bookmark.label;
       chip.createdAtIso = bookmark.created_at;
+      chip.createdByUid = bookmark.created_by_uid;
       chips.push(chip);
     }
     chips.sort((a: BookmarkChipView, b: BookmarkChipView): number => a.positionMs - b.positionMs);
@@ -647,7 +676,8 @@ struct WatchPage {
         bid: chip.bid,
         position_ms: chip.positionMs,
         label: chip.label,
-        created_at: chip.createdAtIso
+        created_at: chip.createdAtIso,
+        created_by_uid: chip.createdByUid
       });
     }
     if (extra !== null) {
@@ -655,7 +685,8 @@ struct WatchPage {
         bid: extra.bid,
         position_ms: extra.positionMs,
         label: extra.label,
-        created_at: extra.createdAtIso
+        created_at: extra.createdAtIso,
+        created_by_uid: extra.createdByUid
       });
     }
     return out;
@@ -686,6 +717,7 @@ struct WatchPage {
     chip.positionMs = position;
     chip.label = label;
     chip.createdAtIso = new Date().toISOString();
+    chip.createdByUid = this.selfUid;
     const wsid = this.currentWsid;
     const patch: WatchSourcePatch = { bookmarks: this.bookmarkPayloads(chip) };
     const optimistic = this.bookmarks.slice();
@@ -714,7 +746,8 @@ struct WatchPage {
           bid: item.bid,
           position_ms: item.positionMs,
           label: item.label,
-          created_at: item.createdAtIso
+          created_at: item.createdAtIso,
+          created_by_uid: item.createdByUid
         });
       }
     }
@@ -823,7 +856,7 @@ struct WatchPage {
             this.pendingSurfaceUrl = '';
             this.loadSourceMedia(url, target, shouldPlay);
           } else if (this.hasCurrent && this.lastCurrent !== null) {
-            this.applyCurrent(this.lastCurrent);
+            this.applyCurrent(this.lastCurrent, this.lastCurrentReceivedAt);
           }
         })
       if (!this.hasCurrent) {

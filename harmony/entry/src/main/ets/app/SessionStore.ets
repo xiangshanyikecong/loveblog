@@ -16,6 +16,7 @@
  */
 
 import { ApiClient } from '../net/ApiClient';
+import { ApiError } from '../net/ApiError';
 import { UserProfile } from '../core/Models';
 import { ServerSettings } from './ServerSettings';
 import { CookieJar } from './CookieJar';
@@ -64,7 +65,9 @@ export class SessionStore {
       this.state = 'loggedIn';
       this.publishState();
     } catch (error) {
-      await CookieJar.clear();
+      if (error instanceof ApiError && error.kind === 'http' && (error.status === 401 || error.status === 403)) {
+        await CookieJar.clear();
+      }
       this.profile = null;
       this.state = 'loggedOut';
       this.publishState();

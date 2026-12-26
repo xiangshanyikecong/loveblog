@@ -16,6 +16,7 @@
  */
 
 import { preferences } from '@kit.ArkData';
+import BuildProfile from 'BuildProfile';
 import { common } from '@kit.AbilityKit';
 import { ServerAddress } from '../core/ServerAddress';
 import { CookieJar } from './CookieJar';
@@ -49,7 +50,7 @@ export class ServerSettings {
   }
 
   static get allowCleartext(): boolean {
-    return true;
+    return BuildProfile.DEBUG;
   }
 
   static validateInput(raw: string): string | null {

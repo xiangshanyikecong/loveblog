@@ -54,6 +54,7 @@ export class CottageSocket {
   private reconnectAttempts: number = 0;
   private pingTimer: number = -1;
   private reconnectTimer: number = -1;
+  private lastActivityAt: number = 0;
 
   constructor(urlProvider: () => string) {
     this.urlProvider = urlProvider;
@@ -90,6 +91,7 @@ export class CottageSocket {
       }
       this.opened = true;
       this.reconnectAttempts = 0;
+      this.lastActivityAt = Date.now();
       this.startPing();
       const handler = this.onOpen;
       if (handler !== null) {
@@ -163,6 +165,7 @@ export class CottageSocket {
   }
 
   private handleText(text: string): void {
+    this.lastActivityAt = Date.now();
     let envelope: WsEnvelope;
     try {
       envelope = JSON.parse(text) as WsEnvelope;
@@ -188,6 +191,16 @@ export class CottageSocket {
       clearInterval(this.pingTimer);
     }
     this.pingTimer = setInterval(() => {
+      if (!this.opened) {
+        return;
+      }
+      if (this.lastActivityAt > 0 && Date.now() - this.lastActivityAt > 60000) {
+        const ws = this.ws;
+        if (ws !== null) {
+          this.handleFailure(ws);
+        }
+        return;
+      }
       this.sendFrame('PING', null);
     }, 25000);
   }
@@ -211,6 +224,7 @@ export class CottageSocket {
     const ws = this.ws;
     this.ws = null;
     this.opened = false;
+    this.lastActivityAt = 0;
     if (ws !== null) {
       try {
         ws.off('open');

@@ -44,7 +44,6 @@ export class Format {
       if (!hasTime) {
         return null;
       }
-      timeAndZone = timeAndZone.replace(/(\.\d+)?/, '');
       const hasZone = /[zZ]$/.test(candidate) || /[+-]\d{2}:?\d{2}$/.test(candidate);
       if (!hasZone) {
         candidate = candidate + 'Z';

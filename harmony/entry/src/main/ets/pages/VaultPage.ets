@@ -214,6 +214,21 @@ struct VaultPage {
       this.keyError = '保险箱元数据缺失，请稍后重试';
       return;
     }
+    if (meta.iterations < ChatCrypto.defaultIterations) {
+      this.keyError = '保险箱参数异常：密钥派生迭代次数过低';
+      return;
+    }
+    if (meta.kdf !== null && meta.kdf !== undefined && meta.kdf !== 'PBKDF2') {
+      this.keyError = '保险箱参数异常：不支持的密钥派生算法';
+      return;
+    }
+    if (meta.kdf_hash !== null && meta.kdf_hash !== undefined && meta.kdf_hash !== 'SHA-256') {
+      this.keyError = '保险箱参数异常：不支持的摘要算法';
+    }
+    if (meta.algo !== null && meta.algo !== undefined && meta.algo !== 'AES-GCM') {
+      this.keyError = '保险箱参数异常：不支持的加密算法';
+      return;
+    }
     this.working = true;
     this.keyError = '';
     try {
@@ -348,18 +363,33 @@ struct VaultPage {
     this.working = true;
     this.rekeyError = '';
     try {
+      const latestEntries = await AppEnv.getInstance().api.get<VaultEntry[]>('/cottage/vault/entries');
+      const decryptedJson: string[] = [];
+      let failedEntry = false;
+      for (const entry of latestEntries) {
+        try {
+          const json = await ChatCrypto.decryptString(oldKey, entry.iv, entry.ciphertext);
+          decryptedJson.push(json);
+        } catch (decryptError) {
+          failedEntry = true;
+          break;
+        }
+      }
+      if (failedEntry) {
+        this.rekeyError = '存在无法解密的条目，请确认口令与条目状态后重试';
+        return;
+      }
       const newSalt = ChatCrypto.randomSaltBase64();
       const newKey = await ChatCrypto.deriveKey(this.rekeyPass, newSalt, ChatCrypto.defaultIterations);
       const verifier = await ChatCrypto.makeVerifier(newKey, ChatCrypto.vaultVerifierToken);
       const resealed: VaultRekeyEntry[] = [];
-      for (const item of this.items) {
-        let json = this.plaintexts.get(item.entry.vid);
-        if (json === undefined) {
-          json = await ChatCrypto.decryptString(oldKey, item.entry.iv, item.entry.ciphertext);
-          this.plaintexts.set(item.entry.vid, json);
-        }
+      const refreshedPlaintexts: Map<string, string> = new Map<string, string>();
+      for (let i = 0; i < latestEntries.length; i++) {
+        const entry = latestEntries[i];
+        const json = decryptedJson[i];
         const sealed = await ChatCrypto.encryptString(newKey, json);
-        resealed.push({ vid: item.entry.vid, iv: sealed.iv, ciphertext: sealed.ciphertext });
+        resealed.push({ vid: entry.vid, iv: sealed.iv, ciphertext: sealed.ciphertext });
+        refreshedPlaintexts.set(entry.vid, json);
       }
       const body: VaultRekey = {
         salt: newSalt,
@@ -373,11 +403,12 @@ struct VaultPage {
       };
       this.meta = await AppEnv.getInstance().api.post<VaultMeta>('/cottage/vault/rekey', body);
       this.vaultKey = newKey;
+      this.plaintexts = refreshedPlaintexts;
       this.showRekeySheet = false;
       this.message = '保险箱口令已更新';
       await this.loadEntries();
     } catch (error) {
-      this.rekeyError = '修改失败，请确认当前条目均可解密后重试';
+      this.rekeyError = ApiError.describe(error as Object);
     } finally {
       this.working = false;
     }

@@ -132,9 +132,13 @@ struct MoodPage {
       await this.refresh();
     } catch (saveError) {
       if (saveError instanceof ApiError && saveError.isTransport) {
-        AppEnv.getInstance().outbox.enqueue(ACTION_MOOD_UPSERT, JSON.stringify(body), key);
-        this.message = '已离线暂存，将在恢复网络后自动同步';
-        this.noteDraft = '';
+        if (AppEnv.getInstance().outbox.enqueue(ACTION_MOOD_UPSERT, JSON.stringify(body), key)) {
+          this.message = '已离线暂存，将在恢复网络后自动同步';
+          this.noteDraft = '';
+        } else {
+          this.message = '登录状态异常，心情未保存，请稍后重试';
+          this.savingFailed = true;
+        }
       } else {
         this.message = ApiError.describe(saveError as Object);
         this.savingFailed = true;

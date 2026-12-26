@@ -150,6 +150,7 @@ export interface WatchBookmarkPayload {
   position_ms: number;
   label: string;
   created_at: string;
+  created_by_uid: string;
 }
 
 export interface WatchSourcePatch {

@@ -69,6 +69,7 @@ struct ArticleEditorPage {
   private isEncrypted: boolean = false;
   private isCoCreated: boolean = false;
   private partnerCanEdit: boolean = false;
+  private hasRichBlocks: boolean = false;
 
   aboutToAppear(): void {
     const raw = AppNav.params();
@@ -112,9 +113,14 @@ struct ArticleEditorPage {
     const sorted: ArticleBlock[] = detail.blocks.slice();
     sorted.sort((a: ArticleBlock, b: ArticleBlock): number => a.sort_order - b.sort_order);
     const parts: string[] = [];
+    let rich = false;
     for (const block of sorted) {
       parts.push(block.content);
+      if (block.block_type !== 'Paragraph') {
+        rich = true;
+      }
     }
+    this.hasRichBlocks = rich;
     this.bodyDraft = parts.join('\n\n');
     this.tagsDraft = detail.tags.join(', ');
     this.published = detail.status === 'Published';
@@ -157,6 +163,11 @@ struct ArticleEditorPage {
     }
     if (body.length === 0) {
       this.error = '请输入文章正文';
+      return;
+    }
+    if (this.aid.length > 0 && this.hasRichBlocks) {
+      this.error = '该文章包含标题、引用或图片等内容块，为避免丢失结构请在 Web 端编辑';
+      this.hasConflict = false;
       return;
     }
     this.saving = true;

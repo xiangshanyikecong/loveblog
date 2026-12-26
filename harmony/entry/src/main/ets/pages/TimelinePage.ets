@@ -335,10 +335,13 @@ struct TimelinePage {
       DataEvents.emit('timeline');
     } catch (postError) {
       if (postError instanceof ApiError && postError.isTransport) {
-        AppEnv.getInstance().outbox.enqueue(ACTION_MOMENT_CREATE, JSON.stringify(body), key);
-        this.message = '已离线保存，将在恢复网络后自动发布';
-        this.showComposer = false;
-        DataEvents.emit('timeline');
+        if (AppEnv.getInstance().outbox.enqueue(ACTION_MOMENT_CREATE, JSON.stringify(body), key)) {
+          this.message = '已离线保存，将在恢复网络后自动发布';
+          this.showComposer = false;
+          DataEvents.emit('timeline');
+        } else {
+          this.composerError = '登录状态异常，动态未保存，请稍后重试';
+        }
       } else {
         this.composerError = ApiError.describe(postError as Object);
       }
@@ -386,6 +389,7 @@ struct TimelinePage {
       try {
         await AppEnv.getInstance().api.delVoid(`/timeline/${mid}`);
         this.moments = this.moments.filter((item: Moment): boolean => item.mid !== mid);
+        this.memories = this.memories.filter((item: Moment): boolean => item.mid !== mid);
         this.message = '已删除';
         DataEvents.emit('timeline');
       } catch (deleteError) {

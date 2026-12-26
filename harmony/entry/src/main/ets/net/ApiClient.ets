@@ -321,9 +321,6 @@ export class ApiClient {
     const headers = this.buildHeaders(withAuth ? CookieJar.header() : '', '', '', '', '', '*/*');
     const outcome = await this.perform('GET', absoluteUrl, headers, null, true, 60000);
     if (outcome.status < 200 || outcome.status >= 300) {
-      if (outcome.status === 401 && withAuth && !this.isExempt(absoluteUrl)) {
-        this.notifyExpired();
-      }
       throw ApiError.http(outcome.status, '');
     }
     if (outcome.bytes === null) {
@@ -365,6 +362,9 @@ export class ApiClient {
   }
 
   private async uploadRequest(path: string, bytes: ArrayBuffer, fileName: string, mimeType: string, timeoutMs: number): Promise<string> {
+    if (!/^[A-Za-z0-9!#$&^_.+-]+\/[A-Za-z0-9!#$&^_.+-]+$/.test(mimeType)) {
+      throw ApiError.decoding('unsupported upload mime type');
+    }
     const apiBase = ServerSettings.apiBase;
     const url = this.buildUrl(apiBase, path, []);
     const boundary = `LoveJournal-${Ids.next()}`;

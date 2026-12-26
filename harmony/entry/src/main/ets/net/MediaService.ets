@@ -57,6 +57,8 @@ function shortHash(value: string): string {
 export class MediaService {
   private static pixelCache: Map<string, image.PixelMap> = new Map();
   private static pixelPending: Map<string, Promise<image.PixelMap | null>> = new Map();
+  private static pixelOrder: string[] = [];
+  private static readonly MAX_CACHED_PIXELS: number = 80;
 
   private static isServerUrl(url: string): boolean {
     const base = ServerSettings.mediaBase;
@@ -114,7 +116,7 @@ export class MediaService {
     const result = await task;
     MediaService.pixelPending.delete(cacheKey);
     if (result !== null) {
-      MediaService.pixelCache.set(cacheKey, result);
+      MediaService.cachePixel(cacheKey, result);
     }
     return result;
   }
@@ -143,9 +145,24 @@ export class MediaService {
     return null;
   }
 
+  private static cachePixel(cacheKey: string, pixelMap: image.PixelMap): void {
+    if (MediaService.pixelCache.has(cacheKey)) {
+      MediaService.pixelOrder = MediaService.pixelOrder.filter((key: string): boolean => key !== cacheKey);
+    }
+    MediaService.pixelCache.set(cacheKey, pixelMap);
+    MediaService.pixelOrder.push(cacheKey);
+    while (MediaService.pixelOrder.length > MediaService.MAX_CACHED_PIXELS) {
+      const oldest = MediaService.pixelOrder.shift();
+      if (oldest !== undefined) {
+        MediaService.pixelCache.delete(oldest);
+      }
+    }
+  }
+
   static evictPixelMapCache(): void {
     MediaService.pixelCache.clear();
     MediaService.pixelPending.clear();
+    MediaService.pixelOrder = [];
   }
 
   private static async readUri(uri: string, maxBytes: number): Promise<ArrayBuffer> {

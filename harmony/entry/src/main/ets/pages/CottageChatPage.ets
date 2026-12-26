@@ -131,7 +131,6 @@ struct CottageChatPage {
   private socket: CottageSocket | null = null;
   private typingActive: boolean = false;
   private typingResetTimer: number = -1;
-  private refreshTimer: number = -1;
   private outboxSub: number = -1;
   private scroller: Scroller = new Scroller();
 
@@ -152,10 +151,6 @@ struct CottageChatPage {
     if (this.typingResetTimer !== -1) {
       clearTimeout(this.typingResetTimer);
       this.typingResetTimer = -1;
-    }
-    if (this.refreshTimer !== -1) {
-      clearTimeout(this.refreshTimer);
-      this.refreshTimer = -1;
     }
     if (this.outboxSub !== -1) {
       OutboxEvents.unsubscribe(this.outboxSub);
@@ -259,6 +254,18 @@ struct CottageChatPage {
       meta.verifier_iv === null || meta.verifier_iv === undefined ||
       meta.verifier_cipher === null || meta.verifier_cipher === undefined) {
       return '加密元数据不可用，请稍后重试';
+    }
+    if (meta.iterations < ChatCrypto.defaultIterations) {
+      return '加密参数异常：密钥派生迭代次数过低，已阻止解锁';
+    }
+    if (meta.kdf !== null && meta.kdf !== undefined && meta.kdf !== 'PBKDF2') {
+      return '加密参数异常：不支持的密钥派生算法';
+    }
+    if (meta.kdf_hash !== null && meta.kdf_hash !== undefined && meta.kdf_hash !== 'SHA-256') {
+      return '加密参数异常：不支持的摘要算法';
+    }
+    if (meta.algo !== null && meta.algo !== undefined && meta.algo !== 'AES-GCM') {
+      return '加密参数异常：不支持的加密算法';
     }
     this.keyWorking = true;
     try {
@@ -517,11 +524,15 @@ struct CottageChatPage {
       this.scrollToBottom();
     } catch (sendError) {
       if (sendError instanceof ApiError && sendError.isTransport) {
-        AppEnv.getInstance().outbox.enqueue(ACTION_CHAT_SEND, JSON.stringify(body), key);
-        this.draft = '';
-        this.futureAt = '';
-        this.futureLabel = '';
-        toast('已离线暂存，将在恢复网络后自动发送');
+        const queued = AppEnv.getInstance().outbox.enqueue(ACTION_CHAT_SEND, JSON.stringify(body), key);
+        if (queued) {
+          this.draft = '';
+          this.futureAt = '';
+          this.futureLabel = '';
+          toast('已离线暂存，将在恢复网络后自动发送');
+        } else {
+          toast('登录状态异常，消息未保存，请稍后重试');
+        }
       } else {
         toast(ApiError.describe(sendError as Object));
       }
@@ -1009,6 +1020,11 @@ struct CottageChatPage {
         Text('对方正在输入…')
           .fontSize(12)
           .fontColor($r('app.color.love_primary'))
+      }
+      if (this.e2eeStatus === 'off') {
+        Text('未加密')
+          .fontSize(11)
+          .fontColor($r('app.color.love_peach'))
       }
     }
     .width('100%')

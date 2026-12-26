@@ -42,7 +42,12 @@ export class Base64 {
   static decode(input: string): Uint8Array {
     let cleaned = '';
     for (let i = 0; i < input.length; i++) {
-      const ch = input.charAt(i);
+      let ch = input.charAt(i);
+      if (ch === '-') {
+        ch = '+';
+      } else if (ch === '_') {
+        ch = '/';
+      }
       if (ch !== ' ' && ch !== '\n' && ch !== '\r' && ch !== '\t') {
         cleaned += ch;
       }

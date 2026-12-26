@@ -114,6 +114,8 @@ struct CanvasBoardPage {
   private playbackIndex: number = 0;
   private playbackTimer: number = -1;
   private messageTimer: number = -1;
+  private viewerGeneration: number = 0;
+  private cursorIdleTimer: number = -1;
 
   aboutToAppear(): void {
     this.connectSocket();
@@ -130,6 +132,10 @@ struct CanvasBoardPage {
     if (this.messageTimer !== -1) {
       clearTimeout(this.messageTimer);
       this.messageTimer = -1;
+    }
+    if (this.cursorIdleTimer !== -1) {
+      clearTimeout(this.cursorIdleTimer);
+      this.cursorIdleTimer = -1;
     }
   }
 
@@ -268,6 +274,10 @@ struct CanvasBoardPage {
   }
 
   private handleLocalCursor(x: number, y: number, leave: boolean): void {
+    if (this.cursorIdleTimer !== -1) {
+      clearTimeout(this.cursorIdleTimer);
+      this.cursorIdleTimer = -1;
+    }
     if (this.socket === null) {
       return;
     }
@@ -277,12 +287,18 @@ struct CanvasBoardPage {
       return;
     }
     const now = Date.now();
-    if (now - this.lastCursorSentAt < 40) {
-      return;
+    if (now - this.lastCursorSentAt >= 40) {
+      this.lastCursorSentAt = now;
+      const payload: OutgoingCursorPayload = { x: x, y: y };
+      this.socket.sendFrame('CURSOR', payload);
     }
-    this.lastCursorSentAt = now;
-    const payload: OutgoingCursorPayload = { x: x, y: y };
-    this.socket.sendFrame('CURSOR', payload);
+    this.cursorIdleTimer = setTimeout(() => {
+      this.cursorIdleTimer = -1;
+      if (this.socket !== null) {
+        const leavePayload: OutgoingCursorPayload = { x: -1, y: -1, leave: true };
+        this.socket.sendFrame('CURSOR', leavePayload);
+      }
+    }, 2000);
   }
 
   private rebuildSegments(): void {
@@ -426,6 +442,7 @@ struct CanvasBoardPage {
   }
 
   private closeViewer(): void {
+    this.viewerGeneration += 1;
     this.stopPlayback();
     this.viewing = null;
     this.viewerError = '';
@@ -436,6 +453,8 @@ struct CanvasBoardPage {
   }
 
   private async openViewer(item: CanvasArtwork): Promise<void> {
+    this.viewerGeneration += 1;
+    const generation = this.viewerGeneration;
     this.stopPlayback();
     this.viewing = item;
     this.viewerLoading = true;
@@ -446,12 +465,19 @@ struct CanvasBoardPage {
     this.playbackIndex = 0;
     try {
       const detail = await AppEnv.getInstance().api.get<CanvasArtwork>(`/cottage/canvas/artworks/${item.caid}`);
+      if (generation !== this.viewerGeneration || this.viewing === null) {
+        return;
+      }
       this.viewing = detail;
       this.parseAndPlay(detail);
     } catch (error) {
-      this.viewerError = ApiError.describe(error as Object);
+      if (generation === this.viewerGeneration && this.viewing !== null) {
+        this.viewerError = ApiError.describe(error as Object);
+      }
     } finally {
-      this.viewerLoading = false;
+      if (generation === this.viewerGeneration) {
+        this.viewerLoading = false;
+      }
     }
   }
 

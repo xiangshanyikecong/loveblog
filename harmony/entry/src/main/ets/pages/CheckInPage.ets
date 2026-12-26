@@ -189,9 +189,12 @@ struct CheckInPage {
       await this.refresh();
     } catch (submitError) {
       if (submitError instanceof ApiError && submitError.isTransport) {
-        AppEnv.getInstance().outbox.enqueue(ACTION_CHECKIN_CREATE, JSON.stringify(body), key);
-        this.message = '已离线暂存，将在恢复网络后自动发送';
-        this.showEditor = false;
+        if (AppEnv.getInstance().outbox.enqueue(ACTION_CHECKIN_CREATE, JSON.stringify(body), key)) {
+          this.message = '已离线暂存，将在恢复网络后自动发送';
+          this.showEditor = false;
+        } else {
+          this.formError = '登录状态异常，报备未保存，请稍后重试';
+        }
       } else {
         this.formError = ApiError.describe(submitError as Object);
       }

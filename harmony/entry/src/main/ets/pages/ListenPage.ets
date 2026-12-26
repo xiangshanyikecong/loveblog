@@ -79,6 +79,10 @@ interface CookieExpiredPayload {
   user_uid?: string;
 }
 
+interface ErrorPayload {
+  message?: string;
+}
+
 class SongUrlCacheEntry {
   url: string = '';
   expiresAtMs: number = 0;
@@ -290,6 +294,7 @@ struct ListenPage {
     this.stateGeneration = generation;
     try {
       const state = await AppEnv.getInstance().api.get<ListenState>('/cottage/listen/state');
+      const receivedAt = Date.now();
       if (generation !== this.stateGeneration) {
         return;
       }
@@ -315,7 +320,7 @@ struct ListenPage {
         this.engine.pause();
         return;
       }
-      this.applyCurrent(state.current, false);
+      this.applyCurrent(state.current, false, receivedAt);
     } catch (loadError) {
       if (generation === this.stateGeneration) {
         this.error = ApiError.describe(loadError as Object);
@@ -336,15 +341,14 @@ struct ListenPage {
     }
   }
 
-  private applyCurrent(current: ListenCurrent, forceReload: boolean): void {
+  private applyCurrent(current: ListenCurrent, forceReload: boolean, serverReceivedAt: number = Date.now()): void {
     this.lastCurrent = current;
     const songId = current.song_id ?? '';
     if (songId.length === 0) {
       return;
     }
     this.updateSongMeta(current.song_meta);
-    const serverTs = current.server_ts_ms !== null && current.server_ts_ms !== undefined ? current.server_ts_ms : Date.now();
-    const elapsed = current.paused ? 0 : Math.max(0, Date.now() - serverTs);
+    const elapsed = current.paused ? 0 : Math.max(0, Date.now() - serverReceivedAt);
     let target = current.position_ms + elapsed;
     if (this.durationMs > 0 && target > this.durationMs) {
       target = this.durationMs;
@@ -584,6 +588,13 @@ struct ListenPage {
     }
     if (type === 'LOGOUT') {
       this.loadState(true);
+      return;
+    }
+    if (type === 'ERROR') {
+      const payload = frame.payload as ErrorPayload | null;
+      if (payload !== null && payload.message !== undefined) {
+        this.message = payload.message;
+      }
       return;
     }
     if (type === 'AUTO_PAUSED') {

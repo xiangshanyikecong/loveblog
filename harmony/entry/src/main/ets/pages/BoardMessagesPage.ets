@@ -132,9 +132,12 @@ struct BoardMessagesPage {
       DataEvents.emit('messages');
     } catch (sendError) {
       if (sendError instanceof ApiError && sendError.isTransport) {
-        AppEnv.getInstance().outbox.enqueue(ACTION_MESSAGE_CREATE, JSON.stringify(body), key);
-        this.draft = '';
-        this.status = '已离线暂存，将在恢复网络后自动发送';
+        if (AppEnv.getInstance().outbox.enqueue(ACTION_MESSAGE_CREATE, JSON.stringify(body), key)) {
+          this.draft = '';
+          this.status = '已离线暂存，将在恢复网络后自动发送';
+        } else {
+          this.status = '登录状态异常，留言未保存，请稍后重试';
+        }
       } else {
         this.status = ApiError.describe(sendError as Object);
       }

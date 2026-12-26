@@ -128,6 +128,7 @@ struct DrawGamePage {
   private socket: CottageSocket | null = null;
   private strokes: Stroke[] = [];
   private roundDeadlineMs: number = 0;
+  private clockOffsetMs: number = 0;
   private lastRoundStartedMs: number = -1;
   private timeoutSent: boolean = false;
   private tickTimer: number = -1;
@@ -220,6 +221,9 @@ struct DrawGamePage {
     this.revealedWord = state.revealed_word ?? '';
     this.roundWinnerUid = state.round_winner_uid ?? '';
     this.roundDeadlineMs = state.round_deadline_ms !== null && state.round_deadline_ms !== undefined ? state.round_deadline_ms : 0;
+    if (state.server_ts_ms !== null && state.server_ts_ms !== undefined) {
+      this.clockOffsetMs = state.server_ts_ms - Date.now();
+    }
     this.resolvePartnerUid(state);
     this.myScore = this.scoreFor(state, this.selfUid);
     this.partnerScore = this.scoreFor(state, this.partnerUid);
@@ -363,6 +367,10 @@ struct DrawGamePage {
       const payload = frame.payload as ErrorPayload | null;
       if (payload !== null && payload.message !== undefined) {
         this.showBanner(payload.message, 5000);
+        if (this.phase === 'drawing') {
+          this.timeoutSent = false;
+          this.roundDeadlineMs = Math.max(this.roundDeadlineMs, Date.now() + this.clockOffsetMs + 600);
+        }
       }
     }
   }
@@ -426,7 +434,7 @@ struct DrawGamePage {
       }
       return;
     }
-    const remaining = Math.max(0, Math.ceil((this.roundDeadlineMs - Date.now()) / 1000));
+    const remaining = Math.max(0, Math.ceil((this.roundDeadlineMs - (Date.now() + this.clockOffsetMs)) / 1000));
     if (remaining !== this.remainingSec) {
       this.remainingSec = remaining;
     }

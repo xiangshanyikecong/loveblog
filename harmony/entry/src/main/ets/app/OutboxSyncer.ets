@@ -139,13 +139,15 @@ export class OutboxSyncer {
     return `${ServerSettings.apiBase}|${profile.uid}`;
   }
 
-  enqueue(action: string, payload: string, idempotencyKey: string): void {
+  enqueue(action: string, payload: string, idempotencyKey: string): boolean {
     const scope = this.currentScope();
-    if (scope !== null) {
-      this.store.claim(scope);
+    if (scope === null) {
+      return false;
     }
+    this.store.claim(scope);
     this.store.enqueue(action, payload, idempotencyKey);
     this.drainIfNeeded();
+    return true;
   }
 
   drainIfNeeded(): void {

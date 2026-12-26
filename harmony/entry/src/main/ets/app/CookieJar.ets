@@ -24,6 +24,8 @@ export class CookieJar {
   private static account: string = '';
   private static loaded: boolean = false;
   private static loadPromise: Promise<void> | null = null;
+  private static epoch: number = 0;
+  private static writeChain: Promise<void> = Promise.resolve();
 
   static async load(apiBase: string): Promise<void> {
     if (CookieJar.loaded && CookieJar.account === apiBase) {
@@ -58,6 +60,7 @@ export class CookieJar {
       return;
     }
     if (CookieJar.account !== apiBase) {
+      CookieJar.epoch += 1;
       CookieJar.account = apiBase;
       CookieJar.cookies = [];
       CookieJar.loaded = true;
@@ -74,8 +77,14 @@ export class CookieJar {
     if (CookieJar.account.length === 0) {
       return;
     }
+    const epoch = CookieJar.epoch;
     const blob = CookieParser.serialize(CookieJar.cookies, CookieJar.account);
-    SecureStore.save(blob).catch(() => {
+    CookieJar.writeChain = CookieJar.writeChain.then(async () => {
+      if (epoch !== CookieJar.epoch) {
+        return;
+      }
+      await SecureStore.save(blob);
+    }).catch(() => {
       // Secure storage is best-effort; the in-memory jar keeps this session alive.
     });
   }
@@ -88,8 +97,17 @@ export class CookieJar {
     if (CookieJar.account.length === 0) {
       return;
     }
+    const epoch = CookieJar.epoch;
     const blob = CookieParser.serialize(CookieJar.cookies, CookieJar.account);
-    await SecureStore.save(blob);
+    CookieJar.writeChain = CookieJar.writeChain.then(async () => {
+      if (epoch !== CookieJar.epoch) {
+        return;
+      }
+      await SecureStore.save(blob);
+    }).catch(() => {
+      // Persistence failure keeps the in-memory session usable.
+    });
+    await CookieJar.writeChain;
   }
 
   static hasCookies(): boolean {
@@ -97,6 +115,7 @@ export class CookieJar {
   }
 
   static reset(): void {
+    CookieJar.epoch += 1;
     CookieJar.cookies = [];
     CookieJar.account = '';
     CookieJar.loaded = false;
@@ -105,6 +124,11 @@ export class CookieJar {
 
   static async clear(): Promise<void> {
     CookieJar.reset();
-    await SecureStore.remove();
+    CookieJar.writeChain = CookieJar.writeChain.then(async () => {
+      await SecureStore.remove();
+    }).catch(() => {
+      // Missing alias is already the desired state.
+    });
+    await CookieJar.writeChain;
   }
 }
