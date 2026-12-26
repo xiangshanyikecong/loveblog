@@ -19,7 +19,7 @@ import { fileIo } from '@kit.CoreFileKit';
 import { AppEnv } from '../app/AppEnv';
 import { ServerSettings } from '../app/ServerSettings';
 import { ApiError } from '../core/Format';
-import { CottageSocket, SocketFrame } from '../net/CottageSocket';
+import { CottageSocket, SocketFrame } from '../app/AppEnv';
 import { AvPlayerEngine } from '../net/MediaService';
 import { MediaService, PickedVideo } from '../net/MediaService';
 import { Ids } from '../core/ChatCrypto';

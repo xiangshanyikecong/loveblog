@@ -18,7 +18,7 @@
 import { AppEnv } from '../app/AppEnv';
 import { ServerSettings } from '../app/ServerSettings';
 import { ApiError } from '../core/Format';
-import { CottageSocket, SocketFrame } from '../net/CottageSocket';
+import { CottageSocket, SocketFrame } from '../app/AppEnv';
 import { StrokeBoard } from '../components/StrokeBoard';
 import {
   DrawGuess,

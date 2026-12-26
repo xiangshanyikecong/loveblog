@@ -219,6 +219,7 @@ const changeStrength = computed(() => passScore(newPass1.value));
 // The derived key is kept in a plain (non-reactive) variable so it never leaks
 // into devtools/state snapshots and is dropped the moment we lock.
 let vaultKey = null;
+let pendingDraft = null;
 
 function formatTime(value) {
   if (!value) return "";
@@ -307,6 +308,7 @@ async function doUnlock() {
     return;
   }
   busy.value = true;
+  let resumeDraft = false;
   try {
     const key = await deriveKey(pass1.value, meta.value.salt, {
       iterations: meta.value.iterations,
@@ -323,10 +325,19 @@ async function doUnlock() {
     resetForm();
     mode.value = "unlocked";
     bumpIdle();
+    if (pendingDraft) {
+      editing.value = pendingDraft;
+      pendingDraft = null;
+      formError.value = "";
+      resumeDraft = true;
+    }
   } catch (error) {
     formError.value = parseError(error);
   } finally {
     busy.value = false;
+    if (resumeDraft) {
+      saveEntry();
+    }
   }
 }
 
@@ -369,7 +380,24 @@ async function saveEntry() {
     editing.value = null;
     showMessage(t('cottageVault.saved'));
   } catch (error) {
-    formError.value = parseError(error);
+    if (error?.response?.status === 409) {
+      pendingDraft = { ...editing.value };
+      vaultKey = null;
+      entries.value = [];
+      editing.value = null;
+      formError.value = "";
+      try {
+        meta.value = await fetchVaultMeta();
+        mode.value = meta.value.initialized ? "locked" : "setup";
+        formError.value = "保险箱密钥已更新，请重新解锁以恢复并保存草稿";
+      } catch {
+        meta.value = null;
+        mode.value = "loading";
+        showMessage("保险箱密钥已更新，但刷新元数据失败，请刷新页面后重试");
+      }
+    } else {
+      formError.value = parseError(error);
+    }
   } finally {
     busy.value = false;
   }
@@ -388,6 +416,7 @@ async function removeEntry(entry) {
 
 function lock() {
   vaultKey = null;
+  pendingDraft = null;
   entries.value = [];
   editing.value = null;
   changing.value = false;

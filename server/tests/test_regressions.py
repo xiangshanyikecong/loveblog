@@ -701,6 +701,37 @@ class DashboardVisibilityRegressionTests(DatabaseTestCase):
         self.assertEqual(len(dashboard.latest_albums), 1)
         self.assertEqual(dashboard.latest_albums[0].title, "public-album")
 
+    def test_cached_dashboard_recomputes_love_clock_from_current_setting(self) -> None:
+        from unittest.mock import patch
+        from app.api.v1 import dashboard as dashboard_api
+
+        now = datetime.now(timezone.utc)
+        setting = SiteSetting(
+            id=1,
+            site_name="Clock Site",
+            love_start_date=now - timedelta(days=10),
+        )
+        self.db.merge(setting)
+        self.db.commit()
+        cache = {}
+
+        def fake_get(key):
+            return cache.get(key)
+
+        def fake_set(key, value, ttl_seconds):
+            cache[key] = value
+
+        with patch.object(dashboard_api, "cache_get_json", side_effect=fake_get), patch.object(
+            dashboard_api, "cache_set_json", side_effect=fake_set
+        ):
+            first = get_dashboard(db=self.db, current_user=None)
+            self.assertIn(first.love_clock.days, (9, 10))
+            stored = self.db.query(SiteSetting).filter(SiteSetting.id == 1).first()
+            stored.love_start_date = now - timedelta(days=5)
+            self.db.commit()
+            second = get_dashboard(db=self.db, current_user=None)
+            self.assertIn(second.love_clock.days, (4, 5))
+
 
 class MessagePolicyRegressionTests(DatabaseTestCase):
     def test_create_message_signature_requires_authenticated_user(self) -> None:

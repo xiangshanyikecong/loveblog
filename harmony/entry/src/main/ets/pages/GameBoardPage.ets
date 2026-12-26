@@ -19,7 +19,7 @@ import { AppEnv } from '../app/AppEnv';
 import { AppNav } from '../app/SessionStore';
 import { ServerSettings } from '../app/ServerSettings';
 import { ApiError } from '../core/Format';
-import { CottageSocket, SocketFrame } from '../net/CottageSocket';
+import { CottageSocket, SocketFrame } from '../app/AppEnv';
 import { GameBoardParam } from '../core/Models';
 import {
   GamePlayer,

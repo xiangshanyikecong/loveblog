@@ -88,6 +88,10 @@ struct VaultPage {
   private plaintexts: Map<string, string> = new Map();
   private sessionGeneration: number = 0;
   private editGeneration: number = 0;
+  private hasPendingDraft: boolean = false;
+  private pendingDraftVid: string = '';
+  private pendingDraftTitle: string = '';
+  private pendingDraftBody: string = '';
 
   aboutToAppear(): void {
     this.start();
@@ -316,6 +320,20 @@ struct VaultPage {
       this.phase = 'unlocked';
       this.showKeySheet = false;
       await this.loadEntries();
+      if (this.hasPendingDraft && this.vaultKey === key && this.phase === 'unlocked') {
+        this.editingVid = this.pendingDraftVid;
+        this.entryTitle = this.pendingDraftTitle;
+        this.entryBody = this.pendingDraftBody;
+        this.entryError = '';
+        this.editGeneration += 1;
+        this.hasPendingDraft = false;
+        this.pendingDraftVid = '';
+        this.pendingDraftTitle = '';
+        this.pendingDraftBody = '';
+        this.showEntrySheet = true;
+        this.error = '';
+        this.message = '草稿已恢复，请确认后重新保存';
+      }
     } catch (error) {
       if (generation === this.sessionGeneration) {
         this.keyError = ApiError.describe(error as Object);
@@ -330,6 +348,10 @@ struct VaultPage {
     this.editGeneration += 1;
     this.vaultKey = null;
     this.plaintexts.clear();
+    this.hasPendingDraft = false;
+    this.pendingDraftVid = '';
+    this.pendingDraftTitle = '';
+    this.pendingDraftBody = '';
     this.phase = 'locked';
     this.expandedVid = '';
     this.showEntrySheet = false;
@@ -426,15 +448,69 @@ struct VaultPage {
       if (editGeneration === this.editGeneration) {
         this.showEntrySheet = false;
         this.editGeneration += 1;
+        this.hasPendingDraft = false;
+        this.pendingDraftVid = '';
+        this.pendingDraftTitle = '';
+        this.pendingDraftBody = '';
         this.message = targetVid.length > 0 ? '条目已更新' : '条目已加密保存';
       }
     } catch (error) {
       if (sessionGeneration === this.sessionGeneration && this.vaultKey === key &&
         editGeneration === this.editGeneration) {
-        this.entryError = ApiError.describe(error as Object);
+        if (error instanceof ApiError && error.kind === 'http' && error.status === 409) {
+          await this.recoverDraftAfterKeyChange(targetVid);
+        } else {
+          this.entryError = ApiError.describe(error as Object);
+        }
       }
     } finally {
       this.saving = false;
+    }
+  }
+
+  private async recoverDraftAfterKeyChange(targetVid: string): Promise<void> {
+    this.hasPendingDraft = true;
+    this.pendingDraftVid = targetVid;
+    this.pendingDraftTitle = this.entryTitle;
+    this.pendingDraftBody = this.entryBody;
+    this.sessionGeneration += 1;
+    this.editGeneration += 1;
+    const generation = this.sessionGeneration;
+    this.vaultKey = null;
+    this.meta = null;
+    this.plaintexts.clear();
+    this.phase = 'loading';
+    this.error = '';
+    this.expandedVid = '';
+    this.showEntrySheet = false;
+    this.showRekeySheet = false;
+    this.showKeySheet = false;
+    this.entryError = '';
+    const views: VaultItemView[] = [];
+    for (const item of this.items) {
+      views.push(new VaultItemView(item.entry, null));
+    }
+    this.items = views;
+    try {
+      const meta = await AppEnv.getInstance().api.get<VaultMeta>('/cottage/vault/meta');
+      if (generation !== this.sessionGeneration || this.vaultKey !== null) {
+        return;
+      }
+      this.meta = meta;
+      if (meta.initialized) {
+        this.phase = 'locked';
+        this.error = '保险箱密钥已更新，请重新解锁以恢复并保存草稿';
+        this.openKeySheet('unlock');
+      } else {
+        this.phase = 'setup';
+        this.error = '保险箱密钥已变更，请重新初始化';
+      }
+    } catch (metaError) {
+      if (generation === this.sessionGeneration && this.vaultKey === null) {
+        this.meta = null;
+        this.phase = 'loading';
+        this.error = '保险箱密钥已更新，但刷新元数据失败，请点击重试';
+      }
     }
   }
 

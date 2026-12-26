@@ -21,7 +21,7 @@ import { ServerSettings } from '../app/ServerSettings';
 import { ACTION_CHAT_SEND, OutboxEvents } from '../app/OutboxSyncer';
 import { ApiError } from '../core/Format';
 import { QueryParam } from '../net/ApiClient';
-import { CottageSocket, SocketFrame } from '../net/CottageSocket';
+import { CottageSocket, SocketFrame } from '../app/AppEnv';
 import { ChatCrypto, CipherEnvelope, VerifierBundle } from '../core/ChatCrypto';
 import { Ids } from '../core/ChatCrypto';
 import {

@@ -71,7 +71,12 @@ def get_vault_meta(
     current_user: User = Depends(get_current_user),
 ) -> VaultMetaResponse:
     ensure_partner(current_user)
-    meta = db.query(VaultMeta).filter(VaultMeta.id == 1).first()
+    meta = (
+        db.query(VaultMeta)
+        .filter(VaultMeta.id == 1)
+        .with_for_update()
+        .first()
+    )
     if meta is None:
         return VaultMetaResponse(initialized=False)
     return VaultMetaResponse(
@@ -249,6 +254,8 @@ def reset_vault(
     destructive and irreversible; the UI must confirm before calling it.
     """
     ensure_partner(current_user)
+    # Match create/update/rekey lock order: meta row first, then entries.
+    db.query(VaultMeta).filter(VaultMeta.id == 1).with_for_update().first()
     entry_count = db.query(VaultEntry).count()
     # Hard delete: the ciphertext is useless once the meta (salt/verifier) is
     # gone, so leaving soft-deleted rows around would only retain dead bytes.

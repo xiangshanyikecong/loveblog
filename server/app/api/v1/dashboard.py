@@ -168,7 +168,14 @@ def get_dashboard(
     cache_key = f"dashboard:v1:{'partner' if is_partner else 'anon'}"
     cached = cache_get_json(cache_key)
     if cached is not None:
-        return DashboardResponse.model_validate(cached)
+        response = DashboardResponse.model_validate(cached)
+        love_start_date = (
+            db.query(SiteSetting.love_start_date)
+            .filter(SiteSetting.id == 1)
+            .scalar()
+        )
+        response.love_clock = _build_love_clock(love_start_date)
+        return response
 
     response = _build_dashboard(db, current_user, is_partner)
     cache_set_json(cache_key, response.model_dump(mode="json"), ttl_seconds=60)
