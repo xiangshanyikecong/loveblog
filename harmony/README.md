@@ -50,7 +50,7 @@ harmony/
 
 ```bash
 cd harmony
-npm test          # 38 个 Node 单测：地址归一化、Cookie 解析、离线队列、格式化、Base64
+npm test          # 42 个 Node 单测：地址归一化、Cookie 解析、离线队列持久化/保序/隔离、格式化、Base64
 npm run check     # 校验 JSON/JSON5、页面注册、import 解析、颜色/字符串资源与 AGPL 头
 ```
 
@@ -64,13 +64,13 @@ npm run check     # 校验 JSON/JSON5、页面注册、import 解析、颜色/�
 
 ## 网络与安全
 
-- 会话 Cookie 由 `CookieJar` 统一维护并通过 `AssetStoreKit` 加密持久化（不写明文首选项）；
-  401（除 `/auth/login`、`/auth/logout`）会清空本地会话并回到登录页。
+- 会话 Cookie 按服务器归属绑定并由 `CookieJar` 通过 `AssetStoreKit` 加密持久化（不写明文首选项）；
+  迟到响应不能改绑或回填 Cookie，401（除 `/auth/login`、`/auth/logout`）会清空本地会话、历史页面栈并回到登录页。
 - 上传的受保护媒体通过带 Cookie 的 HTTP 拉取并转为 `PixelMap`，外部封面域名不携带会话 Cookie。
 - 悄悄话与保险箱共用 `ChatCrypto` 线格式：salt/iv/ciphertext 均为标准 Base64，`ciphertext = base64(ct‖tag)`；
   服务端只保存校验值，解锁在本地完成。密钥仅驻内存，锁屏页 / 冷启动需重新输入口令。
-- 离线的 6 类写操作进入 outbox，重放沿用原始 `Idempotency-Key`，队列按 `apiBase|uid` 归属，
-  切换账号时清理旧队列。
+- 离线的 6 类写操作进入 outbox，入队等待持久化确认，重放沿用原始 `Idempotency-Key`，队列按 `apiBase|uid` 归属并校验代次，
+  切换账号时使旧重放失效并清理旧队列，同一心情记录的后续更新不会越过待重试的旧更新。
 
 ## 已知差距与后续规划
 
