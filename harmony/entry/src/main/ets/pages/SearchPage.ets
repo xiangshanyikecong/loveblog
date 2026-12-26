@@ -16,8 +16,8 @@
  */
 
 import { AppEnv } from '../app/AppEnv';
-import { AppNav } from '../app/Navigation';
-import { ApiError } from '../net/ApiError';
+import { AppNav } from '../app/SessionStore';
+import { ApiError } from '../core/Format';
 import { QueryParam } from '../net/ApiClient';
 import {
   AIStatus,
@@ -315,6 +315,9 @@ struct SearchPage {
           labels: ['关键词', '语义搜索'],
           selected: this.mode,
           onSelect: (index: number) => {
+            if (index === this.mode) {
+              return;
+            }
             this.mode = index;
             this.error = '';
             this.searchSeq += 1;

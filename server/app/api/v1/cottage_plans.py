@@ -152,8 +152,14 @@ def list_plans(
         .filter(CottagePlan.deleted_at.is_(None))
     )
     valid_statuses = {item.value for item in CottagePlanStatus}
-    if status_filter in valid_statuses:
-        query = query.filter(CottagePlan.status == status_filter)
+    requested_statuses = {
+        part.strip()
+        for part in (status_filter or "").split(",")
+        if part.strip()
+    }
+    matched_statuses = requested_statuses & valid_statuses
+    if matched_statuses:
+        query = query.filter(CottagePlan.status.in_(matched_statuses))
 
     inactive_last = case(
         (CottagePlan.status == CottagePlanStatus.done.value, 2),

@@ -17,7 +17,7 @@
 
 import { AppEnv } from '../app/AppEnv';
 import { DataEvents } from '../app/OutboxSyncer';
-import { ApiError } from '../net/ApiError';
+import { ApiError } from '../core/Format';
 import { Event, EventUpsert, Page } from '../core/Models';
 import { dateToYmd, ymdToDate } from '../core/Format';
 import { Format } from '../core/Format';

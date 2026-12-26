@@ -212,6 +212,7 @@ export interface ArticleSummary {
   aid: string;
   title: string;
   excerpt?: string | null;
+  cover_url?: string | null;
   status: string;
   is_encrypted: boolean;
   is_co_created: boolean;
@@ -240,6 +241,7 @@ export interface ArticleDetail {
   aid: string;
   title: string;
   excerpt?: string | null;
+  cover_url?: string | null;
   status: string;
   is_encrypted: boolean;
   is_co_created: boolean;
@@ -258,6 +260,7 @@ export interface ArticleDetail {
 }
 
 export interface ArticleBlockInput {
+  bid?: string | null;
   block_type: string;
   content: string;
   sort_order: number;

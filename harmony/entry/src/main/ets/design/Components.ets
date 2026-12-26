@@ -18,7 +18,7 @@
 import { image } from '@kit.ImageKit';
 import { promptAction } from '@kit.ArkUI';
 import { MediaService } from '../net/MediaService';
-import { AppNav } from '../app/Navigation';
+import { AppNav } from '../app/SessionStore';
 import { AppEnv } from '../app/AppEnv';
 import { ServerSettings } from '../app/ServerSettings';
 
@@ -552,7 +552,9 @@ export struct TopBar {
       {
         value: '退出登录',
         action: () => {
-          AppEnv.getInstance().session.logout();
+          AppEnv.getInstance().session.logout().catch(() => {
+            toast('本地会话清理失败，请重启应用后重试');
+          });
         }
       }
     ];

@@ -17,8 +17,8 @@
 
 import { AppEnv } from '../app/AppEnv';
 import { DataEvents } from '../app/OutboxSyncer';
-import { AppNav } from '../app/Navigation';
-import { ApiError } from '../net/ApiError';
+import { AppNav } from '../app/SessionStore';
+import { ApiError } from '../core/Format';
 import {
   AIStatus,
   ArticleBlock,
@@ -76,6 +76,9 @@ struct ArticleEditorPage {
   private tagsDirty: boolean = false;
   private originalVisibility: string = '';
   private visibilityDirty: boolean = false;
+  private coverUrl: string | null = null;
+  private originalBlocks: ArticleBlock[] = [];
+  private originalBody: string = '';
 
   aboutToAppear(): void {
     const raw = AppNav.params();
@@ -129,7 +132,10 @@ struct ArticleEditorPage {
       }
     }
     this.hasRichBlocks = rich;
+    this.originalBlocks = sorted.slice();
     this.bodyDraft = parts.join('\n\n');
+    this.originalBody = this.bodyDraft;
+    this.coverUrl = detail.cover_url ?? null;
     this.existingTags = detail.tags.slice();
     this.tagsDraft = detail.tags.join(', ');
     this.tagsDirty = false;
@@ -157,11 +163,29 @@ struct ArticleEditorPage {
   }
 
   private buildPayload(): ArticleUpsert {
-    const blocks: ArticleBlockInput[] = [{
-      block_type: 'Paragraph',
-      content: this.bodyDraft.trim(),
-      sort_order: 0
-    }];
+    const blocks: ArticleBlockInput[] = [];
+    if (this.aid.length > 0 && this.originalBlocks.length > 0 &&
+      this.bodyDraft.trim() === this.originalBody.trim()) {
+      for (const block of this.originalBlocks) {
+        blocks.push({
+          bid: block.bid,
+          block_type: block.block_type,
+          content: block.content,
+          sort_order: block.sort_order
+        });
+      }
+    } else {
+      const paragraph: ArticleBlockInput = {
+        block_type: 'Paragraph',
+        content: this.bodyDraft.trim(),
+        sort_order: 0
+      };
+      if (this.aid.length > 0 && this.originalBlocks.length === 1 &&
+        this.originalBlocks[0].block_type === 'Paragraph' && this.originalBlocks[0].bid.length > 0) {
+        paragraph.bid = this.originalBlocks[0].bid;
+      }
+      blocks.push(paragraph);
+    }
     const excerpt = this.excerptDraft.trim();
     const payload: ArticleUpsert = {
       title: this.titleDraft.trim(),
@@ -170,6 +194,7 @@ struct ArticleEditorPage {
       is_co_created: this.isCoCreated,
       partner_can_edit: this.partnerCanEdit,
       visibility: this.resolvedVisibility(),
+      cover_url: this.coverUrl,
       tags: this.tagsDirty ? parseTags(this.tagsDraft) : this.existingTags.slice(),
       blocks: blocks
     };

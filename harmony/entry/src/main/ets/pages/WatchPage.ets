@@ -18,9 +18,9 @@
 import { fileIo } from '@kit.CoreFileKit';
 import { AppEnv } from '../app/AppEnv';
 import { ServerSettings } from '../app/ServerSettings';
-import { ApiError } from '../net/ApiError';
+import { ApiError } from '../core/Format';
 import { CottageSocket, SocketFrame } from '../net/CottageSocket';
-import { AvPlayerEngine } from '../net/AvPlayerEngine';
+import { AvPlayerEngine } from '../net/MediaService';
 import { MediaService, PickedVideo } from '../net/MediaService';
 import { Ids } from '../core/ChatCrypto';
 import { Format } from '../core/Format';
@@ -614,6 +614,12 @@ struct WatchPage {
       if (!this.active || generation !== this.mediaGeneration || this.loadingKey !== key) {
         if (this.currentFd === file.fd) {
           this.currentFd = oldFd;
+        } else if (oldFd >= 0 && oldFd !== file.fd) {
+          try {
+            fileIo.closeSync(oldFd);
+          } catch (closeError) {
+            // Old descriptor already closed.
+          }
         }
         try {
           fileIo.closeSync(file.fd);

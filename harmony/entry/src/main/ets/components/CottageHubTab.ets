@@ -16,8 +16,8 @@
  */
 
 import { AppEnv } from '../app/AppEnv';
-import { AppNav } from '../app/Navigation';
-import { ApiError } from '../net/ApiError';
+import { AppNav } from '../app/SessionStore';
+import { ApiError } from '../core/Format';
 import { QueryParam } from '../net/ApiClient';
 import { Tap, TapCreate, TapList } from '../core/Models';
 import { Format } from '../core/Format';

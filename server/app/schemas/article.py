@@ -96,6 +96,7 @@ class ArticleSummaryResponse(BaseModel):
     aid: str
     title: str
     excerpt: str | None
+    cover_url: str | None = None
     status: ArticleStatus
     is_encrypted: bool
     is_co_created: bool = False

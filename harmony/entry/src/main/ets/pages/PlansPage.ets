@@ -17,7 +17,7 @@
 
 import { AppEnv } from '../app/AppEnv';
 import { DataEvents } from '../app/OutboxSyncer';
-import { ApiError } from '../net/ApiError';
+import { ApiError } from '../core/Format';
 import { QueryParam } from '../net/ApiClient';
 import {
   Plan,
@@ -95,58 +95,13 @@ struct PlansPage {
     return [];
   }
 
-  private comparePlans(a: Plan, b: Plan): number {
-    const aDate = a.plan_date ?? '';
-    const bDate = b.plan_date ?? '';
-    const aHasDate = aDate.length > 0;
-    const bHasDate = bDate.length > 0;
-    if (aHasDate !== bHasDate) {
-      return aHasDate ? -1 : 1;
-    }
-    if (aHasDate && aDate !== bDate) {
-      return aDate < bDate ? -1 : 1;
-    }
-    if (a.priority !== b.priority) {
-      return b.priority - a.priority;
-    }
-    if (a.created_at !== b.created_at) {
-      return a.created_at < b.created_at ? 1 : -1;
-    }
-    return 0;
-  }
-
   private async fetchPlans(statuses: string[]): Promise<PlanList> {
     const api = AppEnv.getInstance().api;
-    if (statuses.length === 0) {
-      return api.get<PlanList>('/cottage/plans', [new QueryParam('limit', '200')]);
+    const query: QueryParam[] = [new QueryParam('limit', '200')];
+    if (statuses.length > 0) {
+      query.push(new QueryParam('status', statuses.join(',')));
     }
-    const results: PlanList[] = [];
-    for (const status of statuses) {
-      const list = await api.get<PlanList>('/cottage/plans', [
-        new QueryParam('limit', '200'),
-        new QueryParam('status', status)
-      ]);
-      results.push(list);
-    }
-    if (results.length === 1) {
-      return results[0];
-    }
-    const merged: Plan[] = [];
-    for (const list of results) {
-      for (const plan of list.items) {
-        merged.push(plan);
-      }
-    }
-    merged.sort((a: Plan, b: Plan): number => this.comparePlans(a, b));
-    const first = results[0];
-    const combined: PlanList = {
-      items: merged,
-      total: first.total,
-      active: first.active,
-      completed: first.completed,
-      cancelled: first.cancelled
-    };
-    return combined;
+    return api.get<PlanList>('/cottage/plans', query);
   }
 
   async refresh(): Promise<void> {

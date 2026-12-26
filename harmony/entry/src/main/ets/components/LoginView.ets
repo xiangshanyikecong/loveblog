@@ -18,7 +18,7 @@
 import { AppEnv } from '../app/AppEnv';
 import { ServerSettings } from '../app/ServerSettings';
 import { CookieJar } from '../app/CookieJar';
-import { ApiError } from '../net/ApiError';
+import { ApiError } from '../core/Format';
 import { Format } from '../core/Format';
 import {
   BootstrapRegisterRequest,

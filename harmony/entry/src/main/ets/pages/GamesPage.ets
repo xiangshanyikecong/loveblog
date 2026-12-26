@@ -15,7 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { AppNav } from '../app/Navigation';
+import { AppNav } from '../app/SessionStore';
 import { GameBoardParam } from '../core/Models';
 import { LoveSoftCard, PageHeader } from '../design/Components';
 

@@ -16,11 +16,11 @@
  */
 
 import { ApiClient } from '../net/ApiClient';
-import { ApiError } from '../net/ApiError';
+import { ApiError } from '../core/Format';
 import { UserProfile } from '../core/Models';
 import { ServerSettings } from './ServerSettings';
 import { CookieJar } from './CookieJar';
-import { AppNav } from './Navigation';
+import { router } from '@kit.ArkUI';
 
 export class SessionStore {
   state: string = 'restoring';
@@ -122,5 +122,46 @@ export class SessionStore {
     if (clearError !== null) {
       throw clearError;
     }
+  }
+}
+
+export class AppNav {
+  static push(url: string, params?: Object): void {
+    if (params !== undefined) {
+      router.pushUrl({ url: url, params: params }).catch(() => {
+        // Navigation failures leave the user on the current screen.
+      });
+      return;
+    }
+    router.pushUrl({ url: url }).catch(() => {
+      // Navigation failures leave the user on the current screen.
+    });
+  }
+
+  static back(): void {
+    router.back();
+  }
+
+  static params(): Object | null {
+    try {
+      const raw = router.getParams();
+      if (raw === undefined || raw === null) {
+        return null;
+      }
+      return raw as Object;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  static resetToRoot(): void {
+    const state = router.getState();
+    router.clear();
+    if (state !== undefined && state !== null && state.path === 'pages/Index') {
+      return;
+    }
+    router.replaceUrl({ url: 'pages/Index' }).catch(() => {
+      // The root screen also reacts to AppStorage changes.
+    });
   }
 }

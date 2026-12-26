@@ -68,7 +68,18 @@ function parseJson5(text) {
         if (escape === '\r' && text[index] === '\n') index += 1;
         continue;
       }
-      const simple = { b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v', '0': '\0' };
+      if (escape === '0') {
+        const next = text[index];
+        if (next !== undefined && next >= '0' && next <= '9') {
+          throw new Error('invalid zero escape');
+        }
+        value += '\0';
+        continue;
+      }
+      if (escape >= '1' && escape <= '9') {
+        throw new Error('invalid numeric escape');
+      }
+      const simple = { b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v' };
       if (Object.prototype.hasOwnProperty.call(simple, escape)) {
         value += simple[escape];
         continue;
@@ -100,7 +111,7 @@ function parseJson5(text) {
   }
 
   function parseNumber() {
-    const match = /^[+-]?(?:0[xX][0-9a-fA-F]+|Infinity|NaN|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)/.exec(text.slice(index));
+    const match = /^[+-]?(?:0[xX][0-9a-fA-F]+|Infinity|NaN|(?:(?:0|[1-9]\d*)(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)/.exec(text.slice(index));
     if (match === null) throw new Error('invalid number');
     index += match[0].length;
     const token = match[0];

@@ -18,7 +18,7 @@
 import { AppEnv } from '../app/AppEnv';
 import { DataEvents } from '../app/OutboxSyncer';
 import { ACTION_MESSAGE_CREATE, OutboxEvents } from '../app/OutboxSyncer';
-import { ApiError } from '../net/ApiError';
+import { ApiError } from '../core/Format';
 import { QueryParam } from '../net/ApiClient';
 import { Ids } from '../core/ChatCrypto';
 import { Page } from '../core/Models';

@@ -17,7 +17,7 @@
 
 import { AppEnv } from '../app/AppEnv';
 import { ServerSettings } from '../app/ServerSettings';
-import { ApiError } from '../net/ApiError';
+import { ApiError } from '../core/Format';
 import { CottageSocket, SocketFrame } from '../net/CottageSocket';
 import { StrokeBoard } from '../components/StrokeBoard';
 import {
@@ -429,15 +429,22 @@ struct DrawGamePage {
     this.rebuildSegments();
   }
 
-  private handleLocalSegments(segs: StrokeSeg[]): void {
+  private async handleLocalSegments(segs: StrokeSeg[]): Promise<void> {
     if (!this.canPaint() || segs.length === 0) {
       return;
     }
-    this.applyRemoteSegs(segs);
-    const payload: StrokeFramePayload = { segs: segs };
-    if (this.socket !== null) {
-      this.socket.sendFrame('STROKE', payload);
+    const socket = this.socket;
+    if (socket === null || !socket.isConnected()) {
+      this.showBanner('连接已断开，画笔未能发送', 3000);
+      return;
     }
+    const payload: StrokeFramePayload = { segs: segs };
+    const sent = await socket.sendFrame('STROKE', payload);
+    if (!sent) {
+      this.showBanner('连接已断开，画笔未能发送', 3000);
+      return;
+    }
+    this.applyRemoteSegs(segs);
   }
 
   private rebuildSegments(): void {
@@ -497,7 +504,7 @@ struct DrawGamePage {
     });
   }
 
-  private sendGuess(): void {
+  private async sendGuess(): Promise<void> {
     if (this.phase !== 'drawing' || this.isDrawer()) {
       return;
     }
@@ -508,36 +515,57 @@ struct DrawGamePage {
     if (text.length > 50) {
       text = text.slice(0, 50);
     }
+    const socket = this.socket;
+    if (socket === null || !socket.isConnected()) {
+      this.showBanner('连接已断开，猜测未发送', 3000);
+      return;
+    }
     const payload: GuessPayload = { text: text };
-    if (this.socket !== null) {
-      this.socket.sendFrame('GUESS', payload);
+    const sent = await socket.sendFrame('GUESS', payload);
+    if (!sent) {
+      this.showBanner('连接已断开，猜测未发送', 3000);
+      return;
     }
     this.appendGuess(this.selfUid, text, false);
     this.guessDraft = '';
   }
 
-  private undoStroke(): void {
+  private async undoStroke(): Promise<void> {
     if (!this.canPaint() || this.strokes.length === 0) {
       return;
     }
-    const last = this.strokes[this.strokes.length - 1];
-    this.strokes.pop();
-    this.rebuildSegments();
-    const payload: UndoFramePayload = { sid: last.sid };
-    if (this.socket !== null) {
-      this.socket.sendFrame('UNDO', payload);
+    const socket = this.socket;
+    if (socket === null || !socket.isConnected()) {
+      this.showBanner('连接已断开，撤销未发送', 3000);
+      return;
     }
+    const last = this.strokes[this.strokes.length - 1];
+    const payload: UndoFramePayload = { sid: last.sid };
+    const sent = await socket.sendFrame('UNDO', payload);
+    if (!sent) {
+      this.showBanner('连接已断开，撤销未发送', 3000);
+      return;
+    }
+    this.strokes = this.strokes.filter((stroke: Stroke): boolean => stroke.sid !== last.sid);
+    this.rebuildSegments();
   }
 
-  private clearBoard(): void {
+  private async clearBoard(): Promise<void> {
     if (!this.canPaint()) {
+      return;
+    }
+    const socket = this.socket;
+    if (socket === null || !socket.isConnected()) {
+      this.showBanner('连接已断开，清空未发送', 3000);
+      return;
+    }
+    const sent = await socket.sendFrame('CLEAR', null);
+    if (!sent) {
+      this.showBanner('连接已断开，清空未发送', 3000);
       return;
     }
     this.strokes = [];
     this.displaySegments = [];
-    if (this.socket !== null) {
-      this.socket.sendFrame('CLEAR', null);
-    }
   }
 
   private sendEmote(emote: string): void {

@@ -21,8 +21,8 @@ import { ServerAddress } from '../core/Format';
 import { ServerSettings } from '../app/ServerSettings';
 import { CookieJar } from '../app/CookieJar';
 import { Ids } from '../core/ChatCrypto';
-import { ApiError } from './ApiError';
-import type { BusinessErrorLike } from './ApiError';
+import { ApiError } from '../core/Format';
+import type { BusinessErrorLike } from '../core/Format';
 import { UploadResult } from '../core/Models';
 
 const USER_AGENT = 'LoveJournal-HarmonyOS/0.1.0';

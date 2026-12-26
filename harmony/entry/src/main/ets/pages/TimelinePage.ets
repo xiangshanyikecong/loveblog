@@ -18,7 +18,7 @@
 import { AppEnv } from '../app/AppEnv';
 import { DataEvents } from '../app/OutboxSyncer';
 import { ACTION_MOMENT_CREATE, OutboxEvents } from '../app/OutboxSyncer';
-import { ApiError } from '../net/ApiError';
+import { ApiError } from '../core/Format';
 import { QueryParam } from '../net/ApiClient';
 import { Ids } from '../core/ChatCrypto';
 import { MediaService, PickedImage } from '../net/MediaService';
@@ -412,6 +412,7 @@ struct TimelinePage {
       return;
     }
     const session = this.commentSession;
+    const targetInMemories = this.memories.some((item: Moment): boolean => item.mid === target.mid);
     this.commentSending = true;
     try {
       const body: CommentCreate = { content: text };
@@ -420,6 +421,11 @@ struct TimelinePage {
         this.commentDraft = '';
       }
       await this.refresh();
+      if (targetInMemories) {
+        this.memoriesLoaded = false;
+        await this.loadMemories();
+        this.syncCommentTarget();
+      }
       if (session === this.commentSession) {
         toast('评论已发送');
       }

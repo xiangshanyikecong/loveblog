@@ -17,7 +17,7 @@
 
 import { AppEnv } from '../app/AppEnv';
 import { DataEvents } from '../app/OutboxSyncer';
-import { ApiError } from '../net/ApiError';
+import { ApiError } from '../core/Format';
 import { QueryParam } from '../net/ApiClient';
 import {
   Reminder,

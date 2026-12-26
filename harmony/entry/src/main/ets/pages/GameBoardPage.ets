@@ -16,9 +16,9 @@
  */
 
 import { AppEnv } from '../app/AppEnv';
-import { AppNav } from '../app/Navigation';
+import { AppNav } from '../app/SessionStore';
 import { ServerSettings } from '../app/ServerSettings';
-import { ApiError } from '../net/ApiError';
+import { ApiError } from '../core/Format';
 import { CottageSocket, SocketFrame } from '../net/CottageSocket';
 import { GameBoardParam } from '../core/Models';
 import {
@@ -533,10 +533,14 @@ struct GameBoardPage {
     }
   }
 
-  private sendUndoRequest(): void {
+  private async sendUndoRequest(): Promise<void> {
     if (this.socket !== null && this.phase() === 'playing') {
-      this.socket.sendFrame('UNDO_REQUEST', null);
-      this.showBanner('已发送悔棋请求', 2000);
+      const sent = await this.socket.sendFrame('UNDO_REQUEST', null);
+      if (sent) {
+        this.showBanner('已发送悔棋请求', 2000);
+      } else {
+        this.showBanner('连接已断开，悔棋请求未发送', 3000);
+      }
     }
   }
 
@@ -551,11 +555,16 @@ struct GameBoardPage {
     });
   }
 
-  private respondUndo(accept: boolean): void {
-    this.incomingUndo = false;
+  private async respondUndo(accept: boolean): Promise<void> {
     const payload: UndoRespondPayload = { accept: accept };
-    if (this.socket !== null) {
-      this.socket.sendFrame('UNDO_RESPOND', payload);
+    if (this.socket === null) {
+      return;
+    }
+    const sent = await this.socket.sendFrame('UNDO_RESPOND', payload);
+    if (sent) {
+      this.incomingUndo = false;
+    } else {
+      this.showBanner('连接已断开，回应未发送', 3000);
     }
   }
 

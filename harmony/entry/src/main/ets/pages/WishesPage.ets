@@ -18,7 +18,7 @@
 import { AppEnv } from '../app/AppEnv';
 import { DataEvents } from '../app/OutboxSyncer';
 import { ACTION_WISH_CREATE, OutboxEvents } from '../app/OutboxSyncer';
-import { ApiError } from '../net/ApiError';
+import { ApiError } from '../core/Format';
 import { Ids } from '../core/ChatCrypto';
 import {
   Wish,

@@ -17,10 +17,10 @@
 
 import { AppEnv } from '../app/AppEnv';
 import { ServerSettings } from '../app/ServerSettings';
-import { ApiError } from '../net/ApiError';
+import { ApiError } from '../core/Format';
 import { QueryParam } from '../net/ApiClient';
 import { CottageSocket, SocketFrame } from '../net/CottageSocket';
-import { AvPlayerEngine } from '../net/AvPlayerEngine';
+import { AvPlayerEngine } from '../net/MediaService';
 import { Format } from '../core/Format';
 import {
   CookieImport,

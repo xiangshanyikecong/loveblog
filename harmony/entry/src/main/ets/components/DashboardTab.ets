@@ -36,10 +36,11 @@ export struct DashboardTab {
   private timerId: number = -1;
   private dataSubs: number[] = [];
   private outboxSub: number = -1;
+  private refreshSeq: number = 0;
 
   aboutToAppear(): void {
     this.subscribeEvents();
-    this.refresh();
+    this.refresh(true);
     this.timerId = setInterval(() => {
       this.updateClock();
     }, 1000);
@@ -57,12 +58,12 @@ export struct DashboardTab {
     const topics: string[] = ['events', 'articles', 'albums', 'messages'];
     for (const topic of topics) {
       this.dataSubs.push(DataEvents.on(topic, () => {
-        this.refresh();
+        this.refresh(false);
       }));
     }
     this.outboxSub = OutboxEvents.subscribe((actions: string[]) => {
       if (actions.includes(ACTION_MESSAGE_CREATE)) {
-        this.refresh();
+        this.refresh(false);
       }
     });
   }
@@ -95,33 +96,55 @@ export struct DashboardTab {
     this.clockHms = `${hh}:${mm}:${ss}`;
   }
 
-  async refresh(): Promise<void> {
+  async refresh(syncClock: boolean = true): Promise<void> {
+    const seq = ++this.refreshSeq;
     if (this.dashboard === null) {
       this.loading = true;
     }
     try {
       const data = await AppEnv.getInstance().api.get<Dashboard>('/dashboard');
+      if (seq !== this.refreshSeq) {
+        return;
+      }
       this.dashboard = data;
       this.error = '';
-      const clock = data.love_clock;
-      this.clockBaseSeconds = ((clock.days * 24 + clock.hours) * 60 + clock.minutes) * 60 + clock.seconds;
-      this.clockFetchedAt = Date.now();
-      this.updateClock();
+      if (syncClock || this.clockFetchedAt === 0) {
+        const clock = data.love_clock;
+        const nextBase = ((clock.days * 24 + clock.hours) * 60 + clock.minutes) * 60 + clock.seconds;
+        const projected = this.clockFetchedAt > 0
+          ? this.clockBaseSeconds + Math.max(0, Math.floor((Date.now() - this.clockFetchedAt) / 1000))
+          : -1;
+        if (nextBase >= projected) {
+          this.clockBaseSeconds = nextBase;
+          this.clockFetchedAt = Date.now();
+          this.updateClock();
+        }
+      }
       try {
-        this.onThisDay = await AppEnv.getInstance().api.get<OnThisDay>('/memories/on-this-day');
+        const onThisDay = await AppEnv.getInstance().api.get<OnThisDay>('/memories/on-this-day');
+        if (seq !== this.refreshSeq) {
+          return;
+        }
+        this.onThisDay = onThisDay;
       } catch (memoryError) {
-        this.onThisDay = null;
+        if (seq === this.refreshSeq) {
+          this.onThisDay = null;
+        }
       }
     } catch (loadError) {
-      this.error = '加载失败，请稍后重试';
+      if (seq === this.refreshSeq) {
+        this.error = '加载失败，请稍后重试';
+      }
     } finally {
-      this.loading = false;
-      this.refreshing = false;
+      if (seq === this.refreshSeq) {
+        this.loading = false;
+        this.refreshing = false;
+      }
     }
   }
 
   private async onPullRefresh(): Promise<void> {
-    await this.refresh();
+    await this.refresh(true);
   }
 
   private buildYears(): OnThisDayYearView[] {

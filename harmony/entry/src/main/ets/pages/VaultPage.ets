@@ -17,7 +17,7 @@
 
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { AppEnv } from '../app/AppEnv';
-import { ApiError } from '../net/ApiError';
+import { ApiError } from '../core/Format';
 import { ChatCrypto, CipherEnvelope, VerifierBundle } from '../core/ChatCrypto';
 import {
   VaultCipherBody,
@@ -572,6 +572,7 @@ struct VaultPage {
         if (explicitClientError) {
           if (error instanceof ApiError && error.status === 409) {
             this.rekeyError = '部分条目已被对方修改，请重新读取后再试';
+            this.plaintexts.clear();
             await this.loadEntries();
           } else {
             this.rekeyError = ApiError.describe(error as Object);
@@ -592,8 +593,10 @@ struct VaultPage {
     const generation = this.sessionGeneration;
     this.editGeneration += 1;
     this.vaultKey = null;
+    this.meta = null;
     this.plaintexts.clear();
-    this.phase = 'locked';
+    this.phase = 'loading';
+    this.error = '';
     this.expandedVid = '';
     this.showEntrySheet = false;
     this.editingVid = '';
@@ -611,15 +614,19 @@ struct VaultPage {
     this.items = views;
     const message = '改密结果不确定，已锁定保险箱，请重新解锁并确认条目内容';
     this.rekeyError = message;
-    this.error = message;
     try {
       const meta = await AppEnv.getInstance().api.get<VaultMeta>('/cottage/vault/meta');
       if (generation === this.sessionGeneration && this.vaultKey === null) {
         this.meta = meta;
+        this.error = '';
         this.phase = meta.initialized ? 'locked' : 'setup';
       }
     } catch (metaError) {
-      // Stay locked with the refreshed prompt; user must reload metadata by re-entering.
+      if (generation === this.sessionGeneration && this.vaultKey === null) {
+        this.meta = null;
+        this.phase = 'loading';
+        this.error = `${message}，且刷新元数据失败，请点击重试`;
+      }
     }
   }
 

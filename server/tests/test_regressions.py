@@ -911,6 +911,71 @@ class ContentProtectionRegressionTests(DatabaseTestCase):
         self.assertEqual(len(updated.blocks), 1)
         self.assertEqual(updated.blocks[0].content, "Updated body")
 
+    def test_article_update_without_bid_preserves_cover_author_and_bid(self) -> None:
+        author = self.create_user(username="article_cover_a", role=UserRole.partner_a, nickname="Author")
+        editor = self.create_user(username="article_cover_b", role=UserRole.partner_b, nickname="Editor")
+        created = create_article(
+            payload=ArticleCreateRequest(
+                title="Covered article",
+                cover_url="/uploads/cover.jpg",
+                partner_can_edit=True,
+                blocks=[{"block_type": "Paragraph", "content": "Shared body"}],
+            ),
+            db=self.db,
+            current_user=author,
+        )
+        self.assertEqual(created.cover_url, "/uploads/cover.jpg")
+        saved = update_article(
+            aid=created.aid,
+            payload=ArticleCreateRequest(
+                title="Covered article v2",
+                cover_url="/uploads/cover.jpg",
+                blocks=[{"block_type": "Paragraph", "content": "Shared body"}],
+            ),
+            db=self.db,
+            current_user=editor,
+            response=Response(),
+            if_match=None,
+        )
+        self.assertEqual(saved.cover_url, "/uploads/cover.jpg")
+        self.assertEqual(saved.blocks[0].author_uid, author.uid)
+        self.assertEqual(saved.blocks[0].bid, created.blocks[0].bid)
+
+    def test_article_update_response_refreshes_blocks_without_expire_on_commit(self) -> None:
+        author = self.create_user(username="article_expire_a", role=UserRole.partner_a, nickname="Author")
+        editor = self.create_user(username="article_expire_b", role=UserRole.partner_b, nickname="Editor")
+        created = create_article(
+            payload=ArticleCreateRequest(
+                title="Stale response article",
+                partner_can_edit=True,
+                blocks=[{"block_type": "Paragraph", "content": "Old body"}],
+            ),
+            db=self.db,
+            current_user=author,
+        )
+        SessionNoExpire = sessionmaker(
+            bind=self.engine, autoflush=False, autocommit=False, expire_on_commit=False, class_=Session
+        )
+        db2 = SessionNoExpire()
+        try:
+            editor2 = db2.query(User).filter(User.uid == editor.uid).first()
+            updated = update_article(
+                aid=created.aid,
+                payload=ArticleCreateRequest(
+                    title="Stale response article v2",
+                    blocks=[{"block_type": "Paragraph", "content": "New body"}],
+                ),
+                db=db2,
+                current_user=editor2,
+                response=Response(),
+                if_match=None,
+            )
+            self.assertEqual([b.content for b in updated.blocks], ["New body"])
+            versions = list_content_versions(db2, content_type="article", content_id=created.aid)
+            self.assertEqual(versions[0].snapshot["blocks"][0]["content"], "New body")
+        finally:
+            db2.close()
+
     def test_article_versions_keep_password_protection_data_but_hide_hash_in_response(self) -> None:
         partner = self.create_user(username="article_history", role=UserRole.partner_a, nickname="Article History")
         created = create_article(
@@ -1427,6 +1492,17 @@ class CottageNewModulesRegressionTests(DatabaseTestCase):
         self.assertEqual(response.total, 1)
         self.assertEqual(response.completed, 1)
         self.assertEqual(response.active, 0)
+
+        second = create_plan(
+            payload=CottagePlanCreateRequest(title="Second plan"),
+            db=self.db,
+            current_user=partner_a,
+        )
+        multi = list_plans(status_filter="planned,done", db=self.db, current_user=partner_a)
+        self.assertEqual({item.pid for item in multi.items}, {created.pid, second.pid})
+        self.assertEqual(multi.total, 2)
+        self.assertEqual(multi.active, 1)
+        self.assertEqual(multi.completed, 1)
 
     def test_due_cottage_reminder_creates_deduped_notification(self) -> None:
         partner_a = self.create_user(username="reminder_a", role=UserRole.partner_a, nickname="Reminder A")

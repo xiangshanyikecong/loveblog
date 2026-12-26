@@ -17,7 +17,7 @@
 
 import { AppEnv } from '../app/AppEnv';
 import { ACTION_CHECKIN_CREATE, OutboxEvents } from '../app/OutboxSyncer';
-import { ApiError } from '../net/ApiError';
+import { ApiError } from '../core/Format';
 import { QueryParam } from '../net/ApiClient';
 import { Ids } from '../core/ChatCrypto';
 import { MediaService, PickedImage } from '../net/MediaService';

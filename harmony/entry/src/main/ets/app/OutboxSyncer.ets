@@ -17,7 +17,7 @@
 
 import { preferences } from '@kit.ArkData';
 import { ApiClient } from '../net/ApiClient';
-import { ApiError } from '../net/ApiError';
+import { ApiError } from '../core/Format';
 import { ServerSettings } from './ServerSettings';
 import { SessionStore } from './SessionStore';
 import { OutboxStore } from '../core/OutboxStore';

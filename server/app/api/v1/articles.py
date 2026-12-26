@@ -114,6 +114,7 @@ def _article_to_summary(article: Article, user: User | None) -> ArticleSummaryRe
         aid=article.aid,
         title=article.title,
         excerpt=excerpt,
+        cover_url=article.cover_url,
         status=article.status,
         is_encrypted=article.is_encrypted,
         is_co_created=article.is_co_created,
@@ -416,25 +417,56 @@ def update_article(
         article.published_at = datetime.now(timezone.utc)
     article.version += 1
 
-    db.query(ArticleBlock).filter(ArticleBlock.article_id == article.id).delete(synchronize_session=False)
+    previous_blocks = [
+        {
+            "bid": block.bid,
+            "author_id": block.author_id,
+            "block_type": block.block_type,
+            "content": block.content,
+        }
+        for block in article.blocks
+    ]
+    db.query(ArticleBlock).filter(
+        ArticleBlock.article_id == article.id
+    ).delete(synchronize_session="fetch")
     is_partner_edit = article.author_id != current_user.id
+    reused_bids: set[str] = set()
+    explicit_bids = {item.bid for item in payload.blocks if item.bid}
+    reserved_bids = {b["bid"] for b in previous_blocks if b["bid"] in explicit_bids}
     for item in payload.blocks:
-        # Preserve the original block's author when the partner didn't touch
-        # the line: comparing by `bid` keeps a stable authorship trail across
-        # full-document rewrites so collaborator_uids stays accurate.
         existing = next(
-            (b for b in article.blocks if b.bid == item.bid), None
+            (b for b in previous_blocks if b["bid"] == item.bid), None
         ) if item.bid else None
-        block_author_id = existing.author_id if existing else current_user.id
-        db.add(
-            ArticleBlock(
-                article_id=article.id,
-                author_id=block_author_id,
-                block_type=item.block_type,
-                content=item.content,
-                sort_order=item.sort_order,
+        if existing is None:
+            existing = next(
+                (
+                    b
+                    for b in previous_blocks
+                    if b["bid"] not in reused_bids
+                    and b["bid"] not in reserved_bids
+                    and b["content"] == item.content
+                    and b["block_type"] == item.block_type
+                ),
+                None,
             )
+        claimable = existing is not None and existing["bid"] not in reused_bids
+        unchanged = (
+            existing is not None
+            and existing["content"] == item.content
+            and existing["block_type"] == item.block_type
         )
+        block_author_id = existing["author_id"] if unchanged and claimable else current_user.id
+        block = ArticleBlock(
+            article_id=article.id,
+            author_id=block_author_id,
+            block_type=item.block_type,
+            content=item.content,
+            sort_order=item.sort_order,
+        )
+        if claimable:
+            block.bid = existing["bid"]
+            reused_bids.add(existing["bid"])
+        db.add(block)
 
     # A partner actually writing content turns the article into a co-creation
     # regardless of the payload flag, so we don't silently lose the audit
@@ -448,9 +480,13 @@ def update_article(
     article = (
         db.query(Article)
         .options(joinedload(Article.author), joinedload(Article.blocks).joinedload(ArticleBlock.author))
+        .populate_existing()
         .filter(Article.id == article.id, Article.deleted_at.is_(None))
         .first()
     )
+    if article is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Article not found")
+    db.refresh(article, attribute_names=["author", "blocks"])
     sync_article_upload_references(db, article)
     db.commit()
     record_article_version(db, article, current_user, "updated")

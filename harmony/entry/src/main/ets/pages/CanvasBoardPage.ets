@@ -17,7 +17,7 @@
 
 import { AppEnv } from '../app/AppEnv';
 import { ServerSettings } from '../app/ServerSettings';
-import { ApiError } from '../net/ApiError';
+import { ApiError } from '../core/Format';
 import { QueryParam } from '../net/ApiClient';
 import { CottageSocket, SocketFrame } from '../net/CottageSocket';
 import { Ids } from '../core/ChatCrypto';
@@ -283,7 +283,7 @@ struct CanvasBoardPage {
     this.rebuildSegments();
   }
 
-  private handleLocalSegments(segs: StrokeSeg[]): void {
+  private async handleLocalSegments(segs: StrokeSeg[]): Promise<void> {
     if (segs.length === 0) {
       return;
     }
@@ -292,7 +292,8 @@ struct CanvasBoardPage {
       return;
     }
     const payload: StrokeFramePayload = { segs: segs };
-    if (!socket.sendFrame('STROKE', payload)) {
+    const sent = await socket.sendFrame('STROKE', payload);
+    if (!sent) {
       this.showMessage('连接已断开，画笔未能发送');
       return;
     }
@@ -337,7 +338,7 @@ struct CanvasBoardPage {
     this.displaySegments = all;
   }
 
-  private undo(): void {
+  private async undo(): Promise<void> {
     if (this.strokes.length === 0) {
       return;
     }
@@ -348,22 +349,24 @@ struct CanvasBoardPage {
     }
     const last = this.strokes[this.strokes.length - 1];
     const payload: UndoFramePayload = { sid: last.sid };
-    if (!socket.sendFrame('UNDO', payload)) {
+    const sent = await socket.sendFrame('UNDO', payload);
+    if (!sent) {
       this.showMessage('连接已断开，撤销未发送');
       return;
     }
-    this.strokes.pop();
+    this.strokes = this.strokes.filter((stroke: Stroke): boolean => stroke.sid !== last.sid);
     this.localPendingSids = this.localPendingSids.filter((sid: string): boolean => sid !== last.sid);
     this.rebuildSegments();
   }
 
-  private clearAll(): void {
+  private async clearAll(): Promise<void> {
     const socket = this.socket;
     if (!this.canEdit() || socket === null) {
       this.showMessage('连接已断开，暂时无法清空画板');
       return;
     }
-    if (!socket.sendFrame('CLEAR', null)) {
+    const sent = await socket.sendFrame('CLEAR', null);
+    if (!sent) {
       this.showMessage('连接已断开，清空未发送');
       return;
     }

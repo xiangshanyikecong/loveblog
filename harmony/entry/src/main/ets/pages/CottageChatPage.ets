@@ -19,7 +19,7 @@ import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { AppEnv } from '../app/AppEnv';
 import { ServerSettings } from '../app/ServerSettings';
 import { ACTION_CHAT_SEND, OutboxEvents } from '../app/OutboxSyncer';
-import { ApiError } from '../net/ApiError';
+import { ApiError } from '../core/Format';
 import { QueryParam } from '../net/ApiClient';
 import { CottageSocket, SocketFrame } from '../net/CottageSocket';
 import { ChatCrypto, CipherEnvelope, VerifierBundle } from '../core/ChatCrypto';
@@ -555,6 +555,9 @@ struct CottageChatPage {
       toast('请先解锁悄悄话口令');
       return;
     }
+    const draftAtSend = this.draft;
+    const futureAtAtSend = this.futureAt;
+    const futureLabelAtSend = this.futureLabel;
     this.sending = true;
     try {
       const body: ChatSend = {
@@ -596,17 +599,13 @@ struct CottageChatPage {
           this.decrypted.set(message.mid, text);
         }
         this.mergeMessage(message, true);
-        this.draft = '';
-        this.futureAt = '';
-        this.futureLabel = '';
+        this.clearComposerIfUnchanged(draftAtSend, futureAtAtSend, futureLabelAtSend);
         this.scrollToBottom();
       } catch (sendError) {
         if (sendError instanceof ApiError && sendError.isTransport) {
           const queued = await AppEnv.getInstance().outbox.enqueue(ACTION_CHAT_SEND, JSON.stringify(body), idempotencyKey);
           if (queued) {
-            this.draft = '';
-            this.futureAt = '';
-            this.futureLabel = '';
+            this.clearComposerIfUnchanged(draftAtSend, futureAtAtSend, futureLabelAtSend);
             toast('已离线暂存，将在恢复网络后自动发送');
           } else {
             toast('离线暂存失败，消息未保存，请稍后重试');
@@ -617,6 +616,18 @@ struct CottageChatPage {
       }
     } finally {
       this.sending = false;
+    }
+  }
+
+  private clearComposerIfUnchanged(draftAtSend: string, futureAtAtSend: string, futureLabelAtSend: string): void {
+    if (this.draft === draftAtSend) {
+      this.draft = '';
+    }
+    if (this.futureAt === futureAtAtSend) {
+      this.futureAt = '';
+    }
+    if (this.futureLabel === futureLabelAtSend) {
+      this.futureLabel = '';
     }
   }
 

@@ -464,9 +464,27 @@ async function doRekey() {
     changing.value = false;
     newPass1.value = "";
     newPass2.value = "";
+    try {
+      const rows = await fetchVaultEntries();
+      entries.value = await decryptEntries(rows);
+    } catch (reloadError) {
+      entries.value = [];
+      showMessage("口令已更新，但重新加载条目失败，请刷新页面后重试");
+      return;
+    }
     showMessage(t('cottageVault.passphraseUpdated'));
   } catch (error) {
-    changeError.value = parseError(error);
+    if (error?.response?.status === 409) {
+      changeError.value = "部分条目已被对方修改，已重新加载，请确认后再试";
+      try {
+        const rows = await fetchVaultEntries();
+        entries.value = await decryptEntries(rows);
+      } catch (reloadError) {
+        changeError.value = "条目已被对方修改，且重新加载失败，请刷新页面后重试";
+      }
+    } else {
+      changeError.value = parseError(error);
+    }
   } finally {
     busy.value = false;
   }

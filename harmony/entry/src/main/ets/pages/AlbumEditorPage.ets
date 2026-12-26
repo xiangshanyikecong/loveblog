@@ -17,8 +17,8 @@
 
 import { AppEnv } from '../app/AppEnv';
 import { DataEvents } from '../app/OutboxSyncer';
-import { AppNav } from '../app/Navigation';
-import { ApiError } from '../net/ApiError';
+import { AppNav } from '../app/SessionStore';
+import { ApiError } from '../core/Format';
 import { MediaService, PickedImage } from '../net/MediaService';
 import {
   AlbumDetail,

@@ -281,11 +281,12 @@ test('query and fragment are stripped', () => {
   assert.equal(ServerAddress.normalize('https://demo.com/?from=qr#top'), 'https://demo.com/api/v1');
 });
 
-test('trailing slash stripped and recognized api/v1 segments normalized to lowercase', () => {
+test('trailing slash stripped and only recognized trailing api/v1 normalized to lowercase', () => {
   assert.equal(ServerAddress.normalize('http://192.168.1.5:8000/V1/'), 'http://192.168.1.5:8000/v1');
   assert.equal(ServerAddress.normalize('https://demo.com/api/V1'), 'https://demo.com/api/v1');
   assert.equal(ServerAddress.normalize('https://demo.com/API/v1'), 'https://demo.com/api/v1');
   assert.equal(ServerAddress.normalize('https://demo.com/MyApp/V1'), 'https://demo.com/MyApp/v1');
+  assert.equal(ServerAddress.normalize('https://demo.com/V1/MyApp/v1'), 'https://demo.com/V1/MyApp/v1');
 });
 
 test('empty input returns empty', () => {

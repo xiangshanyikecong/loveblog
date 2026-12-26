@@ -255,7 +255,7 @@ export class CottageSocket {
     }, delay);
   }
 
-  sendFrame(type: string, payload: Object | null): boolean {
+  async sendFrame(type: string, payload: Object | null): Promise<boolean> {
     const ws = this.ws;
     if (ws === null || !this.opened) {
       return false;
@@ -265,10 +265,8 @@ export class CottageSocket {
       frame.payload = payload;
     }
     try {
-      ws.send(JSON.stringify(frame)).catch(() => {
-        // Sending on a dying socket is non-fatal; reconnect will follow.
-      });
-      return true;
+      const sent = await ws.send(JSON.stringify(frame));
+      return sent !== false;
     } catch (error) {
       return false;
     }
