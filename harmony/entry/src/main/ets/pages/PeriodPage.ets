@@ -16,7 +16,7 @@
  */
 
 import { AppEnv } from '../app/AppEnv';
-import { DataEvents } from '../app/DataEvents';
+import { DataEvents } from '../app/OutboxSyncer';
 import { ApiError } from '../net/ApiError';
 import { QueryParam } from '../net/ApiClient';
 import {
@@ -26,7 +26,7 @@ import {
   PeriodUpsert
 } from '../core/Models';
 import { Format } from '../core/Format';
-import { dateToYmd, optionalTrim, ymdToDate } from '../core/Misc';
+import { dateToYmd, optionalTrim, ymdToDate } from '../core/Format';
 import {
   LoveEmptyState,
   LoveErrorBanner,
@@ -41,7 +41,7 @@ import {
   ModalSheet,
   PageHeader
 } from '../design/Components';
-import { confirmDialog } from '../design/Dialogs';
+import { confirmDialog } from '../design/Components';
 
 class CalendarCell {
   key: string = '';

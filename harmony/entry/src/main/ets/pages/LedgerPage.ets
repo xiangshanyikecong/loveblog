@@ -16,7 +16,7 @@
  */
 
 import { AppEnv } from '../app/AppEnv';
-import { DataEvents } from '../app/DataEvents';
+import { DataEvents } from '../app/OutboxSyncer';
 import { ApiError } from '../net/ApiError';
 import { QueryParam } from '../net/ApiClient';
 import {
@@ -29,7 +29,7 @@ import {
   PayerBreakdown
 } from '../core/MediaModels';
 import { Format } from '../core/Format';
-import { dateToYmd, formatYuan, optionalTrim, parseYuanToCents, ymdToDate } from '../core/Misc';
+import { dateToYmd, formatYuan, optionalTrim, parseYuanToCents, ymdToDate } from '../core/Format';
 import {
   LoveEmptyState,
   LoveErrorBanner,
@@ -45,7 +45,7 @@ import {
   PageHeader,
   SegmentTabs
 } from '../design/Components';
-import { confirmDialog } from '../design/Dialogs';
+import { confirmDialog } from '../design/Components';
 
 const CATEGORY_KEYS: string[] = ['food', 'transport', 'shopping', 'entertainment', 'housing', 'other'];
 const CATEGORY_LABELS: string[] = ['餐饮', '交通', '购物', '娱乐', '居住', '其他'];

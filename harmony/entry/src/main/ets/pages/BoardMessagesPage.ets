@@ -16,11 +16,11 @@
  */
 
 import { AppEnv } from '../app/AppEnv';
-import { DataEvents } from '../app/DataEvents';
+import { DataEvents } from '../app/OutboxSyncer';
 import { ACTION_MESSAGE_CREATE, OutboxEvents } from '../app/OutboxSyncer';
 import { ApiError } from '../net/ApiError';
 import { QueryParam } from '../net/ApiClient';
-import { Ids } from '../core/Ids';
+import { Ids } from '../core/ChatCrypto';
 import { Page } from '../core/Models';
 import { Message, MessageCreate, MessagePatch } from '../core/Models';
 import { Format } from '../core/Format';
@@ -38,7 +38,7 @@ import {
   PageHeader,
   SegmentTabs
 } from '../design/Components';
-import { confirmDialog } from '../design/Dialogs';
+import { confirmDialog } from '../design/Components';
 
 @Entry
 @Component

@@ -16,7 +16,7 @@
  */
 
 import { AppEnv } from '../app/AppEnv';
-import { DataEvents } from '../app/DataEvents';
+import { DataEvents } from '../app/OutboxSyncer';
 import { AppNav } from '../app/Navigation';
 import { ApiError } from '../net/ApiError';
 import {
@@ -29,7 +29,7 @@ import {
   ArticleDetailParam,
   ArticleEditorParam,
   ArticleVersionsParam
-} from '../core/RouteParams';
+} from '../core/Models';
 import { Format } from '../core/Format';
 import {
   LoveErrorView,
@@ -41,7 +41,7 @@ import {
   LoveTextField,
   PageHeader
 } from '../design/Components';
-import { confirmDialog, toast } from '../design/Dialogs';
+import { confirmDialog, toast } from '../design/Components';
 
 @Entry
 @Component

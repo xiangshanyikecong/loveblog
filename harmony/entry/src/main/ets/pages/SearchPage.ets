@@ -27,7 +27,7 @@ import {
   SemanticSearchResponse,
   SemanticSearchResult
 } from '../core/Models';
-import { ArticleDetailParam } from '../core/RouteParams';
+import { ArticleDetailParam } from '../core/Models';
 import { Format } from '../core/Format';
 import {
   LoveEmptyState,

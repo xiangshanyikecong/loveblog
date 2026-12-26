@@ -16,7 +16,7 @@
  */
 
 import { AppEnv } from '../app/AppEnv';
-import { DataEvents } from '../app/DataEvents';
+import { DataEvents } from '../app/OutboxSyncer';
 import { ApiError } from '../net/ApiError';
 import { QueryParam } from '../net/ApiClient';
 import { RecycleItem, RecycleList } from '../core/Models';
@@ -31,7 +31,7 @@ import {
   PageHeader,
   SegmentTabs
 } from '../design/Components';
-import { confirmDialog } from '../design/Dialogs';
+import { confirmDialog } from '../design/Components';
 
 const RECYCLE_FILTERS: string[] = ['全部', '文章', '相册', '纪念日', '动态', '留言'];
 const RECYCLE_TYPES: string[] = ['', 'article', 'album', 'event', 'moment', 'message'];

@@ -16,16 +16,16 @@
  */
 
 import { AppEnv } from '../app/AppEnv';
-import { DataEvents } from '../app/DataEvents';
+import { DataEvents } from '../app/OutboxSyncer';
 import { ACTION_WISH_CREATE, OutboxEvents } from '../app/OutboxSyncer';
 import { ApiError } from '../net/ApiError';
-import { Ids } from '../core/Ids';
+import { Ids } from '../core/ChatCrypto';
 import {
   Wish,
   WishCreate,
   WishList
 } from '../core/Models';
-import { optionalTrim } from '../core/Misc';
+import { optionalTrim } from '../core/Format';
 import {
   LoveEmptyState,
   LoveErrorBanner,
@@ -39,7 +39,7 @@ import {
   ModalSheet,
   PageHeader
 } from '../design/Components';
-import { confirmDialog } from '../design/Dialogs';
+import { confirmDialog } from '../design/Components';
 
 @Entry
 @Component

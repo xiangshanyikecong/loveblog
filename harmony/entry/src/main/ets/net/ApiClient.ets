@@ -20,7 +20,7 @@ import { util } from '@kit.ArkTS';
 import { ServerAddress } from '../core/ServerAddress';
 import { ServerSettings } from '../app/ServerSettings';
 import { CookieJar } from '../app/CookieJar';
-import { Ids } from '../core/Ids';
+import { Ids } from '../core/ChatCrypto';
 import { ApiError } from './ApiError';
 import type { BusinessErrorLike } from './ApiError';
 import { UploadResult } from '../core/Models';

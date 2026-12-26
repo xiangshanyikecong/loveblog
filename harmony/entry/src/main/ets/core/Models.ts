@@ -1145,3 +1145,28 @@ export interface TotpDisableBody {
   code: string;
   password: string;
 }
+
+// Route params
+export interface ArticleDetailParam {
+  aid: string;
+}
+
+export interface ArticleEditorParam {
+  aid?: string;
+}
+
+export interface ArticleVersionsParam {
+  aid: string;
+}
+
+export interface AlbumDetailParam {
+  albId: string;
+}
+
+export interface AlbumEditorParam {
+  albId?: string;
+}
+
+export interface GameBoardParam {
+  game: string;
+}

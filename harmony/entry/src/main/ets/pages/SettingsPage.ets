@@ -27,7 +27,7 @@ import {
   UploadResult,
   UserProfile
 } from '../core/Models';
-import { dateToYmd, validPassword, ymdToDate } from '../core/Misc';
+import { dateToYmd, validPassword, ymdToDate } from '../core/Format';
 import {
   LoveErrorBanner,
   LoveErrorView,
@@ -42,7 +42,7 @@ import {
   ModalSheet,
   PageHeader
 } from '../design/Components';
-import { confirmDialog } from '../design/Dialogs';
+import { confirmDialog } from '../design/Components';
 
 @Entry
 @Component

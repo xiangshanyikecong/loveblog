@@ -16,7 +16,7 @@
  */
 
 import { AppEnv } from '../app/AppEnv';
-import { DataEvents } from '../app/DataEvents';
+import { DataEvents } from '../app/OutboxSyncer';
 import { ApiError } from '../net/ApiError';
 import { QueryParam } from '../net/ApiClient';
 import {
@@ -25,7 +25,7 @@ import {
   ReminderUpsert
 } from '../core/MediaModels';
 import { Format } from '../core/Format';
-import { isoFromLocalDateTime, optionalTrim, timeString, ymdToDate } from '../core/Misc';
+import { isoFromLocalDateTime, optionalTrim, timeString, ymdToDate } from '../core/Format';
 import {
   LoveEmptyState,
   LoveErrorBanner,
@@ -40,7 +40,7 @@ import {
   PageHeader,
   SegmentTabs
 } from '../design/Components';
-import { confirmDialog } from '../design/Dialogs';
+import { confirmDialog } from '../design/Components';
 
 @Entry
 @Component

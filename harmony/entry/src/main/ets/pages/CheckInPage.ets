@@ -19,7 +19,7 @@ import { AppEnv } from '../app/AppEnv';
 import { ACTION_CHECKIN_CREATE, OutboxEvents } from '../app/OutboxSyncer';
 import { ApiError } from '../net/ApiError';
 import { QueryParam } from '../net/ApiClient';
-import { Ids } from '../core/Ids';
+import { Ids } from '../core/ChatCrypto';
 import { MediaService, PickedImage } from '../net/MediaService';
 import {
   CheckIn,
@@ -27,7 +27,7 @@ import {
   CheckInList
 } from '../core/Models';
 import { Format } from '../core/Format';
-import { optionalTrim } from '../core/Misc';
+import { optionalTrim } from '../core/Format';
 import {
   LoveEmptyState,
   LoveErrorBanner,

@@ -16,11 +16,11 @@
  */
 
 import { AppEnv } from '../app/AppEnv';
-import { DataEvents } from '../app/DataEvents';
+import { DataEvents } from '../app/OutboxSyncer';
 import { AppNav } from '../app/Navigation';
 import { ApiError } from '../net/ApiError';
 import { AlbumSummary, Page } from '../core/Models';
-import { AlbumDetailParam } from '../core/RouteParams';
+import { AlbumDetailParam } from '../core/Models';
 import { Format } from '../core/Format';
 import {
   LoveEmptyState,

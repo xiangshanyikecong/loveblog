@@ -16,11 +16,11 @@
  */
 
 import { AppEnv } from '../app/AppEnv';
-import { DataEvents } from '../app/DataEvents';
+import { DataEvents } from '../app/OutboxSyncer';
 import { AppNav } from '../app/Navigation';
 import { ApiError } from '../net/ApiError';
 import { ArticleDetail, ContentVersion, ContentVersionList } from '../core/Models';
-import { ArticleVersionsParam } from '../core/RouteParams';
+import { ArticleVersionsParam } from '../core/Models';
 import { Format } from '../core/Format';
 import {
   LoveEmptyState,
@@ -30,7 +30,7 @@ import {
   LoveSoftCard,
   PageHeader
 } from '../design/Components';
-import { confirmDialog, toast } from '../design/Dialogs';
+import { confirmDialog, toast } from '../design/Components';
 
 @Entry
 @Component

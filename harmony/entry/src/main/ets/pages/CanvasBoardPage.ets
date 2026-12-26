@@ -20,7 +20,7 @@ import { ServerSettings } from '../app/ServerSettings';
 import { ApiError } from '../net/ApiError';
 import { QueryParam } from '../net/ApiClient';
 import { CottageSocket, SocketFrame } from '../net/CottageSocket';
-import { Ids } from '../core/Ids';
+import { Ids } from '../core/ChatCrypto';
 import { Format } from '../core/Format';
 import {
   CanvasArtwork,
@@ -47,7 +47,7 @@ import {
   ModalSheet,
   PageHeader
 } from '../design/Components';
-import { confirmDialog, toast } from '../design/Dialogs';
+import { confirmDialog, toast } from '../design/Components';
 
 interface StrokeFramePayload {
   segs?: StrokeSeg[];

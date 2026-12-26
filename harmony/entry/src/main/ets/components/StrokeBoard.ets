@@ -15,7 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { Ids } from '../core/Ids';
+import { Ids } from '../core/ChatCrypto';
 import { StrokeSeg } from '../core/MediaModels';
 
 export const STROKE_BOARD_WIDTH: number = 320;

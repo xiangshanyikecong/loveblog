@@ -36,7 +36,7 @@ import {
   LoveSoftCard,
   PageHeader
 } from '../design/Components';
-import { confirmDialog } from '../design/Dialogs';
+import { confirmDialog } from '../design/Components';
 
 interface StrokeFramePayload {
   segs?: StrokeSeg[];

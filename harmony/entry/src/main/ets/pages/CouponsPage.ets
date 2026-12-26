@@ -16,7 +16,7 @@
  */
 
 import { AppEnv } from '../app/AppEnv';
-import { DataEvents } from '../app/DataEvents';
+import { DataEvents } from '../app/OutboxSyncer';
 import { ApiError } from '../net/ApiError';
 import { QueryParam } from '../net/ApiClient';
 import {
@@ -25,7 +25,7 @@ import {
   CouponList
 } from '../core/MediaModels';
 import { Format } from '../core/Format';
-import { optionalTrim } from '../core/Misc';
+import { optionalTrim } from '../core/Format';
 import {
   LoveEmptyState,
   LoveErrorBanner,
@@ -40,7 +40,7 @@ import {
   PageHeader,
   SegmentTabs
 } from '../design/Components';
-import { confirmDialog } from '../design/Dialogs';
+import { confirmDialog } from '../design/Components';
 
 @Entry
 @Component

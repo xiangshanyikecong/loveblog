@@ -23,7 +23,7 @@ import { ApiError } from '../net/ApiError';
 import { QueryParam } from '../net/ApiClient';
 import { CottageSocket, SocketFrame } from '../net/CottageSocket';
 import { ChatCrypto, CipherEnvelope, VerifierBundle } from '../core/ChatCrypto';
-import { Ids } from '../core/Ids';
+import { Ids } from '../core/ChatCrypto';
 import {
   ChatHistory,
   ChatKeyMeta,
@@ -34,7 +34,7 @@ import {
   PinnedQuote
 } from '../core/Models';
 import { Format } from '../core/Format';
-import { isoFromLocalDateTime, timeString } from '../core/Misc';
+import { isoFromLocalDateTime, timeString } from '../core/Format';
 import {
   LoveEmptyState,
   LoveErrorBanner,
@@ -48,7 +48,7 @@ import {
   ModalSheet,
   PageHeader
 } from '../design/Components';
-import { toast } from '../design/Dialogs';
+import { toast } from '../design/Components';
 
 interface PresencePayload {
   uid?: string;

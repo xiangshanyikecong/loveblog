@@ -16,12 +16,50 @@
  */
 
 import { image } from '@kit.ImageKit';
+import { promptAction } from '@kit.ArkUI';
 import { MediaService } from '../net/MediaService';
 import { AppNav } from '../app/Navigation';
 import { AppEnv } from '../app/AppEnv';
 import { ServerSettings } from '../app/ServerSettings';
-import { TINT_LAVENDER, TINT_MINT, TINT_PEACH, TINT_PRIMARY, TINT_ROSE, TINT_SECONDARY } from './Dialogs';
-import { CARD_SHADOW_COLOR, RADIUS_CARD, RADIUS_FIELD, GRADIENT_START_ANGLE } from './Theme';
+
+export const RADIUS_CARD: number = 20;
+export const RADIUS_FIELD: number = 14;
+export const RADIUS_SMALL: number = 12;
+export const PAGE_PADDING: number = 16;
+export const CARD_SHADOW_COLOR: string = '#14000000';
+export const GRADIENT_START_ANGLE: number = 135;
+export const BODY_FONT_SIZE: number = 15;
+export const CAPTION_FONT_SIZE: number = 12;
+export const TITLE_FONT_SIZE: number = 20;
+
+export const TINT_PRIMARY: string = '#1FB44A6F';
+export const TINT_ROSE: string = '#1FFF5C8A';
+export const TINT_MINT: string = '#2456C8A5';
+export const TINT_LAVENDER: string = '#249B87F5';
+export const TINT_PEACH: string = '#24FF9A76';
+export const TINT_SECONDARY: string = '#1A8A6E78';
+
+export function toast(message: string): void {
+  promptAction.showToast({ message: message, duration: 2000 });
+}
+
+export function confirmDialog(title: string, message: string, onConfirm: () => void): void {
+  AlertDialog.show({
+    title: title,
+    message: message,
+    primaryButton: {
+      value: '取消',
+      action: () => {
+      }
+    },
+    secondaryButton: {
+      value: '确定',
+      action: () => {
+        onConfirm();
+      }
+    }
+  });
+}
 
 @Component
 export struct LoveSoftCard {

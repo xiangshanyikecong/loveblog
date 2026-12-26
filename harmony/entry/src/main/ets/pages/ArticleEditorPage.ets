@@ -16,7 +16,7 @@
  */
 
 import { AppEnv } from '../app/AppEnv';
-import { DataEvents } from '../app/DataEvents';
+import { DataEvents } from '../app/OutboxSyncer';
 import { AppNav } from '../app/Navigation';
 import { ApiError } from '../net/ApiError';
 import {
@@ -28,8 +28,8 @@ import {
   PolishRequest,
   PolishResponse
 } from '../core/Models';
-import { ArticleEditorParam } from '../core/RouteParams';
-import { parseTags } from '../core/Misc';
+import { ArticleEditorParam } from '../core/Models';
+import { parseTags } from '../core/Format';
 import {
   LoveErrorBanner,
   LoveLoadingView,
@@ -41,7 +41,7 @@ import {
   PageHeader,
   SegmentTabs
 } from '../design/Components';
-import { toast } from '../design/Dialogs';
+import { toast } from '../design/Components';
 
 @Entry
 @Component

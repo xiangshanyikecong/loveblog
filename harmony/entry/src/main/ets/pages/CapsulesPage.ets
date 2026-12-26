@@ -16,14 +16,14 @@
  */
 
 import { AppEnv } from '../app/AppEnv';
-import { DataEvents } from '../app/DataEvents';
+import { DataEvents } from '../app/OutboxSyncer';
 import { ApiError } from '../net/ApiError';
 import { Format } from '../core/Format';
 import {
   Capsule,
   CapsuleCreate
 } from '../core/Models';
-import { isoFromLocalDateTime } from '../core/Misc';
+import { isoFromLocalDateTime } from '../core/Format';
 import {
   LoveEmptyState,
   LoveErrorBanner,
@@ -37,7 +37,7 @@ import {
   ModalSheet,
   PageHeader
 } from '../design/Components';
-import { confirmDialog } from '../design/Dialogs';
+import { confirmDialog } from '../design/Components';
 
 @Entry
 @Component

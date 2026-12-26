@@ -16,10 +16,10 @@
  */
 
 import { AppEnv } from '../app/AppEnv';
-import { DataEvents } from '../app/DataEvents';
+import { DataEvents } from '../app/OutboxSyncer';
 import { ApiError } from '../net/ApiError';
 import { Event, EventUpsert, Page } from '../core/Models';
-import { dateToYmd, ymdToDate } from '../core/Misc';
+import { dateToYmd, ymdToDate } from '../core/Format';
 import { Format } from '../core/Format';
 import {
   LoveEmptyState,
@@ -35,7 +35,7 @@ import {
   SegmentTabs,
   TopBar
 } from '../design/Components';
-import { confirmDialog, toast } from '../design/Dialogs';
+import { confirmDialog, toast } from '../design/Components';
 
 @Component
 export struct EventsTab {

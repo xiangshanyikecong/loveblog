@@ -16,7 +16,7 @@
  */
 
 import { AppEnv } from '../app/AppEnv';
-import { DataEvents } from '../app/DataEvents';
+import { DataEvents } from '../app/OutboxSyncer';
 import { ApiError } from '../net/ApiError';
 import {
   Plan,
@@ -24,7 +24,7 @@ import {
   PlanList,
   PlanUpsert
 } from '../core/MediaModels';
-import { optionalTrim, ymdToDate, dateToYmd } from '../core/Misc';
+import { optionalTrim, ymdToDate, dateToYmd } from '../core/Format';
 import { Format } from '../core/Format';
 import {
   LoveEmptyState,
@@ -42,7 +42,7 @@ import {
   PageHeader,
   SegmentTabs
 } from '../design/Components';
-import { confirmDialog } from '../design/Dialogs';
+import { confirmDialog } from '../design/Components';
 
 interface PlanStatusBody {
   status: string;

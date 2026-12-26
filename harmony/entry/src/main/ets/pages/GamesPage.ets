@@ -16,7 +16,7 @@
  */
 
 import { AppNav } from '../app/Navigation';
-import { GameBoardParam } from '../core/RouteParams';
+import { GameBoardParam } from '../core/Models';
 import { LoveSoftCard, PageHeader } from '../design/Components';
 
 interface GameTile {

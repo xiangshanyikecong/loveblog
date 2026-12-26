@@ -16,11 +16,11 @@
  */
 
 import { AppEnv } from '../app/AppEnv';
-import { DataEvents } from '../app/DataEvents';
+import { DataEvents } from '../app/OutboxSyncer';
 import { ACTION_MOMENT_CREATE, OutboxEvents } from '../app/OutboxSyncer';
 import { ApiError } from '../net/ApiError';
 import { QueryParam } from '../net/ApiClient';
-import { Ids } from '../core/Ids';
+import { Ids } from '../core/ChatCrypto';
 import { MediaService, PickedImage } from '../net/MediaService';
 import {
   CommentCreate,
@@ -45,7 +45,7 @@ import {
   PageHeader,
   SegmentTabs
 } from '../design/Components';
-import { confirmDialog, toast } from '../design/Dialogs';
+import { confirmDialog, toast } from '../design/Components';
 
 @Component
 struct MomentCard {

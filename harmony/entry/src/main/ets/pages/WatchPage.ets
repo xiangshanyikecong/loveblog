@@ -22,7 +22,7 @@ import { ApiError } from '../net/ApiError';
 import { CottageSocket, SocketFrame } from '../net/CottageSocket';
 import { AvPlayerEngine } from '../net/AvPlayerEngine';
 import { MediaService, PickedVideo } from '../net/MediaService';
-import { Ids } from '../core/Ids';
+import { Ids } from '../core/ChatCrypto';
 import { Format } from '../core/Format';
 import {
   WatchBookmarkPayload,
@@ -46,7 +46,7 @@ import {
   ModalSheet,
   PageHeader
 } from '../design/Components';
-import { confirmDialog, toast } from '../design/Dialogs';
+import { confirmDialog, toast } from '../design/Components';
 
 interface PresencePayload {
   user_uid?: string;

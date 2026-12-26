@@ -20,7 +20,7 @@ import { AppNav } from '../app/Navigation';
 import { ServerSettings } from '../app/ServerSettings';
 import { ApiError } from '../net/ApiError';
 import { CottageSocket, SocketFrame } from '../net/CottageSocket';
-import { GameBoardParam } from '../core/RouteParams';
+import { GameBoardParam } from '../core/Models';
 import {
   GamePlayer,
   GameState
@@ -35,7 +35,7 @@ import {
   ModalSheet,
   PageHeader
 } from '../design/Components';
-import { confirmDialog } from '../design/Dialogs';
+import { confirmDialog } from '../design/Components';
 
 interface MovePayload {
   x: number;

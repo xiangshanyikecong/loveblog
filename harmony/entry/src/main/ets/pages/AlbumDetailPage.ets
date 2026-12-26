@@ -16,7 +16,7 @@
  */
 
 import { AppEnv } from '../app/AppEnv';
-import { DataEvents } from '../app/DataEvents';
+import { DataEvents } from '../app/OutboxSyncer';
 import { AppNav } from '../app/Navigation';
 import { ApiError } from '../net/ApiError';
 import {
@@ -25,7 +25,7 @@ import {
   CommentCreate,
   CommentNode
 } from '../core/Models';
-import { AlbumDetailParam, AlbumEditorParam } from '../core/RouteParams';
+import { AlbumDetailParam, AlbumEditorParam } from '../core/Models';
 import { Format } from '../core/Format';
 import {
   LoveErrorView,
@@ -38,7 +38,7 @@ import {
   LoveTextField,
   PageHeader
 } from '../design/Components';
-import { confirmDialog, toast } from '../design/Dialogs';
+import { confirmDialog, toast } from '../design/Components';
 
 @Entry
 @Component

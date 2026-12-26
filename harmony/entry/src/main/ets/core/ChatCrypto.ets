@@ -173,3 +173,9 @@ export class ChatCrypto {
     }
   }
 }
+
+export class Ids {
+  static next(): string {
+    return util.generateRandomUUID(true);
+  }
+}

@@ -29,7 +29,7 @@ import {
   TotpSetup,
   TotpStatus
 } from '../core/Models';
-import { validPassword } from '../core/Misc';
+import { validPassword } from '../core/Format';
 import { Format } from '../core/Format';
 import {
   CopyRow,
@@ -46,7 +46,7 @@ import {
   ModalSheet,
   PageHeader
 } from '../design/Components';
-import { confirmDialog, toast } from '../design/Dialogs';
+import { confirmDialog, toast } from '../design/Components';
 
 @Entry
 @Component

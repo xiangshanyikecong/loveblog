@@ -16,12 +16,12 @@
  */
 
 import { AppEnv } from '../app/AppEnv';
-import { DataEvents } from '../app/DataEvents';
+import { DataEvents } from '../app/OutboxSyncer';
 import { AppNav } from '../app/Navigation';
 import { ApiError } from '../net/ApiError';
 import { QueryParam } from '../net/ApiClient';
 import { ArticleSummary, Page } from '../core/Models';
-import { ArticleDetailParam } from '../core/RouteParams';
+import { ArticleDetailParam } from '../core/Models';
 import { Format } from '../core/Format';
 import {
   LoveEmptyState,
