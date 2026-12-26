@@ -79,6 +79,9 @@ if (-not $ComposeArgs) {
     }
 }
 
+# 提示信息中展示实际可用的 compose 命令（只有独立 docker-compose 时不能提示 docker compose）
+if ($ComposeArgs.Count -gt 0) { $cc = "docker compose" } else { $cc = "docker-compose" }
+
 # 统一的 compose 调用封装。-AllowFailure 时不抛异常，返回退出码由调用方处理。
 function Invoke-Compose {
     param(
@@ -306,8 +309,8 @@ for ($reloadTry = 1; $reloadTry -le 5; $reloadTry++) {
 if (-not $ReloadOk) {
     Write-Host "❌ 错误：nginx reload 失败（已重试 5 次），上游可能仍指向旧容器 IP，前端可能返回 502" -ForegroundColor Red
     Write-Host "  请检查 nginx 日志并重启 nginx 后重试：" -ForegroundColor Yellow
-    Write-Host "  docker compose --env-file .env.production -f docker-compose.prod.yml logs --tail=50 nginx" -ForegroundColor Yellow
-    Write-Host "  docker compose --env-file .env.production -f docker-compose.prod.yml restart nginx" -ForegroundColor Yellow
+    Write-Host "  $cc --env-file .env.production -f docker-compose.prod.yml logs --tail=50 nginx" -ForegroundColor Yellow
+    Write-Host "  $cc --env-file .env.production -f docker-compose.prod.yml restart nginx" -ForegroundColor Yellow
     exit 1
 }
 
@@ -422,7 +425,6 @@ Write-Host "   API:  $PublicOrigin/api"
 Write-Host "   API 文档: 生产环境默认不公开（本地开发访问 /docs）"
 Write-Host ""
 Write-Host "📋 常用命令（PowerShell）："
-if ($ComposeArgs.Count -gt 0) { $cc = "docker compose" } else { $cc = "docker-compose" }
 Write-Host "   查看日志: $cc -f docker-compose.prod.yml logs -f"
 Write-Host "   重启服务: $cc -f docker-compose.prod.yml restart"
 Write-Host "   停止服务: $cc -f docker-compose.prod.yml down"
