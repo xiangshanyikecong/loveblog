@@ -351,6 +351,7 @@ struct ListenPage {
     }
     this.roomPaused = current.paused;
     this.positionMs = target;
+    this.updateLyricIndex(target);
     if (!this.sliderDragging) {
       this.sliderValue = target;
     }
@@ -611,10 +612,6 @@ struct ListenPage {
     }
     if (this.roomPaused) {
       const position = this.positionMs > 0 ? this.positionMs : this.sliderValue;
-      if (this.loadedSongId !== this.currentSongId) {
-        this.loadState(true);
-        return;
-      }
       const payload: PlayPayload = {
         song_id: this.currentSongId,
         position_ms: Math.round(position),
@@ -622,6 +619,13 @@ struct ListenPage {
       };
       if (this.socket !== null) {
         this.socket.sendFrame('PLAY', payload);
+      }
+      if (this.loadedSongId !== this.currentSongId) {
+        this.pendingPlayWhenReady = true;
+        this.engine.play();
+        this.playing = true;
+        this.afterActionSync();
+        return;
       }
       this.engine.seek(position);
       this.engine.play();
