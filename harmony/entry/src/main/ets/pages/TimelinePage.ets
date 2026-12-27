@@ -241,6 +241,7 @@ struct TimelinePage {
       }
       this.moments = list.items;
       this.error = '';
+      this.mergeMomentsIntoMemories();
       this.syncCommentTarget();
     } catch (loadError) {
       if (seq !== this.refreshSeq) {
@@ -266,6 +267,42 @@ struct TimelinePage {
     }
   }
 
+  private mergeMomentsIntoMemories(): void {
+    if (this.memories.length === 0 || this.moments.length === 0) {
+      return;
+    }
+    const fresh: Moment[] = [];
+    for (const memory of this.memories) {
+      let replaced = memory;
+      for (const moment of this.moments) {
+        if (moment.mid === memory.mid) {
+          replaced = moment;
+          break;
+        }
+      }
+      fresh.push(replaced);
+    }
+    this.memories = fresh;
+  }
+
+  private mergeMemoriesIntoMoments(): void {
+    if (this.memories.length === 0 || this.moments.length === 0) {
+      return;
+    }
+    const fresh: Moment[] = [];
+    for (const moment of this.moments) {
+      let replaced = moment;
+      for (const memory of this.memories) {
+        if (memory.mid === moment.mid) {
+          replaced = memory;
+          break;
+        }
+      }
+      fresh.push(replaced);
+    }
+    this.moments = fresh;
+  }
+
   private findMoment(mid: string): Moment | null {
     for (const moment of this.moments) {
       if (moment.mid === mid) {
@@ -289,6 +326,8 @@ struct TimelinePage {
     try {
       this.memories = await AppEnv.getInstance().api.get<Moment[]>('/timeline/memories');
       this.memoriesLoaded = true;
+      this.mergeMemoriesIntoMoments();
+      this.syncCommentTarget();
     } catch (loadError) {
       this.memoriesError = ApiError.describe(loadError as Object);
     } finally {

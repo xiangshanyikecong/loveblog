@@ -744,9 +744,15 @@ struct VaultPage {
         this.entryError = '';
         this.showRekeySheet = false;
         this.rekeyError = '';
+        this.error = '';
         this.message = '保险箱已重置';
       } catch (error) {
-        this.message = ApiError.describe(error as Object);
+        const failure = ApiError.describe(error as Object);
+        if (this.phase === 'unlocked') {
+          this.message = failure;
+        } else {
+          this.error = failure;
+        }
       } finally {
         this.working = false;
       }
