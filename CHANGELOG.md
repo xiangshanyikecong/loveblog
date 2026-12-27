@@ -31,6 +31,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   maven.aliyun.com 镜像排在 Google / Maven Central / Gradle Plugin Portal
   之前，导致插件标记解析失败；改为官方仓库优先、阿里云镜像仅作兜底（与 main
   对齐），单测、lint 与 assembleDebug 恢复通过
+- netease 镜像 node 依赖：jsdom 传递依赖 parse5 7.3.0 存在 HIGH
+  CVE-2026-133245（畸形 Unicode 触发的 DoS）——npm `overrides` 升级至
+  8.1.1（parse5 8 与 jsdom 24 的树适配接口兼容，仅新增可选钩子；镜像
+  Node 22.23.2 支持 require(esm)）；jsdom 解析/序列化与 checktoken
+  模块加载冒烟通过
 ### Added
 
 - iOS 客户端（SwiftUI，里程碑 M0 骨架）：新增 `ios/` 目录（此前 `ios/` 不随仓库分发）。
