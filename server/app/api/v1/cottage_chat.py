@@ -152,19 +152,28 @@ def _ensure_idempotent_chat_matches(existing: ChatMessage, payload: ChatSendRequ
     # legacy plaintext or media message cannot be verified: fail closed (409)
     # even when the client repeats the original request. Only the preserved
     # encrypted-text envelope remains verifiable.
-    if existing.recalled_at is not None and (
-        not existing.is_encrypted or existing.type != ChatMessageType.text.value
-    ):
+    recalled_encrypted_text = (
+        existing.recalled_at is not None
+        and existing.is_encrypted
+        and existing.type == ChatMessageType.text.value
+    )
+    if existing.recalled_at is not None and not recalled_encrypted_text:
         raise _idempotency_conflict()
     if (
         bool(existing.is_encrypted) != bool(payload.is_encrypted)
         or existing.type != payload.type
-        or (existing.content or None) != (payload.content or None)
-        or (existing.media_url or None) != (payload.media_url or None)
-        or existing.audio_duration_sec != payload.audio_duration_sec
         or (existing.iv or None) != (payload.iv or None)
         or (existing.ciphertext or None) != (payload.ciphertext or None)
         or (existing.algo or None) != (payload.algo or None)
+    ):
+        raise _idempotency_conflict()
+    # Recall also clears audio_duration_sec even on encrypted text rows; the
+    # original envelope still verifies the retry, so ignore that cleared
+    # field only for this legacy encrypted-text compat path.
+    if not recalled_encrypted_text and (
+        (existing.content or None) != (payload.content or None)
+        or (existing.media_url or None) != (payload.media_url or None)
+        or existing.audio_duration_sec != payload.audio_duration_sec
     ):
         raise _idempotency_conflict()
     existing_reply_mid = existing.reply_to.mid if existing.reply_to is not None else None
@@ -489,7 +498,13 @@ def get_message_by_idempotency(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> ChatMessageResponse:
-    """Look up a sender's message by idempotency key without resending content."""
+    """Look up a sender's message by idempotency key without resending content.
+
+    ``send_message`` enforces strict immutable-payload matching via the stored
+    request fingerprint. Rows created before that column existed (or restored
+    from an older backup) only compare surviving columns; this compatibility
+    path is documented on ``_ensure_idempotent_chat_matches``.
+    """
     ensure_partner(current_user)
     normalized = key.strip()
     if not normalized or len(normalized) > 128:
