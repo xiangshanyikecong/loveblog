@@ -195,6 +195,7 @@ struct TimelinePage {
   private outboxSub: number = -1;
   private dataSub: number = -1;
   private refreshSeq: number = 0;
+  private momentsVersion: number = 0;
   private composerSession: number = 0;
   private commentSession: number = 0;
   private pendingKey: string = '';
@@ -240,6 +241,7 @@ struct TimelinePage {
         return;
       }
       this.moments = list.items;
+      this.momentsVersion += 1;
       this.error = '';
       this.mergeMomentsIntoMemories();
       this.syncCommentTarget();
@@ -321,12 +323,19 @@ struct TimelinePage {
     if (this.memoriesLoaded || this.memoriesLoading) {
       return;
     }
+    const momentsVersionAtStart = this.momentsVersion;
     this.memoriesLoading = true;
     this.memoriesError = '';
     try {
       this.memories = await AppEnv.getInstance().api.get<Moment[]>('/timeline/memories');
-      this.memoriesLoaded = true;
-      this.mergeMemoriesIntoMoments();
+      if (momentsVersionAtStart !== this.momentsVersion) {
+        // moments were refreshed while this request was in flight; keep them as
+        // the source of truth and force a memories reload on the next visit.
+        this.memoriesLoaded = false;
+      } else {
+        this.memoriesLoaded = true;
+        this.mergeMemoriesIntoMoments();
+      }
       this.syncCommentTarget();
     } catch (loadError) {
       this.memoriesError = ApiError.describe(loadError as Object);
