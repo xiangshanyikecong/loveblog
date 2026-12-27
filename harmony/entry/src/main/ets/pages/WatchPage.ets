@@ -737,6 +737,24 @@ struct WatchPage {
     return null;
   }
 
+  private applyUpdatedSource(updated: WatchSource): void {
+    const next: WatchSource[] = [];
+    let replaced = false;
+    for (const item of this.sources) {
+      if (item.wsid === updated.wsid) {
+        next.push(updated);
+        replaced = true;
+      } else {
+        next.push(item);
+      }
+    }
+    if (!replaced) {
+      next.unshift(updated);
+    }
+    this.sources = next;
+    this.syncBookmarks();
+  }
+
   private syncBookmarks(): void {
     const source = this.currentSource();
     if (source === null) {
@@ -1038,7 +1056,10 @@ struct WatchPage {
     this.showBookmarkSheet = false;
     this.bookmarkBusy = true;
     try {
-      await AppEnv.getInstance().api.post<WatchSource>(`/cottage/watch/sources/${wsid}/bookmarks`, body);
+      const updated = await AppEnv.getInstance().api.post<WatchSource>(
+        `/cottage/watch/sources/${wsid}/bookmarks`, body
+      );
+      this.applyUpdatedSource(updated);
       await this.loadSources();
       toast('书签已保存');
     } catch (error) {
@@ -1064,9 +1085,10 @@ struct WatchPage {
     const wsid = this.currentWsid;
     this.bookmarkBusy = true;
     try {
-      await AppEnv.getInstance().api.del<WatchSource>(
+      const updated = await AppEnv.getInstance().api.del<WatchSource>(
         `/cottage/watch/sources/${wsid}/bookmarks/${chip.bid}`
       );
+      this.applyUpdatedSource(updated);
       await this.loadSources();
     } catch (error) {
       toast(ApiError.describe(error as Object));

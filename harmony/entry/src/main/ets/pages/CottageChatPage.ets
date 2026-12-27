@@ -596,10 +596,18 @@ struct CottageChatPage {
           return;
         }
       }
-      const reusePlaintext = !body.is_encrypted && this.pendingPlaintextKey.length > 0 &&
+      const pendingMatches = this.pendingPlaintextKey.length > 0 &&
         draftAtSend === this.pendingPlaintextDraft &&
         futureAtAtSend === this.pendingPlaintextFutureAt &&
         futureLabelAtSend === this.pendingPlaintextFutureLabel;
+      if (body.is_encrypted && pendingMatches) {
+        const resolution = await this.resolvePendingPlaintext(text, futureAtAtSend, draftAtSend, futureLabelAtSend);
+        if (resolution === 'sent' || resolution === 'unconfirmed') {
+          return;
+        }
+        this.clearPendingPlaintext();
+      }
+      const reusePlaintext = !body.is_encrypted && pendingMatches;
       const idempotencyKey = reusePlaintext ? this.pendingPlaintextKey : Ids.next();
       if (!reusePlaintext) {
         this.clearPendingPlaintext();
@@ -637,14 +645,45 @@ struct CottageChatPage {
             }
           }
         } else {
-          if (idempotencyKey === this.pendingPlaintextKey) {
-            this.clearPendingPlaintext();
-          }
           toast(ApiError.describe(sendError as Object));
         }
       }
     } finally {
       this.sending = false;
+    }
+  }
+
+  private async resolvePendingPlaintext(
+    text: string, futureAt: string, draftAtSend: string, futureLabelAtSend: string
+  ): Promise<string> {
+    const pendingKey = this.pendingPlaintextKey;
+    const replay: ChatSend = {
+      type: 'text',
+      content: text,
+      is_encrypted: false
+    };
+    if (futureAt.length > 0) {
+      replay.visible_at = futureAt;
+    }
+    try {
+      const message = await AppEnv.getInstance().api.post<ChatMessage>(
+        '/cottage/chat/messages', replay, pendingKey
+      );
+      this.clearPendingPlaintext();
+      this.mergeMessage(message, true);
+      this.clearComposerIfUnchanged(draftAtSend, futureAt, futureLabelAtSend);
+      toast('上一条消息已发送');
+      return 'sent';
+    } catch (error) {
+      if (error instanceof ApiError && error.kind === 'http' && error.status === 400) {
+        return 'not_sent';
+      }
+      if (error instanceof ApiError && error.isTransport) {
+        toast('网络异常，上一轮发送结果尚未确认，请恢复网络后重试');
+      } else {
+        toast('上一轮发送结果尚未确认，请稍后重试');
+      }
+      return 'unconfirmed';
     }
   }
 

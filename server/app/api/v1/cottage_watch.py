@@ -417,7 +417,6 @@ def patch_source(
 def _load_source_for_update(db: Session, wsid: str) -> WatchSource:
     source = (
         db.query(WatchSource)
-        .options(joinedload(WatchSource.author))
         .filter(WatchSource.wsid == wsid, WatchSource.deleted_at.is_(None))
         .with_for_update()
         .first()
