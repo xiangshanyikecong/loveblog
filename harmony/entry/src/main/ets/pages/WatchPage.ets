@@ -775,7 +775,30 @@ struct WatchPage {
     const patch: WatchSourcePatch = { last_position_ms: Math.round(ms) };
     AppEnv.getInstance().api.patch<WatchSource>(
       `/cottage/watch/sources/${wsid}`, patch
-    ).catch(() => {
+    ).then((updated: WatchSource) => {
+      const next: WatchSource[] = [];
+      for (const item of this.sources) {
+        if (item.wsid !== wsid) {
+          next.push(item);
+          continue;
+        }
+        next.push({
+          wsid: item.wsid,
+          title: item.title,
+          kind: item.kind,
+          url: item.url,
+          poster_url: item.poster_url,
+          size_bytes: item.size_bytes,
+          author_uid: item.author_uid,
+          author_nickname: item.author_nickname,
+          created_at: item.created_at,
+          last_position_ms: updated.last_position_ms,
+          last_viewed_at: updated.last_viewed_at,
+          bookmarks: item.bookmarks
+        });
+      }
+      this.sources = next;
+    }).catch(() => {
       // Position reporting is best effort.
     });
   }
@@ -1001,7 +1024,13 @@ struct WatchPage {
     chip.createdAtIso = new Date().toISOString();
     chip.createdByUid = this.selfUid;
     const wsid = this.currentWsid;
-    const patch: WatchSourcePatch = { bookmarks: this.bookmarkPayloads(chip) };
+    const body: WatchBookmarkPayload = {
+      bid: chip.bid,
+      position_ms: chip.positionMs,
+      label: chip.label,
+      created_at: chip.createdAtIso,
+      created_by_uid: chip.createdByUid
+    };
     const optimistic = this.bookmarks.slice();
     optimistic.push(chip);
     optimistic.sort((a: BookmarkChipView, b: BookmarkChipView): number => a.positionMs - b.positionMs);
@@ -1009,7 +1038,7 @@ struct WatchPage {
     this.showBookmarkSheet = false;
     this.bookmarkBusy = true;
     try {
-      await AppEnv.getInstance().api.patch<WatchSource>(`/cottage/watch/sources/${wsid}`, patch);
+      await AppEnv.getInstance().api.post<WatchSource>(`/cottage/watch/sources/${wsid}/bookmarks`, body);
       await this.loadSources();
       toast('书签已保存');
     } catch (error) {
@@ -1032,23 +1061,12 @@ struct WatchPage {
       toast('正在同步片库，请稍后重试');
       return;
     }
-    const remaining: WatchBookmarkPayload[] = [];
-    for (const item of this.bookmarks) {
-      if (item.bid !== chip.bid) {
-        remaining.push({
-          bid: item.bid,
-          position_ms: item.positionMs,
-          label: item.label,
-          created_at: item.createdAtIso,
-          created_by_uid: item.createdByUid
-        });
-      }
-    }
     const wsid = this.currentWsid;
-    const patch: WatchSourcePatch = { bookmarks: remaining };
     this.bookmarkBusy = true;
     try {
-      await AppEnv.getInstance().api.patch<WatchSource>(`/cottage/watch/sources/${wsid}`, patch);
+      await AppEnv.getInstance().api.del<WatchSource>(
+        `/cottage/watch/sources/${wsid}/bookmarks/${chip.bid}`
+      );
       await this.loadSources();
     } catch (error) {
       toast(ApiError.describe(error as Object));

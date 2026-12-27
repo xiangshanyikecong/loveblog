@@ -414,6 +414,91 @@ def patch_source(
     return _to_response(_load_source(db, wsid))
 
 
+def _load_source_for_update(db: Session, wsid: str) -> WatchSource:
+    source = (
+        db.query(WatchSource)
+        .options(joinedload(WatchSource.author))
+        .filter(WatchSource.wsid == wsid, WatchSource.deleted_at.is_(None))
+        .with_for_update()
+        .first()
+    )
+    if source is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=get_message("error.watch_source_not_found"))
+    return source
+
+
+def _serialize_bookmarks(items: list[WatchBookmark]) -> str:
+    return json.dumps(
+        [
+            {
+                "bid": item.bid,
+                "position_ms": int(item.position_ms),
+                "label": item.label[:80],
+                "created_at": item.created_at.isoformat(),
+                "created_by_uid": item.created_by_uid,
+            }
+            for item in items
+        ],
+        ensure_ascii=False,
+    )
+
+
+@router.post("/sources/{wsid}/bookmarks", response_model=WatchSourceResponse)
+def add_source_bookmark(
+    wsid: str,
+    payload: WatchBookmark,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> WatchSourceResponse:
+    ensure_partner(current_user)
+    source = _load_source_for_update(db, wsid)
+    existing = _decode_bookmarks(source.bookmarks_json)
+    incoming = WatchBookmark(
+        bid=payload.bid,
+        position_ms=max(0, int(payload.position_ms)),
+        label=payload.label[:80],
+        created_at=payload.created_at,
+        created_by_uid=current_user.uid,
+    )
+    replaced = False
+    updated: list[WatchBookmark] = []
+    for bookmark in existing:
+        if bookmark.bid == incoming.bid:
+            updated.append(incoming)
+            replaced = True
+        else:
+            updated.append(bookmark)
+    if not replaced:
+        if len(existing) >= 200:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=get_message("error.bookmark_limit_exceeded"),
+            )
+        updated.append(incoming)
+    source.bookmarks_json = _serialize_bookmarks(updated)
+    source.version += 1
+    db.commit()
+    return _to_response(_load_source(db, wsid))
+
+
+@router.delete("/sources/{wsid}/bookmarks/{bid}", response_model=WatchSourceResponse)
+def delete_source_bookmark(
+    wsid: str,
+    bid: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> WatchSourceResponse:
+    ensure_partner(current_user)
+    source = _load_source_for_update(db, wsid)
+    existing = _decode_bookmarks(source.bookmarks_json)
+    remaining = [bookmark for bookmark in existing if bookmark.bid != bid]
+    if len(remaining) != len(existing):
+        source.bookmarks_json = _serialize_bookmarks(remaining)
+        source.version += 1
+        db.commit()
+    return _to_response(_load_source(db, wsid))
+
+
 @router.delete("/sources/{wsid}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_source(
     wsid: str,

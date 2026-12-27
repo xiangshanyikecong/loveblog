@@ -135,6 +135,10 @@ struct CottageChatPage {
   private outboxSub: number = -1;
   private scroller: Scroller = new Scroller();
   private unlockGeneration: number = 0;
+  private pendingPlaintextKey: string = '';
+  private pendingPlaintextDraft: string = '';
+  private pendingPlaintextFutureAt: string = '';
+  private pendingPlaintextFutureLabel: string = '';
   private socketOpenedOnce: boolean = false;
   private socketClosedOnce: boolean = false;
   private bootstrapped: boolean = false;
@@ -592,10 +596,20 @@ struct CottageChatPage {
           return;
         }
       }
-      const idempotencyKey = Ids.next();
+      const reusePlaintext = !body.is_encrypted && this.pendingPlaintextKey.length > 0 &&
+        draftAtSend === this.pendingPlaintextDraft &&
+        futureAtAtSend === this.pendingPlaintextFutureAt &&
+        futureLabelAtSend === this.pendingPlaintextFutureLabel;
+      const idempotencyKey = reusePlaintext ? this.pendingPlaintextKey : Ids.next();
+      if (!reusePlaintext) {
+        this.clearPendingPlaintext();
+      }
       const scope = AppEnv.getInstance().outbox.captureScope();
       try {
         const message = await AppEnv.getInstance().api.post<ChatMessage>('/cottage/chat/messages', body, idempotencyKey);
+        if (idempotencyKey === this.pendingPlaintextKey) {
+          this.clearPendingPlaintext();
+        }
         if (message.is_encrypted && key !== null && this.chatKey === key &&
           this.unlockGeneration === generation && this.e2eeStatus === 'unlocked') {
           this.decrypted.set(message.mid, text);
@@ -606,6 +620,10 @@ struct CottageChatPage {
       } catch (sendError) {
         if (sendError instanceof ApiError && sendError.isTransport) {
           if (!body.is_encrypted) {
+            this.pendingPlaintextKey = idempotencyKey;
+            this.pendingPlaintextDraft = draftAtSend;
+            this.pendingPlaintextFutureAt = futureAtAtSend;
+            this.pendingPlaintextFutureLabel = futureLabelAtSend;
             toast('网络异常，未加密消息不会离线保存，请恢复网络后重试');
           } else {
             const queued = await AppEnv.getInstance().outbox.enqueue(
@@ -619,12 +637,22 @@ struct CottageChatPage {
             }
           }
         } else {
+          if (idempotencyKey === this.pendingPlaintextKey) {
+            this.clearPendingPlaintext();
+          }
           toast(ApiError.describe(sendError as Object));
         }
       }
     } finally {
       this.sending = false;
     }
+  }
+
+  private clearPendingPlaintext(): void {
+    this.pendingPlaintextKey = '';
+    this.pendingPlaintextDraft = '';
+    this.pendingPlaintextFutureAt = '';
+    this.pendingPlaintextFutureLabel = '';
   }
 
   private clearComposerIfUnchanged(draftAtSend: string, futureAtAtSend: string, futureLabelAtSend: string): void {
