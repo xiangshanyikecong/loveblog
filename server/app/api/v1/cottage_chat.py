@@ -134,48 +134,53 @@ def _chat_request_fingerprint(payload: ChatSendRequest) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def _idempotency_conflict() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail="Idempotency-Key was reused with a different payload",
+    )
+
+
 def _ensure_idempotent_chat_matches(existing: ChatMessage, payload: ChatSendRequest) -> None:
     stored = existing.client_request_fingerprint
     if stored is not None:
         if stored != _chat_request_fingerprint(payload):
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Idempotency-Key was reused with a different payload",
-            )
+            raise _idempotency_conflict()
         return
-    # Legacy rows (pre-fingerprint or restored from an older backup) fall back
-    # to comparing the surviving fields; recalled rows no longer keep content.
+    # Legacy rows (pre-fingerprint or restored from an older backup) have no
+    # immutable identity. Recall clears plaintext columns, so a recalled
+    # legacy plaintext or media message cannot be verified: fail closed (409)
+    # even when the client repeats the original request. Only the preserved
+    # encrypted-text envelope remains verifiable.
+    if existing.recalled_at is not None and (
+        not existing.is_encrypted or existing.type != ChatMessageType.text.value
+    ):
+        raise _idempotency_conflict()
     if (
         bool(existing.is_encrypted) != bool(payload.is_encrypted)
         or existing.type != payload.type
+        or (existing.content or None) != (payload.content or None)
+        or (existing.media_url or None) != (payload.media_url or None)
+        or existing.audio_duration_sec != payload.audio_duration_sec
         or (existing.iv or None) != (payload.iv or None)
         or (existing.ciphertext or None) != (payload.ciphertext or None)
         or (existing.algo or None) != (payload.algo or None)
     ):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Idempotency-Key was reused with a different payload",
-        )
-    if existing.recalled_at is None and (
-        (existing.content or None) != (payload.content or None)
-        or (existing.media_url or None) != (payload.media_url or None)
-        or existing.audio_duration_sec != payload.audio_duration_sec
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Idempotency-Key was reused with a different payload",
-        )
+        raise _idempotency_conflict()
     existing_reply_mid = existing.reply_to.mid if existing.reply_to is not None else None
     if existing_reply_mid != (payload.reply_to_mid or None):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Idempotency-Key was reused with a different payload",
-        )
-    if payload.visible_at is not None and _coerce_utc(existing.visible_at) != _coerce_utc(payload.visible_at):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Idempotency-Key was reused with a different payload",
-        )
+        raise _idempotency_conflict()
+    # A legacy unresolved future message (released_at is NULL) must have had an
+    # explicit visible_at; allowing an omitted schedule to replay against it
+    # would silently ignore the new request's immediate-delivery intent.
+    # Compatibility limit: for already-released legacy rows we cannot
+    # reconstruct whether visible_at was omitted originally, so an omitted
+    # field is accepted and only explicit timestamps are compared.
+    if payload.visible_at is None:
+        if existing.released_at is None:
+            raise _idempotency_conflict()
+    elif _coerce_utc(existing.visible_at) != _coerce_utc(payload.visible_at):
+        raise _idempotency_conflict()
 
 
 def _favorite_response(db: Session, current_user: User, existing: ChatMessage) -> ChatMessageResponse:

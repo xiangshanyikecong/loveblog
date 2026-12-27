@@ -1913,6 +1913,136 @@ class ChatIdempotencyLookupRegressionTests(DatabaseTestCase):
             immediate.mid,
         )
 
+    def _legacy_chat_message(
+        self,
+        sender: User,
+        *,
+        key: str,
+        visible_at: datetime,
+        released_at: datetime | None,
+        recalled_at: datetime | None = None,
+    ) -> ChatMessage:
+        now = datetime.now(timezone.utc)
+        row = ChatMessage(
+            sender_id=sender.id,
+            content=None if recalled_at is not None else "legacy",
+            visible_at=visible_at,
+            released_at=released_at,
+            recalled_at=recalled_at,
+            client_idempotency_key=key,
+            client_request_fingerprint=None,
+            created_at=now,
+        )
+        self.db.add(row)
+        self.db.commit()
+        self.db.refresh(row)
+        return row
+
+    def test_legacy_pending_schedule_rejects_omitted_visible_at(self) -> None:
+        sender = self.create_user(username="chat_legacy_sched", role=UserRole.partner_a, nickname="Sender")
+        future = datetime(2030, 1, 1, 12, 0, tzinfo=timezone.utc)
+        row = self._legacy_chat_message(sender, key="legacy-sched", visible_at=future, released_at=None)
+
+        with self.assertRaises(HTTPException) as omitted:
+            self._send_chat(sender, ChatSendRequest(type="text", content="legacy"), "legacy-sched")
+        self.assertEqual(omitted.exception.status_code, 409)
+
+        replay = self._send_chat(
+            sender,
+            ChatSendRequest(type="text", content="legacy", visible_at=future),
+            "legacy-sched",
+        )
+        self.assertEqual(replay.mid, row.mid)
+
+    def test_legacy_immediate_message_allows_omitted_visible_at(self) -> None:
+        sender = self.create_user(username="chat_legacy_now", role=UserRole.partner_a, nickname="Sender")
+        now = datetime.now(timezone.utc)
+        row = self._legacy_chat_message(sender, key="legacy-now", visible_at=now, released_at=now)
+        replay = self._send_chat(sender, ChatSendRequest(type="text", content="legacy"), "legacy-now")
+        self.assertEqual(replay.mid, row.mid)
+
+    def test_legacy_recalled_plaintext_fails_closed(self) -> None:
+        sender = self.create_user(username="chat_legacy_recalled", role=UserRole.partner_a, nickname="Sender")
+        now = datetime.now(timezone.utc)
+        self._legacy_chat_message(
+            sender, key="legacy-recalled", visible_at=now, released_at=now, recalled_at=now
+        )
+        for content in ("legacy", "different"):
+            with self.assertRaises(HTTPException) as conflict:
+                self._send_chat(sender, ChatSendRequest(type="text", content=content), "legacy-recalled")
+            self.assertEqual(conflict.exception.status_code, 409)
+    def test_legacy_recalled_encrypted_media_fails_closed(self) -> None:
+        sender = self.create_user(username="chat_legacy_enc_media", role=UserRole.partner_a, nickname="Sender")
+        now = datetime.now(timezone.utc)
+        self.db.add(ChatMessage(
+            sender_id=sender.id,
+            type="image",
+            content=None,
+            media_url=None,
+            visible_at=now,
+            released_at=now,
+            recalled_at=now,
+            is_encrypted=True,
+            iv="aXZpdml2aXY=",
+            algo="AES-GCM",
+            client_idempotency_key="legacy-enc-media",
+            client_request_fingerprint=None,
+            created_at=now,
+        ))
+        self.db.commit()
+        payload = ChatSendRequest(
+            type="image",
+            media_url="/uploads/chat/enc.bin",
+            is_encrypted=True,
+            iv="aXZpdml2aXY=",
+            algo="AES-GCM",
+        )
+        with self.assertRaises(HTTPException) as conflict:
+            self._send_chat(sender, payload, "legacy-enc-media")
+        self.assertEqual(conflict.exception.status_code, 409)
+
+
+    def test_legacy_recalled_encrypted_text_still_matches_envelope(self) -> None:
+        sender = self.create_user(username="chat_legacy_enc", role=UserRole.partner_a, nickname="Sender")
+        now = datetime.now(timezone.utc)
+        row = ChatMessage(
+            sender_id=sender.id,
+            type="text",
+            content=None,
+            visible_at=now,
+            released_at=now,
+            recalled_at=now,
+            is_encrypted=True,
+            iv="aXZpdml2aXY=",
+            ciphertext="Y2lwaGVydGV4dA==",
+            algo="AES-GCM",
+            client_idempotency_key="legacy-enc",
+            client_request_fingerprint=None,
+            created_at=now,
+        )
+        self.db.add(row)
+        self.db.commit()
+        self.db.refresh(row)
+        payload = ChatSendRequest(
+            type="text",
+            is_encrypted=True,
+            iv="aXZpdml2aXY=",
+            ciphertext="Y2lwaGVydGV4dA==",
+            algo="AES-GCM",
+        )
+        replay = self._send_chat(sender, payload, "legacy-enc")
+        self.assertEqual(replay.mid, row.mid)
+        changed = ChatSendRequest(
+            type="text",
+            is_encrypted=True,
+            iv="aXZpdml2aXY=",
+            ciphertext="b3RoZXI=",
+            algo="AES-GCM",
+        )
+        with self.assertRaises(HTTPException) as conflict:
+            self._send_chat(sender, changed, "legacy-enc")
+        self.assertEqual(conflict.exception.status_code, 409)
+
 
 class VaultContractRegressionTests(unittest.TestCase):
     SETUP = {
