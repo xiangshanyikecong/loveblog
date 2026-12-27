@@ -387,6 +387,7 @@ struct RemindersPage {
                 }
                 .width(30)
                 .height(30)
+                .accessibilityText('切换提醒完成状态')
                 .onClick(() => {
                   this.toggleDone(reminder);
                 })

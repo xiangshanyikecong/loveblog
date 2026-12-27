@@ -77,6 +77,7 @@ function normalizedIconName(name: string): string {
   if (raw === '🖼') return 'image';
   if (raw === '♥' || raw === '❤' || raw === '💝' || raw === '🥰') return 'heart';
   if (raw === '🎟') return 'ticket';
+  if (raw === '🎁') return 'gift';
   if (raw === '🔔') return 'bell';
   if (raw === '🔍') return 'search';
   if (raw === '✅') return 'check-circle';
@@ -147,7 +148,7 @@ function normalizedIconName(name: string): string {
   return raw;
 }
 
-export function iconPath(name: string): string {
+function resolveIconPath(name: string): string {
   const key = normalizedIconName(name);
   if (key === 'home') return 'M3.5 10.5 12 3.5l8.5 7V20a1 1 0 0 1-1 1h-5v-6.5h-5V21h-5a1 1 0 0 1-1-1z';
   if (key === 'calendar') {
@@ -192,6 +193,9 @@ export function iconPath(name: string): string {
   }
   if (key === 'map-pin') {
     return 'M12 21s7-6.1 7-12a7 7 0 1 0-14 0c0 5.9 7 12 7 12zM12 11.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z';
+  }
+  if (key === 'gift') {
+    return 'M20 12v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-9M2.5 7.5h19V12h-19zM12 7.5V22M12 7.5H7.5a2.5 2.5 0 0 1 0-5C11 2.5 12 7.5 12 7.5zM12 7.5h4.5a2.5 2.5 0 0 0 0-5C13 2.5 12 7.5 12 7.5z';
   }
   if (key === 'ticket') return 'M4 7h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4zM9 7v10M14 7v2M14 15v2';
   if (key === 'check-circle') {
@@ -326,7 +330,18 @@ export function iconPath(name: string): string {
   if (key === 'check') return 'M5 12.5l4.5 4.5L19 7';
   if (key === 'grid') return 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z';
   if (key === 'clock-alarm') return 'M12 5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15zM12 9v3.5l2.5 1.5';
-  return 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM9.5 9.5h.01M14.5 9.5h.01M9 14.5h6';
+  return '';
+}
+
+const FALLBACK_ICON_PATH = 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM9.5 9.5h.01M14.5 9.5h.01M9 14.5h6';
+
+export function iconPath(name: string): string {
+  const path = resolveIconPath(name);
+  return path.length > 0 ? path : FALLBACK_ICON_PATH;
+}
+
+export function hasIcon(name: string): boolean {
+  return resolveIconPath(name).length > 0;
 }
 
 export function moodIconName(mood: string): string {
@@ -739,14 +754,16 @@ export struct LovePill {
   @Prop icon: string = '';
 
   build() {
-    Row({ space: 4 }) {
+    Row({ space: this.icon.length > 0 && this.text.length > 0 ? 4 : 0 }) {
       if (this.icon.length > 0) {
         AppIcon({ name: this.icon, iconSize: 11, color: toneForeground(this.tone), strokeWidth: 2.1 })
       }
-      Text(this.text)
-        .fontSize(11)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(toneForeground(this.tone))
+      if (this.text.length > 0) {
+        Text(this.text)
+          .fontSize(11)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(toneForeground(this.tone))
+      }
     }
     .alignItems(VerticalAlign.Center)
     .padding({ left: 9, right: 9, top: 4, bottom: 4 })
@@ -935,6 +952,7 @@ export struct PageHeader {
         .backgroundColor($r('app.color.love_surface'))
         .borderRadius(18)
         .border({ width: 1, color: $r('app.color.love_outline') })
+        .accessibilityText('返回')
         .onClick(() => {
           AppNav.back();
         })
@@ -1008,7 +1026,7 @@ export struct TopBar {
   }
 
   @Builder
-  private iconAction(name: string, onTap: () => void) {
+  private iconAction(name: string, label: string, onTap: () => void) {
     Stack() {
       AppIcon({ name: name, iconSize: 19, color: $r('app.color.love_text'), strokeWidth: 1.9 })
     }
@@ -1017,6 +1035,7 @@ export struct TopBar {
     .backgroundColor($r('app.color.love_surface'))
     .borderRadius(19)
     .border({ width: 1, color: $r('app.color.love_outline') })
+    .accessibilityText(label)
     .onClick(() => {
       onTap();
     })
@@ -1032,14 +1051,14 @@ export struct TopBar {
         .layoutWeight(1)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
-      this.iconAction('search', () => {
+      this.iconAction('search', '搜索', () => {
         AppNav.push('pages/SearchPage');
       })
-      this.iconAction('bell', () => {
+      this.iconAction('bell', '通知', () => {
         AppNav.push('pages/NotificationsPage');
       })
       Column() {
-        this.iconAction('more', () => {
+        this.iconAction('more', '更多', () => {
         })
       }
       .bindMenu(this.menuItems())
@@ -1174,6 +1193,7 @@ export struct ModalSheet {
           .height(32)
           .backgroundColor($r('app.color.love_surface_muted'))
           .borderRadius(16)
+          .accessibilityText('关闭')
           .onClick(() => {
             this.onClose();
           })

@@ -853,6 +853,7 @@ struct DrawGamePage {
             .backgroundColor($r('app.color.love_surface'))
             .borderRadius(19)
             .border({ width: 1, color: $r('app.color.love_outline') })
+            .accessibilityText(`发送表情 ${emote}`)
             .onClick(() => {
               this.sendEmote(emote);
             })

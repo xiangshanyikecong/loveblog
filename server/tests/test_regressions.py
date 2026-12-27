@@ -20,15 +20,18 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import HTTPException, Response
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy import create_engine, event as sqlalchemy_event
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_optional_user, get_token, get_token_optional
 from app.api.v1.albums import create_album, patch_album, update_album
 from app.api.v1.audit_logs import list_audit_logs
 from app.api.v1.articles import create_article, delete_article, patch_article, update_article
 from app.api.v1.auth import bootstrap_register, login, register, update_partner, update_visitor
+from app.api.v1.cottage_chat import get_message_by_idempotency
 from app.api.v1.cottage_plans import complete_plan, create_plan, list_plans
 from app.api.v1.cottage_questions import answer_question, create_question, get_today_question
 from app.api.v1.cottage_reminders import create_reminder, list_reminders, mark_reminder_done
@@ -41,6 +44,7 @@ from app.api.v1.settings import update_settings
 from app.api.v1.timeline import create_comment, list_moments
 from app.api.v1.uploads import _collect_referenced_upload_paths
 from app.core.config import settings
+from app.main import app
 from app.core.security import create_access_token, get_password_hash
 from app.core.startup_checks import (
     has_insecure_jwt_secret,
@@ -48,9 +52,11 @@ from app.core.startup_checks import (
     validate_startup_configuration,
 )
 from app.db.base import Base
+from app.db.session import get_db
 from app.models.album import Album
 from app.models.article import Article, ArticleBlock, ArticleStatus
 from app.models.audit_log import AuditLog
+from app.models.chat_message import ChatMessage
 from app.models.comment import Comment, CommentTargetType
 from app.models.content_version import ContentVersion
 from app.models.content_visibility import ContentVisibility
@@ -1608,6 +1614,208 @@ class CottageNewModulesRegressionTests(DatabaseTestCase):
     def test_new_cottage_models_are_imported_for_create_all(self) -> None:
         self.assertIn(CottagePlan.__tablename__, Base.metadata.tables)
         self.assertIn(CottageReminder.__tablename__, Base.metadata.tables)
+
+
+class ChatIdempotencyLookupRegressionTests(DatabaseTestCase):
+    def test_lookup_by_idempotency_key_is_sender_scoped(self) -> None:
+        now = datetime.now(timezone.utc)
+        sender = self.create_user(username="chat_sender", role=UserRole.partner_a, nickname="Sender")
+        other = self.create_user(username="chat_other", role=UserRole.partner_b, nickname="Other")
+        msg = ChatMessage(
+            sender_id=sender.id,
+            content="pending secret",
+            client_idempotency_key="pending-key",
+            visible_at=now,
+            released_at=now,
+        )
+        self.db.add(msg)
+        self.db.commit()
+        self.db.refresh(msg)
+
+        found = get_message_by_idempotency(key=" pending-key ", db=self.db, current_user=sender)
+        self.assertEqual(found.mid, msg.mid)
+        self.assertEqual(found.content, "pending secret")
+
+        with self.assertRaises(HTTPException) as other_user:
+            get_message_by_idempotency(key="pending-key", db=self.db, current_user=other)
+        self.assertEqual(other_user.exception.status_code, 404)
+
+        with self.assertRaises(HTTPException) as missing:
+            get_message_by_idempotency(key="unknown-key", db=self.db, current_user=sender)
+        self.assertEqual(missing.exception.status_code, 404)
+
+        with self.assertRaises(HTTPException) as blank:
+            get_message_by_idempotency(key="   ", db=self.db, current_user=sender)
+        self.assertEqual(blank.exception.status_code, 400)
+
+
+class VaultContractRegressionTests(unittest.TestCase):
+    SETUP = {
+        "salt": "c2FsdHNhbHRzYWx0",
+        "kdf": "PBKDF2",
+        "kdf_hash": "SHA-256",
+        "iterations": 210_000,
+        "algo": "AES-GCM",
+        "verifier_iv": "aXZpdml2aXY=",
+        "verifier_cipher": "dmVyaWZpZXJjaXBoZXJ0ZXh0",
+    }
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.engine = create_engine(
+            "sqlite:///:memory:",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        Base.metadata.create_all(bind=cls.engine)
+        cls.SessionLocal = sessionmaker(
+            bind=cls.engine, autoflush=False, autocommit=False, class_=Session
+        )
+        db = cls.SessionLocal()
+        try:
+            partner = User(
+                username="vault_contract_partner",
+                nickname="Vault Contract Partner",
+                role=UserRole.partner_a,
+                password_hash="x",
+            )
+            db.add(partner)
+            db.add(SiteSetting(id=1, site_name="Test Site"))
+            db.commit()
+            db.refresh(partner)
+            cls.partner_id = int(partner.id)
+        finally:
+            db.close()
+
+        def _get_db_override():
+            db = cls.SessionLocal()
+            try:
+                yield db
+            finally:
+                db.close()
+
+        def _get_current_user_override():
+            db = cls.SessionLocal()
+            try:
+                user = db.query(User).filter(User.id == cls.partner_id).first()
+                if user is not None:
+                    db.expunge(user)
+                return user
+            finally:
+                db.close()
+
+        app.dependency_overrides[get_db] = _get_db_override
+        app.dependency_overrides[get_current_user] = _get_current_user_override
+        app.dependency_overrides[get_optional_user] = _get_current_user_override
+        app.dependency_overrides[get_token] = lambda: "test-token"
+        app.dependency_overrides[get_token_optional] = lambda: "test-token"
+        cls.client = TestClient(app)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.client.close()
+        app.dependency_overrides.clear()
+        cls.engine.dispose()
+
+    def setUp(self) -> None:
+        self.client.post("/v1/cottage/vault/reset")
+
+    def _create_entry(self, iv: str, ct: str) -> str:
+        resp = self.client.post(
+            "/v1/cottage/vault/entries", json={"iv": iv, "ciphertext": ct}
+        )
+        self.assertEqual(resp.status_code, 201, msg=resp.text)
+        return resp.json()["vid"]
+
+    def test_entry_write_validates_key_salt(self) -> None:
+        self.client.post("/v1/cottage/vault/setup", json=self.SETUP)
+        stale = {
+            "iv": "aXZpdml2aXY=",
+            "ciphertext": "Y2lwaGVy",
+            "expected_key_salt": "c3RhbGUtc2FsdA==",
+        }
+        rejected = self.client.post("/v1/cottage/vault/entries", json=stale)
+        self.assertEqual(rejected.status_code, 409, msg=rejected.text)
+        created = self.client.post(
+            "/v1/cottage/vault/entries",
+            json={**stale, "expected_key_salt": self.SETUP["salt"]},
+        )
+        self.assertEqual(created.status_code, 201, msg=created.text)
+        vid = created.json()["vid"]
+        rejected_update = self.client.put(f"/v1/cottage/vault/entries/{vid}", json=stale)
+        self.assertEqual(rejected_update.status_code, 409, msg=rejected_update.text)
+        updated = self.client.put(
+            f"/v1/cottage/vault/entries/{vid}",
+            json={**stale, "ciphertext": "bmV3", "expected_key_salt": self.SETUP["salt"]},
+        )
+        self.assertEqual(updated.status_code, 200, msg=updated.text)
+
+    def test_rekey_replaces_meta_and_ciphertext(self) -> None:
+        self.client.post("/v1/cottage/vault/setup", json=self.SETUP)
+        vid1 = self._create_entry("aXZvbmUx", "Y2lwaGVyb25l")
+        vid2 = self._create_entry("aXZ0d28y", "Y2lwaGVydHdv")
+        entries = {e["vid"]: e for e in self.client.get("/v1/cottage/vault/entries").json()}
+
+        new_meta = {
+            "salt": "bmV3c2FsdG5ld3NhbHQ=",
+            "kdf": "PBKDF2",
+            "kdf_hash": "SHA-256",
+            "iterations": 300_000,
+            "algo": "AES-GCM",
+            "verifier_iv": "bmV3aXZuZXdpdg==",
+            "verifier_cipher": "bmV3dmVyaWZpZXI=",
+            "entries": [
+                {
+                    "vid": vid1,
+                    "iv": "bmV3aXYx",
+                    "ciphertext": "bmV3Y2lwaGVyMQ==",
+                    "expected_updated_at": entries[vid1]["updated_at"],
+                },
+                {
+                    "vid": vid2,
+                    "iv": "bmV3aXYy",
+                    "ciphertext": "bmV3Y2lwaGVyMg==",
+                    "expected_updated_at": entries[vid2]["updated_at"],
+                },
+            ],
+        }
+        resp = self.client.post("/v1/cottage/vault/rekey", json=new_meta)
+        self.assertEqual(resp.status_code, 200, msg=resp.text)
+        meta = self.client.get("/v1/cottage/vault/meta").json()
+        self.assertEqual(meta["salt"], new_meta["salt"])
+        self.assertEqual(meta["iterations"], 300_000)
+        by_vid = {e["vid"]: e for e in self.client.get("/v1/cottage/vault/entries").json()}
+        self.assertEqual(by_vid[vid1]["ciphertext"], "bmV3Y2lwaGVyMQ==")
+        self.assertEqual(by_vid[vid2]["ciphertext"], "bmV3Y2lwaGVyMg==")
+
+    def test_rekey_rejects_stale_entry_version(self) -> None:
+        self.client.post("/v1/cottage/vault/setup", json=self.SETUP)
+        vid = self._create_entry("aXZvbmUx", "Y2lwaGVyb25l")
+        entry = self.client.get("/v1/cottage/vault/entries").json()[0]
+        stale_meta = {
+            "salt": "bmV3c2FsdG5ld3NhbHQ=",
+            "kdf": "PBKDF2",
+            "kdf_hash": "SHA-256",
+            "iterations": 300_000,
+            "algo": "AES-GCM",
+            "verifier_iv": "bmV3aXZuZXdpdg==",
+            "verifier_cipher": "bmV3dmVyaWZpZXI=",
+            "entries": [
+                {
+                    "vid": vid,
+                    "iv": "bmV3aXYx",
+                    "ciphertext": "bmV3Y2lwaGVyMQ==",
+                    "expected_updated_at": "2000-01-01T00:00:00Z",
+                }
+            ],
+        }
+        resp = self.client.post("/v1/cottage/vault/rekey", json=stale_meta)
+        self.assertEqual(resp.status_code, 409, msg=resp.text)
+        meta = self.client.get("/v1/cottage/vault/meta").json()
+        self.assertEqual(meta["salt"], self.SETUP["salt"])
+        current = self.client.get("/v1/cottage/vault/entries").json()[0]
+        self.assertEqual(current["vid"], entry["vid"])
+        self.assertEqual(current["ciphertext"], "Y2lwaGVyb25l")
 
 
 class FrontendRegressionTests(unittest.TestCase):

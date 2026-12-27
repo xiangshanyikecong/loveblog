@@ -293,6 +293,7 @@ struct SearchPage {
           }
           .width(30)
           .height(40)
+          .accessibilityText('清空搜索')
           .onClick(() => {
             this.resetSearch();
           })

@@ -75,6 +75,7 @@ struct PeriodPage {
   @State saving: boolean = false;
 
   private draftSession: number = 0;
+  private refreshSeq: number = 0;
 
   aboutToAppear(): void {
     const profile = AppEnv.getInstance().session.profile;
@@ -83,6 +84,7 @@ struct PeriodPage {
   }
 
   async refresh(): Promise<void> {
+    const seq = ++this.refreshSeq;
     if (this.items.length === 0) {
       this.loading = true;
     }
@@ -91,14 +93,22 @@ struct PeriodPage {
         '/cottage/period', [new QueryParam('limit', '60')]
       );
       const summary = await AppEnv.getInstance().api.get<PeriodSummary>('/cottage/period/summary');
+      if (seq !== this.refreshSeq) {
+        return;
+      }
       this.items = list.items;
       this.summary = summary;
       this.error = '';
     } catch (loadError) {
+      if (seq !== this.refreshSeq) {
+        return;
+      }
       this.error = ApiError.describe(loadError as Object);
     } finally {
-      this.loading = false;
-      this.refreshing = false;
+      if (seq === this.refreshSeq) {
+        this.loading = false;
+        this.refreshing = false;
+      }
     }
   }
 

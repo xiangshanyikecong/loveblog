@@ -602,7 +602,7 @@ struct CottageChatPage {
         futureAtAtSend === this.pendingPlaintextFutureAt &&
         futureLabelAtSend === this.pendingPlaintextFutureLabel;
       if (body.is_encrypted && pendingMatches) {
-        const resolution = await this.resolvePendingPlaintext(text, futureAtAtSend, draftAtSend, futureLabelAtSend);
+        const resolution = await this.resolvePendingPlaintext(futureAtAtSend, draftAtSend, futureLabelAtSend);
         if (resolution === 'sent' || resolution === 'unconfirmed') {
           return;
         }
@@ -655,20 +655,15 @@ struct CottageChatPage {
   }
 
   private async resolvePendingPlaintext(
-    text: string, futureAt: string, draftAtSend: string, futureLabelAtSend: string
+    futureAt: string, draftAtSend: string, futureLabelAtSend: string
   ): Promise<string> {
     const pendingKey = this.pendingPlaintextKey;
-    const replay: ChatSend = {
-      type: 'text',
-      content: text,
-      is_encrypted: false
-    };
-    if (futureAt.length > 0) {
-      replay.visible_at = futureAt;
+    if (pendingKey.length === 0) {
+      return 'not_sent';
     }
     try {
-      const message = await AppEnv.getInstance().api.post<ChatMessage>(
-        '/cottage/chat/messages', replay, pendingKey
+      const message = await AppEnv.getInstance().api.get<ChatMessage>(
+        '/cottage/chat/messages/by-idempotency', [new QueryParam('key', pendingKey)]
       );
       this.clearPendingPlaintext();
       this.mergeMessage(message, true);
@@ -676,7 +671,7 @@ struct CottageChatPage {
       toast('上一条消息已发送');
       return 'sent';
     } catch (error) {
-      if (error instanceof ApiError && error.kind === 'http' && error.status === 400) {
+      if (error instanceof ApiError && error.kind === 'http' && error.status === 404) {
         return 'not_sent';
       }
       if (error instanceof ApiError && error.isTransport) {
@@ -1297,6 +1292,7 @@ struct CottageChatPage {
             }
             .width(36)
             .height(38)
+            .accessibilityText('戳一戳')
             .onClick(() => {
               this.poke();
             })
@@ -1305,6 +1301,7 @@ struct CottageChatPage {
             }
             .width(36)
             .height(38)
+            .accessibilityText('定时发送')
             .onClick(() => {
               this.openScheduleSheet();
             })

@@ -1295,6 +1295,7 @@ struct WatchPage {
         }
         .width(38)
         .height(36)
+        .accessibilityText('邀请对方')
         .onClick(() => {
           this.invite();
         })
@@ -1341,6 +1342,7 @@ struct WatchPage {
               }
               .padding(4)
               .enabled(!this.bookmarkBusy)
+              .accessibilityText('删除书签')
               .onClick(() => {
                 this.deleteBookmark(chip);
               })

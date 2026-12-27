@@ -15,12 +15,13 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { fileIo } from '@kit.CoreFileKit';
 import { AppEnv } from '../app/AppEnv';
 import { ServerSettings } from '../app/ServerSettings';
 import { ApiError } from '../core/Format';
 import { QueryParam } from '../net/ApiClient';
 import { CottageSocket, SocketFrame } from '../app/AppEnv';
-import { AvPlayerEngine } from '../net/MediaService';
+import { AvPlayerEngine, MediaService } from '../net/MediaService';
 import { Format } from '../core/Format';
 import {
   CookieImport,
@@ -40,7 +41,6 @@ import {
 } from '../core/Format';
 import {
   AppIcon,
-  LoveEmptyState,
   LoveErrorBanner,
   LoveErrorView,
   LoveImage,
@@ -171,6 +171,7 @@ struct ListenPage {
   private completedSyncTimer: number = -1;
   private actionSyncTimer: number = -1;
   private urlCache: Map<string, SongUrlCacheEntry> = new Map<string, SongUrlCacheEntry>();
+  private currentFd: number = -1;
 
   aboutToAppear(): void {
     this.active = true;
@@ -225,7 +226,45 @@ struct ListenPage {
       this.socket.close();
       this.socket = null;
     }
-    this.engine.release();
+    this.stopEngine();
+  }
+
+  private closeFd(fd: number): void {
+    if (fd < 0) {
+      return;
+    }
+    try {
+      fileIo.closeSync(fd);
+    } catch (error) {
+      // Descriptor already closed.
+    }
+  }
+
+  private async stopEngine(): Promise<void> {
+    const fd = this.currentFd;
+    this.currentFd = -1;
+    try {
+      await this.engine.release();
+    } catch (error) {
+      // Player already released.
+    } finally {
+      this.closeFd(fd);
+    }
+  }
+
+  private isServerMediaUrl(absolute: string): boolean {
+    const base = ServerSettings.mediaBase;
+    if (base.length === 0) {
+      return false;
+    }
+    return absolute === base || absolute.startsWith(base + '/');
+  }
+
+  private isDirectRemote(url: string): boolean {
+    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+      return false;
+    }
+    return !this.isServerMediaUrl(url);
   }
 
   private computeCurrentTarget(songId: string, current: ListenCurrent, receivedAt: number): number {
@@ -326,6 +365,7 @@ struct ListenPage {
       this.loadingSongId = '';
       this.preparedSongId = '';
       this.stalledTicks = 0;
+      this.stopEngine();
       this.message = '播放失败，正在重新同步…';
       if (this.retryTimer !== -1) {
         clearTimeout(this.retryTimer);
@@ -422,7 +462,7 @@ struct ListenPage {
         this.positionMs = 0;
         this.sliderValue = 0;
         this.engine.pause();
-        this.engine.release();
+        this.stopEngine();
         return;
       }
       this.applyCurrent(state.current, false, receivedAt);
@@ -472,7 +512,7 @@ struct ListenPage {
       this.lastEnginePosition = -1;
       this.engine.pause();
       if (hadOldEngineSong) {
-        this.engine.release();
+        this.stopEngine();
       }
       this.loadedSongId = '';
       this.loadingSongId = '';
@@ -533,7 +573,6 @@ struct ListenPage {
     this.loadGeneration += 1;
     const generation = this.loadGeneration;
     this.engine.pause();
-    this.engine.release();
     this.loadingSongId = songId;
     this.resolving = true;
     this.preparedSongId = '';
@@ -546,6 +585,10 @@ struct ListenPage {
     }
     if (meta !== null && meta !== undefined) {
       this.updateSongMeta(songId, meta);
+    }
+    await this.stopEngine();
+    if (!this.active || generation !== this.loadGeneration) {
+      return;
     }
     const url = await this.resolveSongUrl(songId);
     if (!this.active || generation !== this.loadGeneration) {
@@ -560,7 +603,89 @@ struct ListenPage {
       return;
     }
     this.loadedSongId = songId;
-    await this.engine.loadUrl(url);
+    if (this.isDirectRemote(url)) {
+      try {
+        await this.engine.loadUrl(url);
+      } catch (error) {
+        if (this.active && generation === this.loadGeneration) {
+          this.resolving = false;
+          this.loadingSongId = '';
+          this.loadedSongId = '';
+          this.preparedSongId = '';
+          this.message = '该歌曲暂无可用音源，或需要登录网易云';
+        }
+      }
+      return;
+    }
+    const absolute = ServerSettings.mediaUrl(url);
+    let localPath: string | null = null;
+    try {
+      localPath = await MediaService.cacheRemoteFile(absolute, this.isServerMediaUrl(absolute));
+    } catch (error) {
+      localPath = null;
+    }
+    if (!this.active || generation !== this.loadGeneration) {
+      return;
+    }
+    if (localPath === null || localPath.length === 0) {
+      this.resolving = false;
+      this.loadingSongId = '';
+      this.loadedSongId = '';
+      this.preparedSongId = '';
+      this.message = '无法加载音频文件，请稍后重试';
+      return;
+    }
+    let openedFd = -1;
+    try {
+      const file = fileIo.openSync(localPath, fileIo.OpenMode.READ_ONLY);
+      openedFd = file.fd;
+      let fileSize = 0;
+      try {
+        fileSize = fileIo.statSync(file.fd).size;
+      } catch (statError) {
+        fileIo.closeSync(file.fd);
+        openedFd = -1;
+        throw new Error('无法读取音频文件信息');
+      }
+      if (!this.active || generation !== this.loadGeneration) {
+        fileIo.closeSync(file.fd);
+        openedFd = -1;
+        return;
+      }
+      this.currentFd = file.fd;
+      openedFd = -1;
+      let loadFailed = false;
+      try {
+        await this.engine.loadFileDescriptor(file.fd, fileSize);
+      } catch (loadError) {
+        loadFailed = true;
+      }
+      if (loadFailed || !this.active || generation !== this.loadGeneration) {
+        if (this.currentFd === file.fd) {
+          this.currentFd = -1;
+          this.closeFd(file.fd);
+        }
+        if (loadFailed && this.active && generation === this.loadGeneration) {
+          this.resolving = false;
+          this.loadingSongId = '';
+          this.loadedSongId = '';
+          this.preparedSongId = '';
+          this.message = '无法打开音频文件，请稍后重试';
+        }
+        return;
+      }
+    } catch (error) {
+      if (openedFd >= 0) {
+        this.closeFd(openedFd);
+      }
+      if (this.active && generation === this.loadGeneration) {
+        this.resolving = false;
+        this.loadingSongId = '';
+        this.loadedSongId = '';
+        this.preparedSongId = '';
+        this.message = '无法打开音频文件，请稍后重试';
+      }
+    }
   }
 
   private async resolveSongUrl(songId: string): Promise<string> {
@@ -1004,7 +1129,8 @@ struct ListenPage {
 
   private async deleteLocalTrack(song: SongMeta): Promise<void> {
     try {
-      await AppEnv.getInstance().api.delVoid(`/cottage/listen/local-tracks/${song.song_id}`);
+      const tid = song.song_id.startsWith('local:') ? song.song_id.slice(6) : song.song_id;
+      await AppEnv.getInstance().api.delVoid(`/cottage/listen/local-tracks/${tid}`);
       this.localTracks = this.localTracks.filter((item: SongMeta): boolean => item.song_id !== song.song_id);
       this.message = '已删除本地曲目';
     } catch (error) {
@@ -1159,6 +1285,7 @@ struct ListenPage {
           }
           .width(44)
           .height(44)
+          .accessibilityText('上一首')
           .onClick(() => {
             this.sendPrev();
           })
@@ -1181,6 +1308,7 @@ struct ListenPage {
           }
           .width(44)
           .height(44)
+          .accessibilityText('下一首')
           .onClick(() => {
             this.sendNext();
           })
@@ -1341,6 +1469,7 @@ struct ListenPage {
       .height(32)
       .borderRadius(16)
       .backgroundColor($r('app.color.love_surface_muted'))
+      .accessibilityText('播放歌曲')
       .onClick(() => {
         this.playSong(song);
       })
@@ -1352,6 +1481,7 @@ struct ListenPage {
         .height(32)
         .borderRadius(16)
         .backgroundColor($r('app.color.love_surface_muted'))
+        .accessibilityText('加入播放队列')
         .onClick(() => {
           this.queueSong(song);
         })

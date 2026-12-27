@@ -402,6 +402,34 @@ def send_message(
     return _to_response(msg, current_user)
 
 
+@router.get("/chat/messages/by-idempotency", response_model=ChatMessageResponse)
+def get_message_by_idempotency(
+    key: Annotated[str, Query(min_length=1, max_length=128)],
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> ChatMessageResponse:
+    """Look up a sender's message by idempotency key without resending content."""
+    ensure_partner(current_user)
+    normalized = key.strip()
+    if not normalized or len(normalized) > 128:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid Idempotency-Key")
+    existing = (
+        db.query(ChatMessage)
+        .options(
+            joinedload(ChatMessage.sender),
+            joinedload(ChatMessage.reply_to).joinedload(ChatMessage.sender),
+        )
+        .filter(
+            ChatMessage.sender_id == current_user.id,
+            ChatMessage.client_idempotency_key == normalized,
+        )
+        .first()
+    )
+    if existing is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=get_message("error.message_not_found"))
+    return _to_response(existing, current_user)
+
+
 @router.get("/chat/messages", response_model=ChatHistoryResponse)
 def list_messages(
     before_id: Annotated[int | None, Query(ge=1)] = None,

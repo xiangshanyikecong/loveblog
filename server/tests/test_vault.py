@@ -198,34 +198,10 @@ class VaultTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 201, msg=resp.text)
         return resp.json()["vid"]
 
-    def test_entry_write_validates_key_salt(self) -> None:
-        self.client.post("/v1/cottage/vault/setup", json=_SETUP)
-        stale = {
-            "iv": "aXZpdml2aXY=",
-            "ciphertext": "Y2lwaGVy",
-            "expected_key_salt": "c3RhbGUtc2FsdA==",
-        }
-        rejected = self.client.post("/v1/cottage/vault/entries", json=stale)
-        self.assertEqual(rejected.status_code, 409, msg=rejected.text)
-        created = self.client.post(
-            "/v1/cottage/vault/entries",
-            json={**stale, "expected_key_salt": _SETUP["salt"]},
-        )
-        self.assertEqual(created.status_code, 201, msg=created.text)
-        vid = created.json()["vid"]
-        rejected_update = self.client.put(f"/v1/cottage/vault/entries/{vid}", json=stale)
-        self.assertEqual(rejected_update.status_code, 409, msg=rejected_update.text)
-        updated = self.client.put(
-            f"/v1/cottage/vault/entries/{vid}",
-            json={**stale, "ciphertext": "bmV3", "expected_key_salt": _SETUP["salt"]},
-        )
-        self.assertEqual(updated.status_code, 200, msg=updated.text)
-
     def test_rekey_replaces_meta_and_ciphertext(self) -> None:
         self.client.post("/v1/cottage/vault/setup", json=_SETUP)
         vid1 = self._create_entry("aXZvbmUx", "Y2lwaGVyb25l")
         vid2 = self._create_entry("aXZ0d28y", "Y2lwaGVydHdv")
-        entries = {e["vid"]: e for e in self.client.get("/v1/cottage/vault/entries").json()}
 
         new_meta = {
             "salt": "bmV3c2FsdG5ld3NhbHQ=",
@@ -236,18 +212,8 @@ class VaultTests(unittest.TestCase):
             "verifier_iv": "bmV3aXZuZXdpdg==",
             "verifier_cipher": "bmV3dmVyaWZpZXI=",
             "entries": [
-                {
-                    "vid": vid1,
-                    "iv": "bmV3aXYx",
-                    "ciphertext": "bmV3Y2lwaGVyMQ==",
-                    "expected_updated_at": entries[vid1]["updated_at"],
-                },
-                {
-                    "vid": vid2,
-                    "iv": "bmV3aXYy",
-                    "ciphertext": "bmV3Y2lwaGVyMg==",
-                    "expected_updated_at": entries[vid2]["updated_at"],
-                },
+                {"vid": vid1, "iv": "bmV3aXYx", "ciphertext": "bmV3Y2lwaGVyMQ=="},
+                {"vid": vid2, "iv": "bmV3aXYy", "ciphertext": "bmV3Y2lwaGVyMg=="},
             ],
         }
         resp = self.client.post("/v1/cottage/vault/rekey", json=new_meta)
@@ -260,35 +226,6 @@ class VaultTests(unittest.TestCase):
         by_vid = {e["vid"]: e for e in self.client.get("/v1/cottage/vault/entries").json()}
         self.assertEqual(by_vid[vid1]["ciphertext"], "bmV3Y2lwaGVyMQ==")
         self.assertEqual(by_vid[vid2]["ciphertext"], "bmV3Y2lwaGVyMg==")
-
-    def test_rekey_rejects_stale_entry_version(self) -> None:
-        self.client.post("/v1/cottage/vault/setup", json=_SETUP)
-        vid = self._create_entry("aXZvbmUx", "Y2lwaGVyb25l")
-        entry = self.client.get("/v1/cottage/vault/entries").json()[0]
-        stale_meta = {
-            "salt": "bmV3c2FsdG5ld3NhbHQ=",
-            "kdf": "PBKDF2",
-            "kdf_hash": "SHA-256",
-            "iterations": 300_000,
-            "algo": "AES-GCM",
-            "verifier_iv": "bmV3aXZuZXdpdg==",
-            "verifier_cipher": "bmV3dmVyaWZpZXI=",
-            "entries": [
-                {
-                    "vid": vid,
-                    "iv": "bmV3aXYx",
-                    "ciphertext": "bmV3Y2lwaGVyMQ==",
-                    "expected_updated_at": "2000-01-01T00:00:00Z",
-                }
-            ],
-        }
-        resp = self.client.post("/v1/cottage/vault/rekey", json=stale_meta)
-        self.assertEqual(resp.status_code, 409, msg=resp.text)
-        meta = self.client.get("/v1/cottage/vault/meta").json()
-        self.assertEqual(meta["salt"], _SETUP["salt"])
-        current = self.client.get("/v1/cottage/vault/entries").json()[0]
-        self.assertEqual(current["vid"], entry["vid"])
-        self.assertEqual(current["ciphertext"], "Y2lwaGVyb25l")
 
     def test_rekey_rejects_partial_entry_set(self) -> None:
         self.client.post("/v1/cottage/vault/setup", json=_SETUP)

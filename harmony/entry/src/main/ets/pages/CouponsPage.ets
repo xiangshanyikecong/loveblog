@@ -29,6 +29,7 @@ import { optionalTrim } from '../core/Format';
 import {
   LoveFab,
   IconBadge,
+  hasIcon,
   LoveEmptyState,
   LoveErrorBanner,
   LoveErrorView,
@@ -225,7 +226,7 @@ struct CouponsPage {
         LoveTextField({
           label: '图标（可选）',
           value: this.iconDraft,
-          placeholder: '可选，例如 heart、star、ticket',
+          placeholder: '输入 emoji，例如 🎁（留空使用默认图标）',
           onChange: (value: string) => {
             this.iconDraft = value;
           }
@@ -243,17 +244,36 @@ struct CouponsPage {
     }
   }
 
+  private couponIcon(coupon: Coupon): string {
+    if (coupon.icon !== null && coupon.icon !== undefined && coupon.icon.trim().length > 0) {
+      return coupon.icon.trim();
+    }
+    return '🎁';
+  }
+
   @Builder
   private couponCard(coupon: Coupon) {
     LoveSoftCard() {
       Column({ space: 8 }) {
         Row({ space: 10 }) {
-          IconBadge({
-            name: coupon.icon !== null && coupon.icon !== undefined && coupon.icon.length > 0 ? coupon.icon : 'ticket',
-            tone: 'peach',
-            boxSize: 44,
-            iconSize: 22
-          })
+          if (hasIcon(this.couponIcon(coupon))) {
+            IconBadge({
+              name: this.couponIcon(coupon),
+              tone: 'peach',
+              boxSize: 44,
+              iconSize: 22
+            })
+          } else {
+            Stack() {
+              Text(this.couponIcon(coupon))
+                .fontSize(24)
+            }
+            .width(44)
+            .height(44)
+            .alignContent(Alignment.Center)
+            .backgroundColor($r('app.color.love_surface_muted'))
+            .borderRadius(14)
+          }
           Column({ space: 3 }) {
             Row({ space: 6 }) {
               Text(coupon.title)

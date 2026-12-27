@@ -471,6 +471,7 @@ struct PlansPage {
                 }
                 .width(26)
                 .height(26)
+                .accessibilityText('切换清单项完成状态')
                 .onClick(() => {
                   this.toggleDraftItem(index);
                 })
@@ -482,6 +483,7 @@ struct PlansPage {
                   AppIcon({ name: 'close', iconSize: 12, color: $r('app.color.love_rose'), strokeWidth: 2.1 })
                 }
                 .padding(4)
+                .accessibilityText('移除清单项')
                 .onClick(() => {
                   this.removeDraftItem(index);
                   })
@@ -610,6 +612,7 @@ struct PlansPage {
                 .width(24)
                 .height(24)
                 .opacity(this.isPlanBusy(plan.pid) ? 0.4 : 1)
+                .accessibilityText('切换清单项完成状态')
                 .onClick(() => {
                   if (!this.isPlanBusy(plan.pid)) {
                     this.togglePlanItem(plan, index);

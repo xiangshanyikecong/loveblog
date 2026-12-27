@@ -591,6 +591,7 @@ struct ReportsPage {
         .borderRadius(18)
         .backgroundColor($r('app.color.love_surface'))
         .border({ width: 1, color: $r('app.color.love_outline') })
+        .accessibilityText(this.tab === 0 ? '上一个月' : '上一年')
         .onClick(() => {
           if (this.tab === 0) {
             this.shiftMonth(-1);
@@ -610,6 +611,7 @@ struct ReportsPage {
         .borderRadius(18)
         .backgroundColor($r('app.color.love_surface'))
         .border({ width: 1, color: $r('app.color.love_outline') })
+        .accessibilityText(this.tab === 0 ? '下一个月' : '下一年')
         .onClick(() => {
           if (this.tab === 0) {
             this.shiftMonth(1);

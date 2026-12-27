@@ -64,6 +64,7 @@ struct WishesPage {
 
   private outboxSub: number = -1;
   private refreshSeq: number = 0;
+  private draftSession: number = 0;
 
   aboutToAppear(): void {
     this.refresh();
@@ -109,7 +110,9 @@ struct WishesPage {
   }
 
   private openEditor(wish: Wish | null): void {
+    this.draftSession += 1;
     this.formError = '';
+    this.saving = false;
     if (wish === null) {
       this.editingId = '';
       this.titleDraft = '';
@@ -142,39 +145,57 @@ struct WishesPage {
       category: optionalTrim(this.categoryDraft),
       priority: priority
     };
+    const editingId = this.editingId;
+    const session = this.draftSession;
     this.saving = true;
     this.formError = '';
     const scope = AppEnv.getInstance().outbox.captureScope();
     try {
-      if (this.editingId.length > 0) {
-        await AppEnv.getInstance().api.patch<Wish>(`/cottage/wishes/${this.editingId}`, body);
-        this.message = '心愿已更新';
+      if (editingId.length > 0) {
+        await AppEnv.getInstance().api.patch<Wish>(`/cottage/wishes/${editingId}`, body);
+        if (session === this.draftSession) {
+          this.message = '心愿已更新';
+        }
       } else {
         const key = Ids.next();
         try {
           await AppEnv.getInstance().api.post<Wish>('/cottage/wishes', body, key);
-          this.message = '心愿已添加';
+          if (session === this.draftSession) {
+            this.message = '心愿已添加';
+          }
         } catch (innerError) {
           if (innerError instanceof ApiError && innerError.isTransport) {
             if (await AppEnv.getInstance().outbox.enqueue(ACTION_WISH_CREATE, JSON.stringify(body), key, scope)) {
-              this.message = '已离线暂存，将在恢复网络后自动同步';
+              if (session === this.draftSession) {
+                this.message = '已离线暂存，将在恢复网络后自动同步';
+              }
             } else {
-              this.formError = '离线暂存失败，心愿未保存，请稍后重试';
+              if (session === this.draftSession) {
+                this.formError = '离线暂存失败，心愿未保存，请稍后重试';
+              }
               return;
             }
           } else {
-            this.formError = ApiError.describe(innerError as Object);
+            if (session === this.draftSession) {
+              this.formError = ApiError.describe(innerError as Object);
+            }
             return;
           }
         }
       }
-      this.showEditor = false;
+      if (session === this.draftSession) {
+        this.showEditor = false;
+      }
       await this.refresh();
       DataEvents.emit('wishes');
     } catch (saveError) {
-      this.formError = ApiError.describe(saveError as Object);
+      if (session === this.draftSession) {
+        this.formError = ApiError.describe(saveError as Object);
+      }
     } finally {
-      this.saving = false;
+      if (session === this.draftSession) {
+        this.saving = false;
+      }
     }
   }
 
@@ -207,6 +228,8 @@ struct WishesPage {
     ModalSheet({
       title: this.editingId.length > 0 ? '编辑心愿' : '新心愿',
       onClose: () => {
+        this.draftSession += 1;
+        this.saving = false;
         this.showEditor = false;
       }
     }) {
@@ -285,6 +308,7 @@ struct WishesPage {
                 }
                 .width(30)
                 .height(30)
+                .accessibilityText('切换心愿完成状态')
                 .onClick(() => {
                   this.toggle(wish);
                 })

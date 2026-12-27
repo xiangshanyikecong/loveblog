@@ -571,6 +571,7 @@ struct LedgerPage {
           .borderRadius(18)
           .backgroundColor($r('app.color.love_surface'))
           .border({ width: 1, color: $r('app.color.love_outline') })
+          .accessibilityText('上个月')
           .onClick(() => {
             this.shiftMonth(-1);
           })
@@ -586,6 +587,7 @@ struct LedgerPage {
           .borderRadius(18)
           .backgroundColor($r('app.color.love_surface'))
           .border({ width: 1, color: $r('app.color.love_outline') })
+          .accessibilityText('下个月')
           .onClick(() => {
             this.shiftMonth(1);
           })

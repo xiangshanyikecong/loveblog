@@ -307,6 +307,7 @@ struct CheckInPage {
                   .height(22)
                   .borderRadius(11)
                   .backgroundColor('#99000000')
+                  .accessibilityText('移除图片')
                   .onClick(() => {
                     this.removePhoto(index);
                   })

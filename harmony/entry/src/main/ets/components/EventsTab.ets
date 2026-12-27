@@ -346,6 +346,7 @@ export struct EventsTab {
                   .height(32)
                   .borderRadius(16)
                   .backgroundColor($r('app.color.love_surface_muted'))
+                  .accessibilityText('删除纪念日')
                   .onClick(() => {
                     this.remove(event);
                   })
