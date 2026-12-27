@@ -167,10 +167,17 @@ def _ensure_idempotent_chat_matches(existing: ChatMessage, payload: ChatSendRequ
         or (existing.algo or None) != (payload.algo or None)
     ):
         raise _idempotency_conflict()
-    # Recall also clears audio_duration_sec even on encrypted text rows; the
-    # original envelope still verifies the retry, so ignore that cleared
-    # field only for this legacy encrypted-text compat path.
-    if not recalled_encrypted_text and (
+    # Recall clears audio_duration_sec; for legacy recalled encrypted text the
+    # original duration cannot be recovered. Accept a retry only when neither
+    # side carries a duration, and fail closed (409) when a non-null duration
+    # cannot be verified against the cleared record.
+    if recalled_encrypted_text:
+        if existing.audio_duration_sec is not None:
+            if existing.audio_duration_sec != payload.audio_duration_sec:
+                raise _idempotency_conflict()
+        elif payload.audio_duration_sec is not None:
+            raise _idempotency_conflict()
+    elif (
         (existing.content or None) != (payload.content or None)
         or (existing.media_url or None) != (payload.media_url or None)
         or existing.audio_duration_sec != payload.audio_duration_sec

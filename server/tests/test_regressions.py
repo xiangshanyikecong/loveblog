@@ -2034,7 +2034,6 @@ class ChatIdempotencyLookupRegressionTests(DatabaseTestCase):
             )
         self.assertEqual(conflict.exception.status_code, 409)
 
-
     def test_legacy_recalled_encrypted_text_still_matches_envelope(self) -> None:
         sender = self.create_user(username="chat_legacy_enc", role=UserRole.partner_a, nickname="Sender")
         now = datetime.now(timezone.utc)
@@ -2062,17 +2061,28 @@ class ChatIdempotencyLookupRegressionTests(DatabaseTestCase):
             iv="aXZpdml2aXY=",
             ciphertext="Y2lwaGVydGV4dA==",
             algo="AES-GCM",
-            audio_duration_sec=8,
         )
         replay = self._send_chat(sender, payload, "legacy-enc")
         self.assertEqual(replay.mid, row.mid)
+
+        with_duration = ChatSendRequest(
+            type="text",
+            is_encrypted=True,
+            iv="aXZpdml2aXY=",
+            ciphertext="Y2lwaGVydGV4dA==",
+            algo="AES-GCM",
+            audio_duration_sec=8,
+        )
+        with self.assertRaises(HTTPException) as unverifiable_duration:
+            self._send_chat(sender, with_duration, "legacy-enc")
+        self.assertEqual(unverifiable_duration.exception.status_code, 409)
+
         changed = ChatSendRequest(
             type="text",
             is_encrypted=True,
             iv="aXZpdml2aXY=",
             ciphertext="b3RoZXI=",
             algo="AES-GCM",
-            audio_duration_sec=8,
         )
         with self.assertRaises(HTTPException) as conflict:
             self._send_chat(sender, changed, "legacy-enc")
