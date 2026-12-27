@@ -1775,7 +1775,11 @@ class ChatIdempotencyLookupRegressionTests(DatabaseTestCase):
         sender = self.create_user(username="chat_recall_media", role=UserRole.partner_a, nickname="Sender")
         plain = self._send_chat(sender, ChatSendRequest(type="image", media_url="/uploads/chat/a.jpg"), "recall-media")
         recall_message(mid=plain.mid, db=self.db, current_user=sender)
-        replay_plain = self._send_chat(sender, ChatSendRequest(type="image", media_url="/uploads/chat/a.jpg"), "recall-media")
+        replay_plain = self._send_chat(
+            sender,
+            ChatSendRequest(type="image", media_url="/uploads/chat/a.jpg"),
+            "recall-media",
+        )
         self.assertEqual(replay_plain.mid, plain.mid)
         with self.assertRaises(HTTPException) as plain_conflict:
             self._send_chat(sender, ChatSendRequest(type="image", media_url="/uploads/chat/b.jpg"), "recall-media")
@@ -1971,6 +1975,7 @@ class ChatIdempotencyLookupRegressionTests(DatabaseTestCase):
             with self.assertRaises(HTTPException) as conflict:
                 self._send_chat(sender, ChatSendRequest(type="text", content=content), "legacy-recalled")
             self.assertEqual(conflict.exception.status_code, 409)
+
     def test_legacy_recalled_encrypted_media_fails_closed(self) -> None:
         sender = self.create_user(username="chat_legacy_enc_media", role=UserRole.partner_a, nickname="Sender")
         now = datetime.now(timezone.utc)
@@ -2001,7 +2006,7 @@ class ChatIdempotencyLookupRegressionTests(DatabaseTestCase):
             self._send_chat(sender, payload, "legacy-enc-media")
         self.assertEqual(conflict.exception.status_code, 409)
 
-    def test_legacy_released_schedule_omitted_time_compatibility_boundary(self) -> None:
+    def test_legacy_released_schedule_rejects_omitted_visible_at(self) -> None:
         sender = self.create_user(username="chat_legacy_released", role=UserRole.partner_a, nickname="Sender")
         now = datetime.now(timezone.utc)
         explicit = now + timedelta(minutes=5)
@@ -2018,8 +2023,13 @@ class ChatIdempotencyLookupRegressionTests(DatabaseTestCase):
         self.db.commit()
         self.db.refresh(row)
 
-        replay = self._send_chat(sender, ChatSendRequest(type="text", content="scheduled"), "legacy-released-sched")
-        self.assertEqual(replay.mid, row.mid)
+        with self.assertRaises(HTTPException) as omitted:
+            self._send_chat(
+                sender,
+                ChatSendRequest(type="text", content="scheduled"),
+                "legacy-released-sched",
+            )
+        self.assertEqual(omitted.exception.status_code, 409)
         explicit_replay = self._send_chat(
             sender,
             ChatSendRequest(type="text", content="scheduled", visible_at=explicit),
@@ -2034,7 +2044,7 @@ class ChatIdempotencyLookupRegressionTests(DatabaseTestCase):
             )
         self.assertEqual(conflict.exception.status_code, 409)
 
-    def test_legacy_recalled_encrypted_text_still_matches_envelope(self) -> None:
+    def test_legacy_recalled_encrypted_text_fails_closed(self) -> None:
         sender = self.create_user(username="chat_legacy_enc", role=UserRole.partner_a, nickname="Sender")
         now = datetime.now(timezone.utc)
         row = ChatMessage(
@@ -2043,11 +2053,11 @@ class ChatIdempotencyLookupRegressionTests(DatabaseTestCase):
             content=None,
             visible_at=now,
             released_at=now,
-            recalled_at=now,
             is_encrypted=True,
             iv="aXZpdml2aXY=",
             ciphertext="Y2lwaGVydGV4dA==",
             algo="AES-GCM",
+            audio_duration_sec=8,
             client_idempotency_key="legacy-enc",
             client_request_fingerprint=None,
             created_at=now,
@@ -2055,15 +2065,20 @@ class ChatIdempotencyLookupRegressionTests(DatabaseTestCase):
         self.db.add(row)
         self.db.commit()
         self.db.refresh(row)
-        payload = ChatSendRequest(
+        recall_message(mid=row.mid, db=self.db, current_user=sender)
+        recalled = self.db.query(ChatMessage).filter(ChatMessage.mid == row.mid).one()
+        self.assertIsNone(recalled.audio_duration_sec)
+
+        without_duration = ChatSendRequest(
             type="text",
             is_encrypted=True,
             iv="aXZpdml2aXY=",
             ciphertext="Y2lwaGVydGV4dA==",
             algo="AES-GCM",
         )
-        replay = self._send_chat(sender, payload, "legacy-enc")
-        self.assertEqual(replay.mid, row.mid)
+        with self.assertRaises(HTTPException) as omitted_duration:
+            self._send_chat(sender, without_duration, "legacy-enc")
+        self.assertEqual(omitted_duration.exception.status_code, 409)
 
         with_duration = ChatSendRequest(
             type="text",
@@ -2087,7 +2102,6 @@ class ChatIdempotencyLookupRegressionTests(DatabaseTestCase):
         with self.assertRaises(HTTPException) as conflict:
             self._send_chat(sender, changed, "legacy-enc")
         self.assertEqual(conflict.exception.status_code, 409)
-
 
 class VaultContractRegressionTests(unittest.TestCase):
     SETUP = {

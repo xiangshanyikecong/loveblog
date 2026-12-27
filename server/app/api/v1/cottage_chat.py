@@ -141,6 +141,16 @@ def _idempotency_conflict() -> HTTPException:
     )
 
 
+def _legacy_visible_after_creation(existing: ChatMessage) -> bool:
+    created = _coerce_utc(existing.created_at)
+    visible = _coerce_utc(existing.visible_at)
+    if created is None or visible is None:
+        return True
+    # created_at may be stored with second precision on SQLite; allow a small
+    # skew so ordinary immediate messages are not mistaken for scheduled ones.
+    return (visible - created) > timedelta(seconds=2)
+
+
 def _ensure_idempotent_chat_matches(existing: ChatMessage, payload: ChatSendRequest) -> None:
     stored = existing.client_request_fingerprint
     if stored is not None:
@@ -148,52 +158,31 @@ def _ensure_idempotent_chat_matches(existing: ChatMessage, payload: ChatSendRequ
             raise _idempotency_conflict()
         return
     # Legacy rows (pre-fingerprint or restored from an older backup) have no
-    # immutable identity. Recall clears plaintext columns, so a recalled
-    # legacy plaintext or media message cannot be verified: fail closed (409)
-    # even when the client repeats the original request. Only the preserved
-    # encrypted-text envelope remains verifiable.
-    recalled_encrypted_text = (
-        existing.recalled_at is not None
-        and existing.is_encrypted
-        and existing.type == ChatMessageType.text.value
-    )
-    if existing.recalled_at is not None and not recalled_encrypted_text:
+    # immutable identity. Recall clears content/media_url/audio_duration_sec,
+    # so a recalled legacy row cannot be verified: fail closed (409) even when
+    # the client repeats the original request.
+    if existing.recalled_at is not None:
         raise _idempotency_conflict()
     if (
         bool(existing.is_encrypted) != bool(payload.is_encrypted)
         or existing.type != payload.type
+        or (existing.content or None) != (payload.content or None)
+        or (existing.media_url or None) != (payload.media_url or None)
+        or existing.audio_duration_sec != payload.audio_duration_sec
         or (existing.iv or None) != (payload.iv or None)
         or (existing.ciphertext or None) != (payload.ciphertext or None)
         or (existing.algo or None) != (payload.algo or None)
     ):
         raise _idempotency_conflict()
-    # Recall clears audio_duration_sec; for legacy recalled encrypted text the
-    # original duration cannot be recovered. Accept a retry only when neither
-    # side carries a duration, and fail closed (409) when a non-null duration
-    # cannot be verified against the cleared record.
-    if recalled_encrypted_text:
-        if existing.audio_duration_sec is not None:
-            if existing.audio_duration_sec != payload.audio_duration_sec:
-                raise _idempotency_conflict()
-        elif payload.audio_duration_sec is not None:
-            raise _idempotency_conflict()
-    elif (
-        (existing.content or None) != (payload.content or None)
-        or (existing.media_url or None) != (payload.media_url or None)
-        or existing.audio_duration_sec != payload.audio_duration_sec
-    ):
-        raise _idempotency_conflict()
     existing_reply_mid = existing.reply_to.mid if existing.reply_to is not None else None
     if existing_reply_mid != (payload.reply_to_mid or None):
         raise _idempotency_conflict()
-    # A legacy unresolved future message (released_at is NULL) must have had an
-    # explicit visible_at; allowing an omitted schedule to replay against it
-    # would silently ignore the new request's immediate-delivery intent.
-    # Compatibility limit: for already-released legacy rows we cannot
-    # reconstruct whether visible_at was omitted originally, so an omitted
-    # field is accepted and only explicit timestamps are compared.
+    # Legacy rows cannot prove whether visible_at was omitted originally.
+    # Reject omitted schedules for unresolved future rows and for rows whose
+    # visible_at is meaningfully after creation_at (a scheduled message).
+    # Already-immediate legacy rows still allow omitted visible_at retries.
     if payload.visible_at is None:
-        if existing.released_at is None:
+        if existing.released_at is None or _legacy_visible_after_creation(existing):
             raise _idempotency_conflict()
     elif _coerce_utc(existing.visible_at) != _coerce_utc(payload.visible_at):
         raise _idempotency_conflict()
