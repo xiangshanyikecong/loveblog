@@ -1,0 +1,2 @@
+# Obfuscation rules for the release build.
+-keep-property-name

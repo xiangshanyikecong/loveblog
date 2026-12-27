@@ -1,0 +1,7 @@
+{
+  "string": [
+    { "name": "module_desc", "value": "Love Journal: a private space for couples" },
+    { "name": "EntryAbility_desc", "value": "Love Journal entry" },
+    { "name": "EntryAbility_label", "value": "Love Journal" }
+  ]
+}

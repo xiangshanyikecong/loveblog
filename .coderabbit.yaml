@@ -72,6 +72,10 @@ reviews:
     - "!**/package-lock.json"
     - "!server/requirements.lock"
     - "!.wheels-tmp/**"
+    - "!harmony/.hvigor/**"
+    - "!harmony/**/build/**"
+    - "!harmony/oh_modules/**"
+    - "!harmony/**/oh_modules/**"
 
   path_instructions:
     - path: "server/app/api/**/*.py"
@@ -203,6 +207,27 @@ reviews:
       instructions: |
         测试。请核对：新功能是否有覆盖、断言是否真正验证行为（而非仅跑通）、
         是否存在依赖执行顺序的用例、以及回归测试是否精确对应历史 bug。
+
+    - path: "harmony/**/*.{ets,ts}"
+      instructions: |
+        HarmonyOS NEXT ArkTS 客户端（UI 对齐 iOS 基线）。请重点核对：
+        1. ArkTS 严格模式限制：禁止 any/unknown、未声明类型的对象字面量、动态属性访问与非空断言滥用；
+           自定义组件 / 装饰器（@Prop、@Watch、@BuilderParam）用法是否符合 API 12。
+        2. 会话安全：JWT 只在 HttpOnly Cookie 中；Cookie 通过 CookieJar + AssetStoreKit 落盘，
+           禁止写入普通 Preferences/日志；禁止把会话 Cookie 发给外部媒体域名。
+        3. E2EE：ChatCrypto 的 PBKDF2-HMAC-SHA256 210000 轮、AES-256-GCM 密文布局
+           （base64(ct‖tag)，12 字节 IV）必须与 Web/Android/iOS 互通；加密状态未确认时不得发明文。
+        4. 离线 outbox：重放必须沿用原 Idempotency-Key、按 apiBase|uid 隔离、永久失败进死信。
+        5. 实时连接与资源生命周期：WebSocket 重连指数退避、4401/4403 终态停止、定时器/播放器/文件描述符
+           在 aboutToDisappear 中释放；不要出现重复订阅或泄漏。
+        6. 协议一致性：请求路径、字段名、WS frame type/payload 必须与 server 契约及 iOS 实现匹配。
+        7. 页面改动是否对齐 iOS 设计令牌（LoveTheme / LoveComponents）与交互，而非引入新的视觉风格。
+
+    - path: "harmony/**/*.json5"
+      instructions: |
+        HarmonyOS 工程配置与资源。请核对 module.json5 权限最小化（当前仅 INTERNET / GET_NETWORK_INFO）、
+        bundleName 与 ability 配置、颜色资源在 dark/element/color.json 中是否有对应暗色值、
+        以及 main_pages.json 与实际页面是否一致。
 
   # 合并前检查：与 CONTRIBUTING.md 的「提交/PR 规范」对齐。
   # 目前用 warning，等 CI 与分支保护稳定后可改 error。

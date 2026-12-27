@@ -1,0 +1,27 @@
+{
+  "color": [
+    { "name": "start_window_background", "value": "#141013" },
+    { "name": "love_pink", "value": "#FFB1C8" },
+    { "name": "love_pink_deep", "value": "#C75A82" },
+    { "name": "love_rose", "value": "#FF7FA0" },
+    { "name": "love_peach", "value": "#FFB39C" },
+    { "name": "love_lavender", "value": "#B7A8FF" },
+    { "name": "love_mint", "value": "#7CDCBE" },
+    { "name": "love_primary", "value": "#FFB1C8" },
+    { "name": "love_on_primary", "value": "#2E2228" },
+    { "name": "love_on_gradient", "value": "#2E2228" },
+    { "name": "love_background", "value": "#141013" },
+    { "name": "love_surface", "value": "#201A1E" },
+    { "name": "love_surface_muted", "value": "#2A2228" },
+    { "name": "love_field", "value": "#1A1518" },
+    { "name": "love_outline", "value": "#3A2D34" },
+    { "name": "love_outline_strong", "value": "#55434D" },
+    { "name": "love_text", "value": "#FAF2F5" },
+    { "name": "love_secondary", "value": "#C7ADB8" },
+    { "name": "love_white", "value": "#FFFFFF" },
+    { "name": "love_black", "value": "#000000" },
+    { "name": "love_gold", "value": "#D9A633" },
+    { "name": "love_silver", "value": "#9EA6B3" },
+    { "name": "love_bronze", "value": "#C78559" }
+  ]
+}

@@ -55,8 +55,14 @@
         <button class="btn-primary" :disabled="busy">{{ busy ? t('cottageVault.resetting') : t('cottageVault.confirmChange') }}</button>
       </form>
 
-      <!-- Loading -->
-      <p v-if="mode === 'loading'" class="state-text">{{ t('cottageVault.loading') }}</p>
+      <!-- Loading / metadata retry -->
+      <div v-if="mode === 'loading'">
+        <p class="state-text">{{ t('cottageVault.loading') }}</p>
+        <p v-if="formError" class="notice error">{{ formError }}</p>
+        <button v-if="metaRetryPending" type="button" class="btn-primary" :disabled="busy" @click="retryMetaForDraft">
+          {{ busy ? t('cottageVault.loading') : t('cottageVault.retry') }}
+        </button>
+      </div>
 
       <!-- WebCrypto unavailable -->
       <div v-else-if="mode === 'unavailable'" class="notice error">
@@ -191,6 +197,7 @@ const changing = ref(false);
 const newPass1 = ref("");
 const newPass2 = ref("");
 const changeError = ref("");
+const metaRetryPending = ref(false);
 
 // Auto-lock the vault after a few minutes of inactivity so an unlocked screen
 // left unattended doesn't expose decrypted content.
@@ -219,6 +226,7 @@ const changeStrength = computed(() => passScore(newPass1.value));
 // The derived key is kept in a plain (non-reactive) variable so it never leaks
 // into devtools/state snapshots and is dropped the moment we lock.
 let vaultKey = null;
+let pendingDraft = null;
 
 function formatTime(value) {
   if (!value) return "";
@@ -307,6 +315,7 @@ async function doUnlock() {
     return;
   }
   busy.value = true;
+  let resumeDraft = false;
   try {
     const key = await deriveKey(pass1.value, meta.value.salt, {
       iterations: meta.value.iterations,
@@ -323,10 +332,25 @@ async function doUnlock() {
     resetForm();
     mode.value = "unlocked";
     bumpIdle();
+    metaRetryPending.value = false;
+    if (pendingDraft) {
+      const draft = pendingDraft;
+      pendingDraft = null;
+      editing.value = draft;
+      if (!draft.vid) {
+        formError.value = "";
+        resumeDraft = true;
+      } else {
+        formError.value = t('cottageVault.draftRestoredConfirm');
+      }
+    }
   } catch (error) {
     formError.value = parseError(error);
   } finally {
     busy.value = false;
+    if (resumeDraft) {
+      saveEntry();
+    }
   }
 }
 
@@ -346,7 +370,7 @@ function cancelEdit() {
 }
 
 async function saveEntry() {
-  if (!editing.value) return;
+  if (busy.value || !editing.value) return;
   const title = (editing.value.title || "").trim();
   const body = editing.value.body || "";
   if (!title && !body.trim()) {
@@ -357,6 +381,7 @@ async function saveEntry() {
   formError.value = "";
   try {
     const payload = await encryptJSON(vaultKey, { title, body });
+    payload.expected_key_salt = meta.value?.salt;
     if (editing.value.vid) {
       const updated = await updateVaultEntry(editing.value.vid, payload);
       const idx = entries.value.findIndex((e) => e.vid === editing.value.vid);
@@ -368,7 +393,45 @@ async function saveEntry() {
     editing.value = null;
     showMessage(t('cottageVault.saved'));
   } catch (error) {
-    formError.value = parseError(error);
+    if (error?.response?.status === 409) {
+      pendingDraft = { ...editing.value };
+      vaultKey = null;
+      clearIdle();
+      metaRetryPending.value = false;
+      entries.value = [];
+      editing.value = null;
+      formError.value = "";
+      mode.value = "loading";
+      try {
+        meta.value = await fetchVaultMeta();
+        metaRetryPending.value = false;
+        mode.value = meta.value.initialized ? "locked" : "setup";
+        formError.value = t('cottageVault.keyUpdatedUnlockDraft');
+      } catch {
+        meta.value = null;
+        metaRetryPending.value = true;
+        formError.value = t('cottageVault.keyUpdatedMetaRetry');
+      }
+    } else {
+      formError.value = parseError(error);
+    }
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function retryMetaForDraft() {
+  if (busy.value) return;
+  busy.value = true;
+  formError.value = "";
+  try {
+    meta.value = await fetchVaultMeta();
+    metaRetryPending.value = false;
+    mode.value = meta.value.initialized ? "locked" : "setup";
+    formError.value = t('cottageVault.keyUpdatedUnlockDraft');
+  } catch {
+    metaRetryPending.value = true;
+    formError.value = t('cottageVault.keyUpdatedMetaRetry');
   } finally {
     busy.value = false;
   }
@@ -387,6 +450,8 @@ async function removeEntry(entry) {
 
 function lock() {
   vaultKey = null;
+  pendingDraft = null;
+  metaRetryPending.value = false;
   entries.value = [];
   editing.value = null;
   changing.value = false;
@@ -422,6 +487,7 @@ function toggleChange() {
 }
 
 async function doRekey() {
+  if (busy.value) return;
   changeError.value = "";
   if (newPass1.value.length < 6) {
     changeError.value = t('cottageVault.errNewPassTooShort');
@@ -443,7 +509,12 @@ async function doRekey() {
     const reEntries = [];
     for (const e of entries.value) {
       const enc = await encryptJSON(newKey, { title: e.title, body: e.body });
-      reEntries.push({ vid: e.vid, iv: enc.iv, ciphertext: enc.ciphertext });
+      reEntries.push({
+        vid: e.vid,
+        iv: enc.iv,
+        ciphertext: enc.ciphertext,
+        expected_updated_at: e.updated_at,
+      });
     }
     meta.value = await rekeyVault({
       salt,
@@ -459,9 +530,27 @@ async function doRekey() {
     changing.value = false;
     newPass1.value = "";
     newPass2.value = "";
+    try {
+      const rows = await fetchVaultEntries();
+      entries.value = await decryptEntries(rows);
+    } catch {
+      entries.value = [];
+      showMessage('口令已更新，但重新加载条目失败，请刷新页面后重试');
+      return;
+    }
     showMessage(t('cottageVault.passphraseUpdated'));
   } catch (error) {
-    changeError.value = parseError(error);
+    if (error?.response?.status === 409) {
+      changeError.value = '部分条目已被对方修改，已重新加载，请确认后再试';
+      try {
+        const rows = await fetchVaultEntries();
+        entries.value = await decryptEntries(rows);
+      } catch {
+        changeError.value = '条目已被对方修改，且重新加载失败，请刷新页面后重试';
+      }
+    } else {
+      changeError.value = parseError(error);
+    }
   } finally {
     busy.value = false;
   }

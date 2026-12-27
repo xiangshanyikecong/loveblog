@@ -16,6 +16,8 @@
 """Cottage two-person chat + poke (小屋·悄悄话 / 戳一戳) routes."""
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from collections import Counter
 from datetime import date, datetime, time, timedelta, timezone
@@ -108,6 +110,87 @@ def _favorite_message_ids(db: Session, current_user: User, message_ids: list[int
         .all()
     )
     return {row[0] for row in rows}
+
+
+def _normalize_explicit_visible_at(value: datetime | None) -> str | None:
+    coerced = _coerce_utc(value)
+    return coerced.isoformat() if coerced is not None else None
+
+
+def _chat_request_fingerprint(payload: ChatSendRequest) -> str:
+    canonical = {
+        "type": payload.type,
+        "is_encrypted": bool(payload.is_encrypted),
+        "content": payload.content,
+        "media_url": payload.media_url,
+        "audio_duration_sec": payload.audio_duration_sec,
+        "reply_to_mid": payload.reply_to_mid or None,
+        "visible_at": _normalize_explicit_visible_at(payload.visible_at),
+        "iv": payload.iv,
+        "ciphertext": payload.ciphertext,
+        "algo": payload.algo,
+    }
+    encoded = json.dumps(canonical, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _idempotency_conflict() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail="Idempotency-Key was reused with a different payload",
+    )
+
+
+def _legacy_visible_after_creation(existing: ChatMessage) -> bool:
+    created = _coerce_utc(existing.created_at)
+    visible = _coerce_utc(existing.visible_at)
+    if created is None or visible is None:
+        return True
+    # created_at may be stored with second precision on SQLite; allow a small
+    # skew so ordinary immediate messages are not mistaken for scheduled ones.
+    return (visible - created) > timedelta(seconds=2)
+
+
+def _ensure_idempotent_chat_matches(existing: ChatMessage, payload: ChatSendRequest) -> None:
+    stored = existing.client_request_fingerprint
+    if stored is not None:
+        if stored != _chat_request_fingerprint(payload):
+            raise _idempotency_conflict()
+        return
+    # Legacy rows (pre-fingerprint or restored from an older backup) have no
+    # immutable identity. Recall clears content/media_url/audio_duration_sec,
+    # so a recalled legacy row cannot be verified: fail closed (409) even when
+    # the client repeats the original request.
+    if existing.recalled_at is not None:
+        raise _idempotency_conflict()
+    if (
+        bool(existing.is_encrypted) != bool(payload.is_encrypted)
+        or existing.type != payload.type
+        or (existing.content or None) != (payload.content or None)
+        or (existing.media_url or None) != (payload.media_url or None)
+        or existing.audio_duration_sec != payload.audio_duration_sec
+        or (existing.iv or None) != (payload.iv or None)
+        or (existing.ciphertext or None) != (payload.ciphertext or None)
+        or (existing.algo or None) != (payload.algo or None)
+    ):
+        raise _idempotency_conflict()
+    existing_reply_mid = existing.reply_to.mid if existing.reply_to is not None else None
+    if existing_reply_mid != (payload.reply_to_mid or None):
+        raise _idempotency_conflict()
+    # Legacy rows cannot prove whether visible_at was omitted originally.
+    # Reject omitted schedules for unresolved future rows and for rows whose
+    # visible_at is meaningfully after creation_at (a scheduled message).
+    # Already-immediate legacy rows still allow omitted visible_at retries.
+    if payload.visible_at is None:
+        if existing.released_at is None or _legacy_visible_after_creation(existing):
+            raise _idempotency_conflict()
+    elif _coerce_utc(existing.visible_at) != _coerce_utc(payload.visible_at):
+        raise _idempotency_conflict()
+
+
+def _favorite_response(db: Session, current_user: User, existing: ChatMessage) -> ChatMessageResponse:
+    favorite_ids = _favorite_message_ids(db, current_user, [existing.id])
+    return _to_response(existing, current_user, favorite_ids=favorite_ids)
 
 
 def _message_preview_for_user(msg: ChatMessage, current_user: User) -> tuple[str | None, str | None, int | None]:
@@ -301,7 +384,8 @@ def send_message(
             .first()
         )
         if existing is not None:
-            return _to_response(existing, current_user)
+            _ensure_idempotent_chat_matches(existing, payload)
+            return _favorite_response(db, current_user, existing)
 
     if payload.type == "text" and not payload.is_encrypted and not payload.content:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=get_message("error.message_content_empty"))
@@ -339,6 +423,7 @@ def send_message(
         visible_at=visible_at,
         released_at=now if visible_at <= now else None,
         client_idempotency_key=idempotency_key,
+        client_request_fingerprint=_chat_request_fingerprint(payload),
         is_encrypted=payload.is_encrypted,
         iv=payload.iv,
         ciphertext=payload.ciphertext,
@@ -367,7 +452,8 @@ def send_message(
         )
         if existing is None:
             raise
-        return _to_response(existing, current_user)
+        _ensure_idempotent_chat_matches(existing, payload)
+        return _favorite_response(db, current_user, existing)
 
     if msg.media_url:
         sync_chat_message_upload_references(db, msg)
@@ -400,6 +486,40 @@ def send_message(
             db.commit()
 
     return _to_response(msg, current_user)
+
+
+@router.get("/chat/messages/by-idempotency", response_model=ChatMessageResponse)
+def get_message_by_idempotency(
+    key: Annotated[str, Query(min_length=1)],
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> ChatMessageResponse:
+    """Look up a sender's message by idempotency key without resending content.
+
+    ``send_message`` enforces strict immutable-payload matching via the stored
+    request fingerprint. Rows created before that column existed (or restored
+    from an older backup) only compare surviving columns; this compatibility
+    path is documented on ``_ensure_idempotent_chat_matches``.
+    """
+    ensure_partner(current_user)
+    normalized = key.strip()
+    if not normalized or len(normalized) > 128:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid Idempotency-Key")
+    existing = (
+        db.query(ChatMessage)
+        .options(
+            joinedload(ChatMessage.sender),
+            joinedload(ChatMessage.reply_to).joinedload(ChatMessage.sender),
+        )
+        .filter(
+            ChatMessage.sender_id == current_user.id,
+            ChatMessage.client_idempotency_key == normalized,
+        )
+        .first()
+    )
+    if existing is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=get_message("error.message_not_found"))
+    return _favorite_response(db, current_user, existing)
 
 
 @router.get("/chat/messages", response_model=ChatHistoryResponse)

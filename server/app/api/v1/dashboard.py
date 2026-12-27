@@ -168,7 +168,15 @@ def get_dashboard(
     cache_key = f"dashboard:v1:{'partner' if is_partner else 'anon'}"
     cached = cache_get_json(cache_key)
     if cached is not None:
-        return DashboardResponse.model_validate(cached)
+        response = DashboardResponse.model_validate(cached)
+        love_start_date = (
+            db.query(SiteSetting.love_start_date)
+            .filter(SiteSetting.id == 1)
+            .scalar()
+        )
+        response.love_clock = _build_love_clock(love_start_date)
+        response.love_clock_active = love_start_date is not None
+        return response
 
     response = _build_dashboard(db, current_user, is_partner)
     cache_set_json(cache_key, response.model_dump(mode="json"), ttl_seconds=60)
@@ -179,7 +187,8 @@ def _build_dashboard(
     db: Session, current_user: User | None, is_partner: bool
 ) -> DashboardResponse:
     setting = db.query(SiteSetting).filter(SiteSetting.id == 1).first()
-    love_clock = _build_love_clock(setting.love_start_date if setting else None)
+    love_start_date = setting.love_start_date if setting else None
+    love_clock = _build_love_clock(love_start_date)
     couple = _build_couple_info(db, setting)
 
     article_count_query = db.query(func.count(Article.id)).filter(
@@ -323,6 +332,7 @@ def _build_dashboard(
 
     return DashboardResponse(
         love_clock=love_clock,
+        love_clock_active=love_start_date is not None,
         stats=DashboardStats(
             article_count=article_count,
             album_count=album_count,

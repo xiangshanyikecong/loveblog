@@ -64,10 +64,27 @@ manager = ConnectionManager()
 # Relay frames we forward to the partner. Anything else is ignored so the
 # socket can never be used to broadcast arbitrary payloads.
 _RELAY_TYPES = {"STROKE", "CLEAR", "CURSOR", "UNDO", "SYNC_REQUEST", "SYNC"}
+_BOARD_TYPES = {"STROKE", "CLEAR", "UNDO", "SYNC"}
 
 
 def _now_ms() -> int:
     return int(time.time() * 1000)
+
+
+async def _broadcast_except_ws(exclude_ws: WebSocket, event: dict[str, Any]) -> None:
+    """Relay board state to every other socket, including the sender's own
+    other tabs, so multiple tabs of one partner stay converged without echoing
+    the frame back to the originating connection."""
+    dead: list[tuple[str, WebSocket]] = []
+    for uid, socket in await manager._snapshot():
+        if socket is exclude_ws:
+            continue
+        try:
+            await socket.send_json(event)
+        except Exception:
+            dead.append((uid, socket))
+    for uid, socket in dead:
+        await manager.disconnect(uid, socket)
 
 
 @router.websocket("/ws")
@@ -135,9 +152,10 @@ async def cottage_canvas_ws(ws: WebSocket) -> None:
                 "server_ts_ms": _now_ms(),
             }
             try:
-                # Echo strokes / cursor only to the partner; a SYNC reply is
-                # likewise meant for the other tab that asked for it.
-                await manager.broadcast_except_uid(user.uid, frame)
+                if mtype in _BOARD_TYPES:
+                    await _broadcast_except_ws(ws, frame)
+                else:
+                    await manager.broadcast_except_uid(user.uid, frame)
             except Exception:
                 logger.warning("[cottage-canvas] relay failed (non-fatal)", exc_info=True)
     finally:

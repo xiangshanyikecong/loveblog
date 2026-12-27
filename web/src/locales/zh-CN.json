@@ -421,6 +421,10 @@
     "errNewPassMismatch": "两次输入的新口令不一致。",
     "errUndecryptable": "有条目无法解密，请先处理后再改口令。",
     "passphraseUpdated": "口令已更新",
+    "keyUpdatedUnlockDraft": "保险箱密钥已更新，请重新解锁以恢复并保存草稿。",
+    "keyUpdatedMetaRetry": "保险箱密钥已更新，但刷新元数据失败，请重试。",
+    "draftRestoredConfirm": "已重新解锁并恢复草稿，请核对下方最新条目后确认保存。",
+    "retry": "重试",
     "confirmReset": "重置会永久删除保险箱里的所有内容，且无法恢复。确定继续吗？",
     "vaultReset": "保险箱已重置"
   },

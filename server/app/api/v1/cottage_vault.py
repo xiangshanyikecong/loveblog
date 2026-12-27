@@ -71,7 +71,12 @@ def get_vault_meta(
     current_user: User = Depends(get_current_user),
 ) -> VaultMetaResponse:
     ensure_partner(current_user)
-    meta = db.query(VaultMeta).filter(VaultMeta.id == 1).first()
+    meta = (
+        db.query(VaultMeta)
+        .filter(VaultMeta.id == 1)
+        .with_for_update()
+        .first()
+    )
     if meta is None:
         return VaultMetaResponse(initialized=False)
     return VaultMetaResponse(
@@ -155,8 +160,19 @@ def create_vault_entry(
     current_user: User = Depends(get_current_user),
 ) -> VaultEntryResponse:
     ensure_partner(current_user)
-    if db.query(VaultMeta).filter(VaultMeta.id == 1).first() is None:
+    meta = (
+        db.query(VaultMeta)
+        .filter(VaultMeta.id == 1)
+        .with_for_update()
+        .first()
+    )
+    if meta is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=get_message("error.vault_not_initialized"))
+    if payload.expected_key_salt is not None and payload.expected_key_salt != meta.salt:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="vault key changed; reload and retry",
+        )
     entry = VaultEntry(
         author_id=current_user.id,
         iv=payload.iv,
@@ -182,6 +198,19 @@ def update_vault_entry(
     current_user: User = Depends(get_current_user),
 ) -> VaultEntryResponse:
     ensure_partner(current_user)
+    meta = (
+        db.query(VaultMeta)
+        .filter(VaultMeta.id == 1)
+        .with_for_update()
+        .first()
+    )
+    if meta is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=get_message("error.vault_not_initialized"))
+    if payload.expected_key_salt is not None and payload.expected_key_salt != meta.salt:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="vault key changed; reload and retry",
+        )
     entry = (
         db.query(VaultEntry)
         .options(joinedload(VaultEntry.author))
@@ -225,6 +254,8 @@ def reset_vault(
     destructive and irreversible; the UI must confirm before calling it.
     """
     ensure_partner(current_user)
+    # Match create/update/rekey lock order: meta row first, then entries.
+    db.query(VaultMeta).filter(VaultMeta.id == 1).with_for_update().first()
     entry_count = db.query(VaultEntry).count()
     # Hard delete: the ciphertext is useless once the meta (salt/verifier) is
     # gone, so leaving soft-deleted rows around would only retain dead bytes.
@@ -271,6 +302,21 @@ def rekey_vault(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=get_message("error.rekey_requires_all_entries"),
         )
+
+    def _normalized_utc(value: datetime) -> datetime:
+        if value.tzinfo is None:
+            return value
+        return value.astimezone(timezone.utc).replace(tzinfo=None)
+
+    for item in payload.entries:
+        entry = existing.get(item.vid)
+        if entry is None or item.expected_updated_at is None:
+            continue
+        if _normalized_utc(item.expected_updated_at) != _normalized_utc(entry.updated_at):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="vault entries changed during rekey; reload and retry",
+            )
 
     meta.salt = payload.salt
     meta.kdf = payload.kdf

@@ -20,15 +20,18 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import HTTPException, Response
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy import create_engine, event as sqlalchemy_event
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_optional_user, get_token, get_token_optional
 from app.api.v1.albums import create_album, patch_album, update_album
 from app.api.v1.audit_logs import list_audit_logs
 from app.api.v1.articles import create_article, delete_article, patch_article, update_article
 from app.api.v1.auth import bootstrap_register, login, register, update_partner, update_visitor
+from app.api.v1.cottage_chat import get_message_by_idempotency, recall_message, send_message
 from app.api.v1.cottage_plans import complete_plan, create_plan, list_plans
 from app.api.v1.cottage_questions import answer_question, create_question, get_today_question
 from app.api.v1.cottage_reminders import create_reminder, list_reminders, mark_reminder_done
@@ -41,6 +44,7 @@ from app.api.v1.settings import update_settings
 from app.api.v1.timeline import create_comment, list_moments
 from app.api.v1.uploads import _collect_referenced_upload_paths
 from app.core.config import settings
+from app.main import app
 from app.core.security import create_access_token, get_password_hash
 from app.core.startup_checks import (
     has_insecure_jwt_secret,
@@ -48,9 +52,12 @@ from app.core.startup_checks import (
     validate_startup_configuration,
 )
 from app.db.base import Base
+from app.db.session import get_db
 from app.models.album import Album
 from app.models.article import Article, ArticleBlock, ArticleStatus
 from app.models.audit_log import AuditLog
+from app.models.chat_message import ChatMessage
+from app.models.chat_message_meta import ChatMessageFavorite
 from app.models.comment import Comment, CommentTargetType
 from app.models.content_version import ContentVersion
 from app.models.content_visibility import ContentVisibility
@@ -67,6 +74,7 @@ from app.models.user import User, UserRole
 from app.schemas.album import AlbumCreateRequest, AlbumPatchRequest
 from app.schemas.article import ArticleCreateRequest, ArticlePatchRequest
 from app.schemas.comment import CommentCreateRequest
+from app.schemas.cottage_chat import ChatSendRequest
 from app.schemas.cottage_plan import CottagePlanCreateRequest, PlanChecklistItem
 from app.schemas.cottage_reminder import CottageReminderCreateRequest
 from app.schemas.daily_question import DailyQuestionAnswerRequest, DailyQuestionCreateRequest
@@ -701,6 +709,44 @@ class DashboardVisibilityRegressionTests(DatabaseTestCase):
         self.assertEqual(len(dashboard.latest_albums), 1)
         self.assertEqual(dashboard.latest_albums[0].title, "public-album")
 
+    def test_cached_dashboard_recomputes_love_clock_from_current_setting(self) -> None:
+        from unittest.mock import patch
+        from app.api.v1 import dashboard as dashboard_api
+
+        now = datetime.now(timezone.utc)
+        setting = SiteSetting(
+            id=1,
+            site_name="Clock Site",
+            love_start_date=now - timedelta(days=10),
+        )
+        self.db.merge(setting)
+        self.db.commit()
+        cache = {}
+
+        def fake_get(key):
+            return cache.get(key)
+
+        def fake_set(key, value, ttl_seconds):
+            cache[key] = value
+
+        with patch.object(dashboard_api, "cache_get_json", side_effect=fake_get), patch.object(
+            dashboard_api, "cache_set_json", side_effect=fake_set
+        ):
+            first = get_dashboard(db=self.db, current_user=None)
+            self.assertIn(first.love_clock.days, (9, 10))
+            self.assertTrue(first.love_clock_active)
+            stored = self.db.query(SiteSetting).filter(SiteSetting.id == 1).first()
+            stored.love_start_date = now - timedelta(days=5)
+            self.db.commit()
+            second = get_dashboard(db=self.db, current_user=None)
+            self.assertIn(second.love_clock.days, (4, 5))
+            self.assertTrue(second.love_clock_active)
+            stored.love_start_date = None
+            self.db.commit()
+            cleared = get_dashboard(db=self.db, current_user=None)
+            self.assertFalse(cleared.love_clock_active)
+            self.assertEqual(cleared.love_clock.days, 0)
+
 
 class MessagePolicyRegressionTests(DatabaseTestCase):
     def test_create_message_signature_requires_authenticated_user(self) -> None:
@@ -885,6 +931,96 @@ class ContentProtectionRegressionTests(DatabaseTestCase):
         )
         self.assertEqual(updated.visibility, ContentVisibility.password_protected)
         self.assertTrue(updated.requires_password)
+
+    def test_article_update_accepts_blocks_without_bid(self) -> None:
+        partner = self.create_user(username="article_blocks", role=UserRole.partner_a, nickname="Article Blocks")
+        created = create_article(
+            payload=ArticleCreateRequest(
+                title="Blocked article",
+                blocks=[{"block_type": "Paragraph", "content": "First draft"}],
+            ),
+            db=self.db,
+            current_user=partner,
+        )
+        updated = update_article(
+            aid=created.aid,
+            payload=ArticleCreateRequest(
+                title="Edited article",
+                blocks=[{"block_type": "Paragraph", "content": "Updated body"}],
+            ),
+            db=self.db,
+            current_user=partner,
+            response=Response(),
+            if_match=None,
+        )
+        self.assertEqual(updated.title, "Edited article")
+        self.assertEqual(len(updated.blocks), 1)
+        self.assertEqual(updated.blocks[0].content, "Updated body")
+
+    def test_article_update_without_bid_preserves_cover_author_and_bid(self) -> None:
+        author = self.create_user(username="article_cover_a", role=UserRole.partner_a, nickname="Author")
+        editor = self.create_user(username="article_cover_b", role=UserRole.partner_b, nickname="Editor")
+        created = create_article(
+            payload=ArticleCreateRequest(
+                title="Covered article",
+                cover_url="/uploads/cover.jpg",
+                partner_can_edit=True,
+                blocks=[{"block_type": "Paragraph", "content": "Shared body"}],
+            ),
+            db=self.db,
+            current_user=author,
+        )
+        self.assertEqual(created.cover_url, "/uploads/cover.jpg")
+        saved = update_article(
+            aid=created.aid,
+            payload=ArticleCreateRequest(
+                title="Covered article v2",
+                cover_url="/uploads/cover.jpg",
+                blocks=[{"block_type": "Paragraph", "content": "Shared body"}],
+            ),
+            db=self.db,
+            current_user=editor,
+            response=Response(),
+            if_match=None,
+        )
+        self.assertEqual(saved.cover_url, "/uploads/cover.jpg")
+        self.assertEqual(saved.blocks[0].author_uid, author.uid)
+        self.assertEqual(saved.blocks[0].bid, created.blocks[0].bid)
+
+    def test_article_update_response_refreshes_blocks_without_expire_on_commit(self) -> None:
+        author = self.create_user(username="article_expire_a", role=UserRole.partner_a, nickname="Author")
+        editor = self.create_user(username="article_expire_b", role=UserRole.partner_b, nickname="Editor")
+        created = create_article(
+            payload=ArticleCreateRequest(
+                title="Stale response article",
+                partner_can_edit=True,
+                blocks=[{"block_type": "Paragraph", "content": "Old body"}],
+            ),
+            db=self.db,
+            current_user=author,
+        )
+        SessionNoExpire = sessionmaker(
+            bind=self.engine, autoflush=False, autocommit=False, expire_on_commit=False, class_=Session
+        )
+        db2 = SessionNoExpire()
+        try:
+            editor2 = db2.query(User).filter(User.uid == editor.uid).first()
+            updated = update_article(
+                aid=created.aid,
+                payload=ArticleCreateRequest(
+                    title="Stale response article v2",
+                    blocks=[{"block_type": "Paragraph", "content": "New body"}],
+                ),
+                db=db2,
+                current_user=editor2,
+                response=Response(),
+                if_match=None,
+            )
+            self.assertEqual([b.content for b in updated.blocks], ["New body"])
+            versions = list_content_versions(db2, content_type="article", content_id=created.aid)
+            self.assertEqual(versions[0].snapshot["blocks"][0]["content"], "New body")
+        finally:
+            db2.close()
 
     def test_article_versions_keep_password_protection_data_but_hide_hash_in_response(self) -> None:
         partner = self.create_user(username="article_history", role=UserRole.partner_a, nickname="Article History")
@@ -1403,6 +1539,17 @@ class CottageNewModulesRegressionTests(DatabaseTestCase):
         self.assertEqual(response.completed, 1)
         self.assertEqual(response.active, 0)
 
+        second = create_plan(
+            payload=CottagePlanCreateRequest(title="Second plan"),
+            db=self.db,
+            current_user=partner_a,
+        )
+        multi = list_plans(status_filter="planned,done", db=self.db, current_user=partner_a)
+        self.assertEqual({item.pid for item in multi.items}, {created.pid, second.pid})
+        self.assertEqual(multi.total, 2)
+        self.assertEqual(multi.active, 1)
+        self.assertEqual(multi.completed, 1)
+
     def test_due_cottage_reminder_creates_deduped_notification(self) -> None:
         partner_a = self.create_user(username="reminder_a", role=UserRole.partner_a, nickname="Reminder A")
         partner_b = self.create_user(username="reminder_b", role=UserRole.partner_b, nickname="Reminder B")
@@ -1469,6 +1616,660 @@ class CottageNewModulesRegressionTests(DatabaseTestCase):
     def test_new_cottage_models_are_imported_for_create_all(self) -> None:
         self.assertIn(CottagePlan.__tablename__, Base.metadata.tables)
         self.assertIn(CottageReminder.__tablename__, Base.metadata.tables)
+
+
+class ChatIdempotencyLookupRegressionTests(DatabaseTestCase):
+    def test_lookup_by_idempotency_key_is_sender_scoped(self) -> None:
+        now = datetime.now(timezone.utc)
+        sender = self.create_user(username="chat_sender", role=UserRole.partner_a, nickname="Sender")
+        other = self.create_user(username="chat_other", role=UserRole.partner_b, nickname="Other")
+        msg = ChatMessage(
+            sender_id=sender.id,
+            content="pending secret",
+            client_idempotency_key="pending-key",
+            visible_at=now,
+            released_at=now,
+        )
+        self.db.add(msg)
+        self.db.commit()
+        self.db.refresh(msg)
+
+        found = get_message_by_idempotency(key=" pending-key ", db=self.db, current_user=sender)
+        self.assertEqual(found.mid, msg.mid)
+        self.assertEqual(found.content, "pending secret")
+
+        with self.assertRaises(HTTPException) as other_user:
+            get_message_by_idempotency(key="pending-key", db=self.db, current_user=other)
+        self.assertEqual(other_user.exception.status_code, 404)
+
+        with self.assertRaises(HTTPException) as missing:
+            get_message_by_idempotency(key="unknown-key", db=self.db, current_user=sender)
+        self.assertEqual(missing.exception.status_code, 404)
+
+        with self.assertRaises(HTTPException) as blank:
+            get_message_by_idempotency(key="   ", db=self.db, current_user=sender)
+        self.assertEqual(blank.exception.status_code, 400)
+
+    def test_lookup_http_strips_before_length_check(self) -> None:
+        engine = create_engine(
+            "sqlite:///:memory:",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        Base.metadata.create_all(bind=engine)
+        session_local = sessionmaker(bind=engine, autoflush=False, autocommit=False, class_=Session)
+        db = session_local()
+        try:
+            now = datetime.now(timezone.utc)
+            sender = User(
+                username="chat_http_sender",
+                nickname="Sender",
+                role=UserRole.partner_a,
+                password_hash="x",
+            )
+            db.add(sender)
+            db.flush()
+            msg = ChatMessage(
+                sender_id=sender.id,
+                content="boundary secret",
+                client_idempotency_key="x" * 128,
+                visible_at=now,
+                released_at=now,
+            )
+            db.add(msg)
+            db.flush()
+            db.add(ChatMessageFavorite(user_id=sender.id, message_id=msg.id))
+            db.commit()
+            db.refresh(msg)
+            db.refresh(sender)
+            sender_id = int(sender.id)
+            msg_id = msg.mid
+
+            def _get_db_override():
+                yield db
+
+            def _get_current_user_override():
+                return db.query(User).filter(User.id == sender_id).first()
+
+            app.dependency_overrides[get_db] = _get_db_override
+            app.dependency_overrides[get_current_user] = _get_current_user_override
+            app.dependency_overrides[get_optional_user] = _get_current_user_override
+            app.dependency_overrides[get_token] = lambda: "test-token"
+            app.dependency_overrides[get_token_optional] = lambda: "test-token"
+            client = TestClient(app)
+            try:
+                padded = client.get(
+                    "/v1/cottage/chat/messages/by-idempotency",
+                    params={"key": " " + "x" * 128},
+                )
+                self.assertEqual(padded.status_code, 200, msg=padded.text)
+                self.assertEqual(padded.json()["mid"], msg_id)
+                self.assertTrue(padded.json()["is_favorite"])
+
+                too_long = client.get(
+                    "/v1/cottage/chat/messages/by-idempotency",
+                    params={"key": "x" * 129},
+                )
+                self.assertEqual(too_long.status_code, 400, msg=too_long.text)
+
+                blank = client.get(
+                    "/v1/cottage/chat/messages/by-idempotency",
+                    params={"key": "   "},
+                )
+                self.assertEqual(blank.status_code, 400, msg=blank.text)
+            finally:
+                client.close()
+        finally:
+            app.dependency_overrides.clear()
+            db.close()
+            engine.dispose()
+
+    def test_send_same_key_with_different_encryption_conflicts(self) -> None:
+        sender = self.create_user(username="chat_conflict_sender", role=UserRole.partner_a, nickname="Sender")
+        plain = ChatSendRequest(type="text", content="hello")
+        first = send_message(
+            payload=plain, db=self.db, current_user=sender, idempotency_key="conflict-key"
+        )
+        self.assertEqual(first.content, "hello")
+        self.assertFalse(first.is_encrypted)
+
+        encrypted = ChatSendRequest(
+            type="text",
+            is_encrypted=True,
+            iv="aXZpdml2aXY=",
+            ciphertext="Y2lwaGVydGV4dA==",
+            algo="AES-GCM",
+        )
+        with self.assertRaises(HTTPException) as conflict:
+            send_message(
+                payload=encrypted, db=self.db, current_user=sender, idempotency_key="conflict-key"
+            )
+        self.assertEqual(conflict.exception.status_code, 409)
+        self.assertEqual(
+            self.db.query(ChatMessage)
+            .filter(ChatMessage.sender_id == sender.id, ChatMessage.client_idempotency_key == "conflict-key")
+            .count(),
+            1,
+        )
+
+    def _send_chat(self, sender: User, payload: ChatSendRequest, key: str):
+        return send_message(payload=payload, db=self.db, current_user=sender, idempotency_key=key)
+
+    def test_recalled_text_replay_matches_and_rejects_changed_payload(self) -> None:
+        sender = self.create_user(username="chat_recall_text", role=UserRole.partner_a, nickname="Sender")
+        original = self._send_chat(sender, ChatSendRequest(type="text", content="hello"), "recall-text")
+        recalled = recall_message(mid=original.mid, db=self.db, current_user=sender)
+        self.assertTrue(recalled.is_recalled)
+        row = self.db.query(ChatMessage).filter(ChatMessage.mid == original.mid).one()
+        self.assertIsNone(row.content)
+        self.assertIsNotNone(row.client_request_fingerprint)
+
+        replay = self._send_chat(sender, ChatSendRequest(type="text", content="hello"), "recall-text")
+        self.assertEqual(replay.mid, original.mid)
+        self.assertTrue(replay.is_recalled)
+        with self.assertRaises(HTTPException) as conflict:
+            self._send_chat(sender, ChatSendRequest(type="text", content="changed"), "recall-text")
+        self.assertEqual(conflict.exception.status_code, 409)
+
+    def test_recalled_media_and_encrypted_media_replay(self) -> None:
+        sender = self.create_user(username="chat_recall_media", role=UserRole.partner_a, nickname="Sender")
+        plain = self._send_chat(sender, ChatSendRequest(type="image", media_url="/uploads/chat/a.jpg"), "recall-media")
+        recall_message(mid=plain.mid, db=self.db, current_user=sender)
+        replay_plain = self._send_chat(
+            sender,
+            ChatSendRequest(type="image", media_url="/uploads/chat/a.jpg"),
+            "recall-media",
+        )
+        self.assertEqual(replay_plain.mid, plain.mid)
+        with self.assertRaises(HTTPException) as plain_conflict:
+            self._send_chat(sender, ChatSendRequest(type="image", media_url="/uploads/chat/b.jpg"), "recall-media")
+        self.assertEqual(plain_conflict.exception.status_code, 409)
+
+        enc = self._send_chat(
+            sender,
+            ChatSendRequest(
+                type="image",
+                media_url="/uploads/chat/enc.bin",
+                is_encrypted=True,
+                iv="aXZpdml2aXY=",
+                algo="AES-GCM",
+            ),
+            "recall-enc-media",
+        )
+        recall_message(mid=enc.mid, db=self.db, current_user=sender)
+        replay_enc = self._send_chat(
+            sender,
+            ChatSendRequest(
+                type="image",
+                media_url="/uploads/chat/enc.bin",
+                is_encrypted=True,
+                iv="aXZpdml2aXY=",
+                algo="AES-GCM",
+            ),
+            "recall-enc-media",
+        )
+        self.assertEqual(replay_enc.mid, enc.mid)
+        with self.assertRaises(HTTPException) as enc_conflict:
+            self._send_chat(
+                sender,
+                ChatSendRequest(
+                    type="image",
+                    media_url="/uploads/chat/other.bin",
+                    is_encrypted=True,
+                    iv="aXZpdml2aXY=",
+                    algo="AES-GCM",
+                ),
+                "recall-enc-media",
+            )
+        self.assertEqual(enc_conflict.exception.status_code, 409)
+
+    def test_recalled_encrypted_text_replay_is_unchanged(self) -> None:
+        sender = self.create_user(username="chat_recall_enc_text", role=UserRole.partner_a, nickname="Sender")
+        payload = ChatSendRequest(
+            type="text",
+            is_encrypted=True,
+            iv="aXZpdml2aXY=",
+            ciphertext="Y2lwaGVydGV4dA==",
+            algo="AES-GCM",
+        )
+        first = self._send_chat(sender, payload, "recall-enc-text")
+        recalled = recall_message(mid=first.mid, db=self.db, current_user=sender)
+        self.assertTrue(recalled.is_recalled)
+        row = self.db.query(ChatMessage).filter(ChatMessage.mid == first.mid).one()
+        self.assertEqual(row.ciphertext, "Y2lwaGVydGV4dA==")
+        replay = self._send_chat(
+            sender,
+            ChatSendRequest(
+                type="text",
+                is_encrypted=True,
+                iv="aXZpdml2aXY=",
+                ciphertext="Y2lwaGVydGV4dA==",
+                algo="AES-GCM",
+            ),
+            "recall-enc-text",
+        )
+        self.assertEqual(replay.mid, first.mid)
+        with self.assertRaises(HTTPException) as conflict:
+            self._send_chat(
+                sender,
+                ChatSendRequest(
+                    type="text",
+                    is_encrypted=True,
+                    iv="aXZpdml2aXY=",
+                    ciphertext="b3RoZXI=",
+                    algo="AES-GCM",
+                ),
+                "recall-enc-text",
+            )
+        self.assertEqual(conflict.exception.status_code, 409)
+
+    def test_same_key_replay_checks_reply_target_and_explicit_schedule(self) -> None:
+        sender = self.create_user(username="chat_schedule_sender", role=UserRole.partner_a, nickname="Sender")
+        partner = self.create_user(username="chat_schedule_partner", role=UserRole.partner_b, nickname="Partner")
+        target1 = self._send_chat(partner, ChatSendRequest(type="text", content="one"), "target-1")
+        target2 = self._send_chat(partner, ChatSendRequest(type="text", content="two"), "target-2")
+        reply = self._send_chat(
+            sender,
+            ChatSendRequest(type="text", content="reply", reply_to_mid=target1.mid),
+            "reply-key",
+        )
+        self.assertEqual(
+            self._send_chat(
+                sender,
+                ChatSendRequest(type="text", content="reply", reply_to_mid=target1.mid),
+                "reply-key",
+            ).mid,
+            reply.mid,
+        )
+        for changed in (
+            ChatSendRequest(type="text", content="reply", reply_to_mid=target2.mid),
+            ChatSendRequest(type="text", content="reply"),
+        ):
+            with self.assertRaises(HTTPException) as conflict:
+                self._send_chat(sender, changed, "reply-key")
+            self.assertEqual(conflict.exception.status_code, 409)
+
+        explicit = datetime(2030, 1, 1, 12, 0, tzinfo=timezone.utc)
+        scheduled = self._send_chat(
+            sender,
+            ChatSendRequest(type="text", content="scheduled", visible_at=explicit),
+            "schedule-key",
+        )
+        self.assertEqual(
+            self._send_chat(
+                sender,
+                ChatSendRequest(type="text", content="scheduled", visible_at=explicit),
+                "schedule-key",
+            ).mid,
+            scheduled.mid,
+        )
+        for changed in (
+            ChatSendRequest(type="text", content="scheduled", visible_at=explicit + timedelta(seconds=1)),
+            ChatSendRequest(type="text", content="scheduled"),
+        ):
+            with self.assertRaises(HTTPException) as conflict:
+                self._send_chat(sender, changed, "schedule-key")
+            self.assertEqual(conflict.exception.status_code, 409)
+
+        immediate = self._send_chat(sender, ChatSendRequest(type="text", content="now"), "immediate-key")
+        self.assertEqual(
+            self._send_chat(sender, ChatSendRequest(type="text", content="now"), "immediate-key").mid,
+            immediate.mid,
+        )
+
+    def _legacy_chat_message(
+        self,
+        sender: User,
+        *,
+        key: str,
+        visible_at: datetime,
+        released_at: datetime | None,
+        recalled_at: datetime | None = None,
+    ) -> ChatMessage:
+        now = datetime.now(timezone.utc)
+        row = ChatMessage(
+            sender_id=sender.id,
+            content=None if recalled_at is not None else "legacy",
+            visible_at=visible_at,
+            released_at=released_at,
+            recalled_at=recalled_at,
+            client_idempotency_key=key,
+            client_request_fingerprint=None,
+            created_at=now,
+        )
+        self.db.add(row)
+        self.db.commit()
+        self.db.refresh(row)
+        return row
+
+    def test_legacy_pending_schedule_rejects_omitted_visible_at(self) -> None:
+        sender = self.create_user(username="chat_legacy_sched", role=UserRole.partner_a, nickname="Sender")
+        future = datetime(2030, 1, 1, 12, 0, tzinfo=timezone.utc)
+        row = self._legacy_chat_message(sender, key="legacy-sched", visible_at=future, released_at=None)
+
+        with self.assertRaises(HTTPException) as omitted:
+            self._send_chat(sender, ChatSendRequest(type="text", content="legacy"), "legacy-sched")
+        self.assertEqual(omitted.exception.status_code, 409)
+
+        replay = self._send_chat(
+            sender,
+            ChatSendRequest(type="text", content="legacy", visible_at=future),
+            "legacy-sched",
+        )
+        self.assertEqual(replay.mid, row.mid)
+
+    def test_legacy_immediate_message_allows_omitted_visible_at(self) -> None:
+        sender = self.create_user(username="chat_legacy_now", role=UserRole.partner_a, nickname="Sender")
+        now = datetime.now(timezone.utc)
+        row = self._legacy_chat_message(sender, key="legacy-now", visible_at=now, released_at=now)
+        replay = self._send_chat(sender, ChatSendRequest(type="text", content="legacy"), "legacy-now")
+        self.assertEqual(replay.mid, row.mid)
+
+    def test_legacy_recalled_plaintext_fails_closed(self) -> None:
+        sender = self.create_user(username="chat_legacy_recalled", role=UserRole.partner_a, nickname="Sender")
+        now = datetime.now(timezone.utc)
+        self._legacy_chat_message(
+            sender, key="legacy-recalled", visible_at=now, released_at=now, recalled_at=now
+        )
+        for content in ("legacy", "different"):
+            with self.assertRaises(HTTPException) as conflict:
+                self._send_chat(sender, ChatSendRequest(type="text", content=content), "legacy-recalled")
+            self.assertEqual(conflict.exception.status_code, 409)
+
+    def test_legacy_recalled_encrypted_media_fails_closed(self) -> None:
+        sender = self.create_user(username="chat_legacy_enc_media", role=UserRole.partner_a, nickname="Sender")
+        now = datetime.now(timezone.utc)
+        self.db.add(ChatMessage(
+            sender_id=sender.id,
+            type="image",
+            content=None,
+            media_url=None,
+            visible_at=now,
+            released_at=now,
+            recalled_at=now,
+            is_encrypted=True,
+            iv="aXZpdml2aXY=",
+            algo="AES-GCM",
+            client_idempotency_key="legacy-enc-media",
+            client_request_fingerprint=None,
+            created_at=now,
+        ))
+        self.db.commit()
+        payload = ChatSendRequest(
+            type="image",
+            media_url="/uploads/chat/enc.bin",
+            is_encrypted=True,
+            iv="aXZpdml2aXY=",
+            algo="AES-GCM",
+        )
+        with self.assertRaises(HTTPException) as conflict:
+            self._send_chat(sender, payload, "legacy-enc-media")
+        self.assertEqual(conflict.exception.status_code, 409)
+
+    def test_legacy_released_schedule_rejects_omitted_visible_at(self) -> None:
+        sender = self.create_user(username="chat_legacy_released", role=UserRole.partner_a, nickname="Sender")
+        now = datetime.now(timezone.utc)
+        explicit = now + timedelta(minutes=5)
+        row = ChatMessage(
+            sender_id=sender.id,
+            content="scheduled",
+            visible_at=explicit,
+            released_at=explicit,
+            client_idempotency_key="legacy-released-sched",
+            client_request_fingerprint=None,
+            created_at=now,
+        )
+        self.db.add(row)
+        self.db.commit()
+        self.db.refresh(row)
+
+        with self.assertRaises(HTTPException) as omitted:
+            self._send_chat(
+                sender,
+                ChatSendRequest(type="text", content="scheduled"),
+                "legacy-released-sched",
+            )
+        self.assertEqual(omitted.exception.status_code, 409)
+        explicit_replay = self._send_chat(
+            sender,
+            ChatSendRequest(type="text", content="scheduled", visible_at=explicit),
+            "legacy-released-sched",
+        )
+        self.assertEqual(explicit_replay.mid, row.mid)
+        with self.assertRaises(HTTPException) as conflict:
+            self._send_chat(
+                sender,
+                ChatSendRequest(type="text", content="scheduled", visible_at=explicit + timedelta(seconds=1)),
+                "legacy-released-sched",
+            )
+        self.assertEqual(conflict.exception.status_code, 409)
+
+    def test_legacy_recalled_encrypted_text_fails_closed(self) -> None:
+        sender = self.create_user(username="chat_legacy_enc", role=UserRole.partner_a, nickname="Sender")
+        now = datetime.now(timezone.utc)
+        row = ChatMessage(
+            sender_id=sender.id,
+            type="text",
+            content=None,
+            visible_at=now,
+            released_at=now,
+            is_encrypted=True,
+            iv="aXZpdml2aXY=",
+            ciphertext="Y2lwaGVydGV4dA==",
+            algo="AES-GCM",
+            audio_duration_sec=8,
+            client_idempotency_key="legacy-enc",
+            client_request_fingerprint=None,
+            created_at=now,
+        )
+        self.db.add(row)
+        self.db.commit()
+        self.db.refresh(row)
+        recall_message(mid=row.mid, db=self.db, current_user=sender)
+        recalled = self.db.query(ChatMessage).filter(ChatMessage.mid == row.mid).one()
+        self.assertIsNone(recalled.audio_duration_sec)
+
+        without_duration = ChatSendRequest(
+            type="text",
+            is_encrypted=True,
+            iv="aXZpdml2aXY=",
+            ciphertext="Y2lwaGVydGV4dA==",
+            algo="AES-GCM",
+        )
+        with self.assertRaises(HTTPException) as omitted_duration:
+            self._send_chat(sender, without_duration, "legacy-enc")
+        self.assertEqual(omitted_duration.exception.status_code, 409)
+
+        with_duration = ChatSendRequest(
+            type="text",
+            is_encrypted=True,
+            iv="aXZpdml2aXY=",
+            ciphertext="Y2lwaGVydGV4dA==",
+            algo="AES-GCM",
+            audio_duration_sec=8,
+        )
+        with self.assertRaises(HTTPException) as unverifiable_duration:
+            self._send_chat(sender, with_duration, "legacy-enc")
+        self.assertEqual(unverifiable_duration.exception.status_code, 409)
+
+        changed = ChatSendRequest(
+            type="text",
+            is_encrypted=True,
+            iv="aXZpdml2aXY=",
+            ciphertext="b3RoZXI=",
+            algo="AES-GCM",
+        )
+        with self.assertRaises(HTTPException) as conflict:
+            self._send_chat(sender, changed, "legacy-enc")
+        self.assertEqual(conflict.exception.status_code, 409)
+
+class VaultContractRegressionTests(unittest.TestCase):
+    SETUP = {
+        "salt": "c2FsdHNhbHRzYWx0",
+        "kdf": "PBKDF2",
+        "kdf_hash": "SHA-256",
+        "iterations": 210_000,
+        "algo": "AES-GCM",
+        "verifier_iv": "aXZpdml2aXY=",
+        "verifier_cipher": "dmVyaWZpZXJjaXBoZXJ0ZXh0",
+    }
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.engine = create_engine(
+            "sqlite:///:memory:",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        Base.metadata.create_all(bind=cls.engine)
+        cls.SessionLocal = sessionmaker(
+            bind=cls.engine, autoflush=False, autocommit=False, class_=Session
+        )
+        db = cls.SessionLocal()
+        try:
+            partner = User(
+                username="vault_contract_partner",
+                nickname="Vault Contract Partner",
+                role=UserRole.partner_a,
+                password_hash="x",
+            )
+            db.add(partner)
+            db.add(SiteSetting(id=1, site_name="Test Site"))
+            db.commit()
+            db.refresh(partner)
+            cls.partner_id = int(partner.id)
+        finally:
+            db.close()
+
+        def _get_db_override():
+            db = cls.SessionLocal()
+            try:
+                yield db
+            finally:
+                db.close()
+
+        def _get_current_user_override():
+            db = cls.SessionLocal()
+            try:
+                user = db.query(User).filter(User.id == cls.partner_id).first()
+                if user is not None:
+                    db.expunge(user)
+                return user
+            finally:
+                db.close()
+
+        app.dependency_overrides[get_db] = _get_db_override
+        app.dependency_overrides[get_current_user] = _get_current_user_override
+        app.dependency_overrides[get_optional_user] = _get_current_user_override
+        app.dependency_overrides[get_token] = lambda: "test-token"
+        app.dependency_overrides[get_token_optional] = lambda: "test-token"
+        cls.client = TestClient(app)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.client.close()
+        app.dependency_overrides.clear()
+        cls.engine.dispose()
+
+    def setUp(self) -> None:
+        self.client.post("/v1/cottage/vault/reset")
+
+    def _create_entry(self, iv: str, ct: str) -> str:
+        resp = self.client.post(
+            "/v1/cottage/vault/entries", json={"iv": iv, "ciphertext": ct}
+        )
+        self.assertEqual(resp.status_code, 201, msg=resp.text)
+        return resp.json()["vid"]
+
+    def test_entry_write_validates_key_salt(self) -> None:
+        self.client.post("/v1/cottage/vault/setup", json=self.SETUP)
+        stale = {
+            "iv": "aXZpdml2aXY=",
+            "ciphertext": "Y2lwaGVy",
+            "expected_key_salt": "c3RhbGUtc2FsdA==",
+        }
+        rejected = self.client.post("/v1/cottage/vault/entries", json=stale)
+        self.assertEqual(rejected.status_code, 409, msg=rejected.text)
+        created = self.client.post(
+            "/v1/cottage/vault/entries",
+            json={**stale, "expected_key_salt": self.SETUP["salt"]},
+        )
+        self.assertEqual(created.status_code, 201, msg=created.text)
+        vid = created.json()["vid"]
+        rejected_update = self.client.put(f"/v1/cottage/vault/entries/{vid}", json=stale)
+        self.assertEqual(rejected_update.status_code, 409, msg=rejected_update.text)
+        updated = self.client.put(
+            f"/v1/cottage/vault/entries/{vid}",
+            json={**stale, "ciphertext": "bmV3", "expected_key_salt": self.SETUP["salt"]},
+        )
+        self.assertEqual(updated.status_code, 200, msg=updated.text)
+
+    def test_rekey_replaces_meta_and_ciphertext(self) -> None:
+        self.client.post("/v1/cottage/vault/setup", json=self.SETUP)
+        vid1 = self._create_entry("aXZvbmUx", "Y2lwaGVyb25l")
+        vid2 = self._create_entry("aXZ0d28y", "Y2lwaGVydHdv")
+        entries = {e["vid"]: e for e in self.client.get("/v1/cottage/vault/entries").json()}
+
+        new_meta = {
+            "salt": "bmV3c2FsdG5ld3NhbHQ=",
+            "kdf": "PBKDF2",
+            "kdf_hash": "SHA-256",
+            "iterations": 300_000,
+            "algo": "AES-GCM",
+            "verifier_iv": "bmV3aXZuZXdpdg==",
+            "verifier_cipher": "bmV3dmVyaWZpZXI=",
+            "entries": [
+                {
+                    "vid": vid1,
+                    "iv": "bmV3aXYx",
+                    "ciphertext": "bmV3Y2lwaGVyMQ==",
+                    "expected_updated_at": entries[vid1]["updated_at"],
+                },
+                {
+                    "vid": vid2,
+                    "iv": "bmV3aXYy",
+                    "ciphertext": "bmV3Y2lwaGVyMg==",
+                    "expected_updated_at": entries[vid2]["updated_at"],
+                },
+            ],
+        }
+        resp = self.client.post("/v1/cottage/vault/rekey", json=new_meta)
+        self.assertEqual(resp.status_code, 200, msg=resp.text)
+        meta = self.client.get("/v1/cottage/vault/meta").json()
+        self.assertEqual(meta["salt"], new_meta["salt"])
+        self.assertEqual(meta["iterations"], 300_000)
+        by_vid = {e["vid"]: e for e in self.client.get("/v1/cottage/vault/entries").json()}
+        self.assertEqual(by_vid[vid1]["ciphertext"], "bmV3Y2lwaGVyMQ==")
+        self.assertEqual(by_vid[vid2]["ciphertext"], "bmV3Y2lwaGVyMg==")
+
+    def test_rekey_rejects_stale_entry_version(self) -> None:
+        self.client.post("/v1/cottage/vault/setup", json=self.SETUP)
+        vid = self._create_entry("aXZvbmUx", "Y2lwaGVyb25l")
+        entry = self.client.get("/v1/cottage/vault/entries").json()[0]
+        stale_meta = {
+            "salt": "bmV3c2FsdG5ld3NhbHQ=",
+            "kdf": "PBKDF2",
+            "kdf_hash": "SHA-256",
+            "iterations": 300_000,
+            "algo": "AES-GCM",
+            "verifier_iv": "bmV3aXZuZXdpdg==",
+            "verifier_cipher": "bmV3dmVyaWZpZXI=",
+            "entries": [
+                {
+                    "vid": vid,
+                    "iv": "bmV3aXYx",
+                    "ciphertext": "bmV3Y2lwaGVyMQ==",
+                    "expected_updated_at": "2000-01-01T00:00:00Z",
+                }
+            ],
+        }
+        resp = self.client.post("/v1/cottage/vault/rekey", json=stale_meta)
+        self.assertEqual(resp.status_code, 409, msg=resp.text)
+        meta = self.client.get("/v1/cottage/vault/meta").json()
+        self.assertEqual(meta["salt"], self.SETUP["salt"])
+        current = self.client.get("/v1/cottage/vault/entries").json()[0]
+        self.assertEqual(current["vid"], entry["vid"])
+        self.assertEqual(current["ciphertext"], "Y2lwaGVyb25l")
 
 
 class FrontendRegressionTests(unittest.TestCase):
