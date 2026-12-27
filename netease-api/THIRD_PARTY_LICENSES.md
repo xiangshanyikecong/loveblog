@@ -94,7 +94,7 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | emoji-regex | 8.0.0 | MIT | Not declared | <https://github.com/mathiasbynens/emoji-regex> |
 | encodeurl | 2.0.3 | MIT | Not declared | pillarjs/encodeurl |
 | end-of-stream | 1.4.5 | MIT | Not declared | <https://github.com/mafintosh/end-of-stream> |
-| entities | 6.0.1 | BSD-2-Clause | Not declared | <https://github.com/fb55/entities> |
+| entities | 9.0.0 | BSD-2-Clause | Not declared | <https://github.com/fb55/entities> |
 | es-define-property | 1.0.1 | MIT | Not declared | <https://github.com/ljharb/es-define-property> |
 | es-errors | 1.3.0 | MIT | Not declared | <https://github.com/ljharb/es-errors> |
 | es-object-atoms | 1.1.2 | MIT | Not declared | <https://github.com/ljharb/es-object-atoms> |
@@ -190,7 +190,7 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | p-try | 2.2.0 | MIT | Not declared | sindresorhus/p-try |
 | pac-proxy-agent | 7.2.0 | MIT | Not declared | <https://github.com/TooTallNate/proxy-agents> |
 | pac-resolver | 7.0.1 | MIT | Not declared | <https://github.com/TooTallNate/proxy-agents> |
-| parse5 | 7.3.0 | MIT | Not declared | <https://github.com/inikulin/parse5> |
+| parse5 | 8.1.1 | MIT | Not declared | <https://github.com/inikulin/parse5> |
 | parseurl | 1.3.3 | MIT | Not declared | pillarjs/parseurl |
 | path-exists | 4.0.0 | MIT | Not declared | sindresorhus/path-exists |
 | path-to-regexp | 0.1.13 | MIT | Not declared | <https://github.com/pillarjs/path-to-regexp> |
@@ -2455,7 +2455,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### Text 53
 
-Applies to: entities 6.0.1 (LICENSE)
+Applies to: entities 9.0.0 (LICENSE)
 
 ```text
 Copyright (c) Felix Böhm
@@ -4236,7 +4236,7 @@ IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### Text 108
 
-Applies to: parse5 7.3.0 (LICENSE)
+Applies to: parse5 8.1.1 (LICENSE)
 
 ```text
 Copyright (c) 2013-2019 Ivan Nikulin (ifaaan@gmail.com, https://github.com/inikulin)
