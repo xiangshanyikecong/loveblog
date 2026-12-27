@@ -110,6 +110,28 @@ def _favorite_message_ids(db: Session, current_user: User, message_ids: list[int
     return {row[0] for row in rows}
 
 
+def _ensure_idempotent_chat_matches(existing: ChatMessage, payload: ChatSendRequest) -> None:
+    if (
+        bool(existing.is_encrypted) != bool(payload.is_encrypted)
+        or existing.type != payload.type
+        or (existing.content or None) != (payload.content or None)
+        or (existing.media_url or None) != (payload.media_url or None)
+        or existing.audio_duration_sec != payload.audio_duration_sec
+        or (existing.iv or None) != (payload.iv or None)
+        or (existing.ciphertext or None) != (payload.ciphertext or None)
+        or (existing.algo or None) != (payload.algo or None)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Idempotency-Key was reused with a different payload",
+        )
+
+
+def _favorite_response(db: Session, current_user: User, existing: ChatMessage) -> ChatMessageResponse:
+    favorite_ids = _favorite_message_ids(db, current_user, [existing.id])
+    return _to_response(existing, current_user, favorite_ids=favorite_ids)
+
+
 def _message_preview_for_user(msg: ChatMessage, current_user: User) -> tuple[str | None, str | None, int | None]:
     if msg.recalled_at is not None:
         label = "你撤回了一条消息" if msg.sender_id == current_user.id else "Ta 撤回了一条消息"
@@ -301,7 +323,8 @@ def send_message(
             .first()
         )
         if existing is not None:
-            return _to_response(existing, current_user)
+            _ensure_idempotent_chat_matches(existing, payload)
+            return _favorite_response(db, current_user, existing)
 
     if payload.type == "text" and not payload.is_encrypted and not payload.content:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=get_message("error.message_content_empty"))
@@ -367,7 +390,8 @@ def send_message(
         )
         if existing is None:
             raise
-        return _to_response(existing, current_user)
+        _ensure_idempotent_chat_matches(existing, payload)
+        return _favorite_response(db, current_user, existing)
 
     if msg.media_url:
         sync_chat_message_upload_references(db, msg)
@@ -427,7 +451,7 @@ def get_message_by_idempotency(
     )
     if existing is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=get_message("error.message_not_found"))
-    return _to_response(existing, current_user)
+    return _favorite_response(db, current_user, existing)
 
 
 @router.get("/chat/messages", response_model=ChatHistoryResponse)

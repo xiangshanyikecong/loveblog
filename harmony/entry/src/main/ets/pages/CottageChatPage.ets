@@ -672,7 +672,8 @@ struct CottageChatPage {
       return 'sent';
     } catch (error) {
       if (error instanceof ApiError && error.kind === 'http' && error.status === 404) {
-        return 'not_sent';
+        toast('上一轮发送结果尚未确认，请稍后重试；如需发送新内容请先修改草稿');
+        return 'unconfirmed';
       }
       if (error instanceof ApiError && error.isTransport) {
         toast('网络异常，上一轮发送结果尚未确认，请恢复网络后重试');

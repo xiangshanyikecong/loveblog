@@ -31,7 +31,7 @@ from app.api.v1.albums import create_album, patch_album, update_album
 from app.api.v1.audit_logs import list_audit_logs
 from app.api.v1.articles import create_article, delete_article, patch_article, update_article
 from app.api.v1.auth import bootstrap_register, login, register, update_partner, update_visitor
-from app.api.v1.cottage_chat import get_message_by_idempotency
+from app.api.v1.cottage_chat import get_message_by_idempotency, send_message
 from app.api.v1.cottage_plans import complete_plan, create_plan, list_plans
 from app.api.v1.cottage_questions import answer_question, create_question, get_today_question
 from app.api.v1.cottage_reminders import create_reminder, list_reminders, mark_reminder_done
@@ -57,6 +57,7 @@ from app.models.album import Album
 from app.models.article import Article, ArticleBlock, ArticleStatus
 from app.models.audit_log import AuditLog
 from app.models.chat_message import ChatMessage
+from app.models.chat_message_meta import ChatMessageFavorite
 from app.models.comment import Comment, CommentTargetType
 from app.models.content_version import ContentVersion
 from app.models.content_visibility import ContentVisibility
@@ -73,6 +74,7 @@ from app.models.user import User, UserRole
 from app.schemas.album import AlbumCreateRequest, AlbumPatchRequest
 from app.schemas.article import ArticleCreateRequest, ArticlePatchRequest
 from app.schemas.comment import CommentCreateRequest
+from app.schemas.cottage_chat import ChatSendRequest
 from app.schemas.cottage_plan import CottagePlanCreateRequest, PlanChecklistItem
 from app.schemas.cottage_reminder import CottageReminderCreateRequest
 from app.schemas.daily_question import DailyQuestionAnswerRequest, DailyQuestionCreateRequest
@@ -1649,53 +1651,106 @@ class ChatIdempotencyLookupRegressionTests(DatabaseTestCase):
         self.assertEqual(blank.exception.status_code, 400)
 
     def test_lookup_http_strips_before_length_check(self) -> None:
-        now = datetime.now(timezone.utc)
-        sender = self.create_user(username="chat_http_sender", role=UserRole.partner_a, nickname="Sender")
-        msg = ChatMessage(
-            sender_id=sender.id,
-            content="boundary secret",
-            client_idempotency_key="x" * 128,
-            visible_at=now,
-            released_at=now,
+        engine = create_engine(
+            "sqlite:///:memory:",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
         )
-        self.db.add(msg)
-        self.db.commit()
-        self.db.refresh(msg)
-
-        def _get_db_override():
-            yield self.db
-
-        def _get_current_user_override():
-            return sender
-
-        app.dependency_overrides[get_db] = _get_db_override
-        app.dependency_overrides[get_current_user] = _get_current_user_override
-        app.dependency_overrides[get_optional_user] = _get_current_user_override
-        app.dependency_overrides[get_token] = lambda: "test-token"
-        app.dependency_overrides[get_token_optional] = lambda: "test-token"
-        client = TestClient(app)
+        Base.metadata.create_all(bind=engine)
+        session_local = sessionmaker(bind=engine, autoflush=False, autocommit=False, class_=Session)
+        db = session_local()
         try:
-            padded = client.get(
-                "/v1/cottage/chat/messages/by-idempotency",
-                params={"key": " " + "x" * 128},
+            now = datetime.now(timezone.utc)
+            sender = User(
+                username="chat_http_sender",
+                nickname="Sender",
+                role=UserRole.partner_a,
+                password_hash="x",
             )
-            self.assertEqual(padded.status_code, 200, msg=padded.text)
-            self.assertEqual(padded.json()["mid"], msg.mid)
+            db.add(sender)
+            db.flush()
+            msg = ChatMessage(
+                sender_id=sender.id,
+                content="boundary secret",
+                client_idempotency_key="x" * 128,
+                visible_at=now,
+                released_at=now,
+            )
+            db.add(msg)
+            db.flush()
+            db.add(ChatMessageFavorite(user_id=sender.id, message_id=msg.id))
+            db.commit()
+            db.refresh(msg)
+            db.refresh(sender)
+            sender_id = int(sender.id)
+            msg_id = msg.mid
 
-            too_long = client.get(
-                "/v1/cottage/chat/messages/by-idempotency",
-                params={"key": "x" * 129},
-            )
-            self.assertEqual(too_long.status_code, 400, msg=too_long.text)
+            def _get_db_override():
+                yield db
 
-            blank = client.get(
-                "/v1/cottage/chat/messages/by-idempotency",
-                params={"key": "   "},
-            )
-            self.assertEqual(blank.status_code, 400, msg=blank.text)
+            def _get_current_user_override():
+                return db.query(User).filter(User.id == sender_id).first()
+
+            app.dependency_overrides[get_db] = _get_db_override
+            app.dependency_overrides[get_current_user] = _get_current_user_override
+            app.dependency_overrides[get_optional_user] = _get_current_user_override
+            app.dependency_overrides[get_token] = lambda: "test-token"
+            app.dependency_overrides[get_token_optional] = lambda: "test-token"
+            client = TestClient(app)
+            try:
+                padded = client.get(
+                    "/v1/cottage/chat/messages/by-idempotency",
+                    params={"key": " " + "x" * 128},
+                )
+                self.assertEqual(padded.status_code, 200, msg=padded.text)
+                self.assertEqual(padded.json()["mid"], msg_id)
+                self.assertTrue(padded.json()["is_favorite"])
+
+                too_long = client.get(
+                    "/v1/cottage/chat/messages/by-idempotency",
+                    params={"key": "x" * 129},
+                )
+                self.assertEqual(too_long.status_code, 400, msg=too_long.text)
+
+                blank = client.get(
+                    "/v1/cottage/chat/messages/by-idempotency",
+                    params={"key": "   "},
+                )
+                self.assertEqual(blank.status_code, 400, msg=blank.text)
+            finally:
+                client.close()
         finally:
-            client.close()
             app.dependency_overrides.clear()
+            db.close()
+            engine.dispose()
+
+    def test_send_same_key_with_different_encryption_conflicts(self) -> None:
+        sender = self.create_user(username="chat_conflict_sender", role=UserRole.partner_a, nickname="Sender")
+        plain = ChatSendRequest(type="text", content="hello")
+        first = send_message(
+            payload=plain, db=self.db, current_user=sender, idempotency_key="conflict-key"
+        )
+        self.assertEqual(first.content, "hello")
+        self.assertFalse(first.is_encrypted)
+
+        encrypted = ChatSendRequest(
+            type="text",
+            is_encrypted=True,
+            iv="aXZpdml2aXY=",
+            ciphertext="Y2lwaGVydGV4dA==",
+            algo="AES-GCM",
+        )
+        with self.assertRaises(HTTPException) as conflict:
+            send_message(
+                payload=encrypted, db=self.db, current_user=sender, idempotency_key="conflict-key"
+            )
+        self.assertEqual(conflict.exception.status_code, 409)
+        self.assertEqual(
+            self.db.query(ChatMessage)
+            .filter(ChatMessage.sender_id == sender.id, ChatMessage.client_idempotency_key == "conflict-key")
+            .count(),
+            1,
+        )
 
 
 class VaultContractRegressionTests(unittest.TestCase):
