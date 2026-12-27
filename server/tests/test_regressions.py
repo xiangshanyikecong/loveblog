@@ -31,7 +31,7 @@ from app.api.v1.albums import create_album, patch_album, update_album
 from app.api.v1.audit_logs import list_audit_logs
 from app.api.v1.articles import create_article, delete_article, patch_article, update_article
 from app.api.v1.auth import bootstrap_register, login, register, update_partner, update_visitor
-from app.api.v1.cottage_chat import get_message_by_idempotency, send_message
+from app.api.v1.cottage_chat import get_message_by_idempotency, recall_message, send_message
 from app.api.v1.cottage_plans import complete_plan, create_plan, list_plans
 from app.api.v1.cottage_questions import answer_question, create_question, get_today_question
 from app.api.v1.cottage_reminders import create_reminder, list_reminders, mark_reminder_done
@@ -1750,6 +1750,167 @@ class ChatIdempotencyLookupRegressionTests(DatabaseTestCase):
             .filter(ChatMessage.sender_id == sender.id, ChatMessage.client_idempotency_key == "conflict-key")
             .count(),
             1,
+        )
+
+    def _send_chat(self, sender: User, payload: ChatSendRequest, key: str):
+        return send_message(payload=payload, db=self.db, current_user=sender, idempotency_key=key)
+
+    def test_recalled_text_replay_matches_and_rejects_changed_payload(self) -> None:
+        sender = self.create_user(username="chat_recall_text", role=UserRole.partner_a, nickname="Sender")
+        original = self._send_chat(sender, ChatSendRequest(type="text", content="hello"), "recall-text")
+        recalled = recall_message(mid=original.mid, db=self.db, current_user=sender)
+        self.assertTrue(recalled.is_recalled)
+        row = self.db.query(ChatMessage).filter(ChatMessage.mid == original.mid).one()
+        self.assertIsNone(row.content)
+        self.assertIsNotNone(row.client_request_fingerprint)
+
+        replay = self._send_chat(sender, ChatSendRequest(type="text", content="hello"), "recall-text")
+        self.assertEqual(replay.mid, original.mid)
+        self.assertTrue(replay.is_recalled)
+        with self.assertRaises(HTTPException) as conflict:
+            self._send_chat(sender, ChatSendRequest(type="text", content="changed"), "recall-text")
+        self.assertEqual(conflict.exception.status_code, 409)
+
+    def test_recalled_media_and_encrypted_media_replay(self) -> None:
+        sender = self.create_user(username="chat_recall_media", role=UserRole.partner_a, nickname="Sender")
+        plain = self._send_chat(sender, ChatSendRequest(type="image", media_url="/uploads/chat/a.jpg"), "recall-media")
+        recall_message(mid=plain.mid, db=self.db, current_user=sender)
+        replay_plain = self._send_chat(sender, ChatSendRequest(type="image", media_url="/uploads/chat/a.jpg"), "recall-media")
+        self.assertEqual(replay_plain.mid, plain.mid)
+        with self.assertRaises(HTTPException) as plain_conflict:
+            self._send_chat(sender, ChatSendRequest(type="image", media_url="/uploads/chat/b.jpg"), "recall-media")
+        self.assertEqual(plain_conflict.exception.status_code, 409)
+
+        enc = self._send_chat(
+            sender,
+            ChatSendRequest(
+                type="image",
+                media_url="/uploads/chat/enc.bin",
+                is_encrypted=True,
+                iv="aXZpdml2aXY=",
+                algo="AES-GCM",
+            ),
+            "recall-enc-media",
+        )
+        recall_message(mid=enc.mid, db=self.db, current_user=sender)
+        replay_enc = self._send_chat(
+            sender,
+            ChatSendRequest(
+                type="image",
+                media_url="/uploads/chat/enc.bin",
+                is_encrypted=True,
+                iv="aXZpdml2aXY=",
+                algo="AES-GCM",
+            ),
+            "recall-enc-media",
+        )
+        self.assertEqual(replay_enc.mid, enc.mid)
+        with self.assertRaises(HTTPException) as enc_conflict:
+            self._send_chat(
+                sender,
+                ChatSendRequest(
+                    type="image",
+                    media_url="/uploads/chat/other.bin",
+                    is_encrypted=True,
+                    iv="aXZpdml2aXY=",
+                    algo="AES-GCM",
+                ),
+                "recall-enc-media",
+            )
+        self.assertEqual(enc_conflict.exception.status_code, 409)
+
+    def test_recalled_encrypted_text_replay_is_unchanged(self) -> None:
+        sender = self.create_user(username="chat_recall_enc_text", role=UserRole.partner_a, nickname="Sender")
+        payload = ChatSendRequest(
+            type="text",
+            is_encrypted=True,
+            iv="aXZpdml2aXY=",
+            ciphertext="Y2lwaGVydGV4dA==",
+            algo="AES-GCM",
+        )
+        first = self._send_chat(sender, payload, "recall-enc-text")
+        recalled = recall_message(mid=first.mid, db=self.db, current_user=sender)
+        self.assertTrue(recalled.is_recalled)
+        row = self.db.query(ChatMessage).filter(ChatMessage.mid == first.mid).one()
+        self.assertEqual(row.ciphertext, "Y2lwaGVydGV4dA==")
+        replay = self._send_chat(
+            sender,
+            ChatSendRequest(
+                type="text",
+                is_encrypted=True,
+                iv="aXZpdml2aXY=",
+                ciphertext="Y2lwaGVydGV4dA==",
+                algo="AES-GCM",
+            ),
+            "recall-enc-text",
+        )
+        self.assertEqual(replay.mid, first.mid)
+        with self.assertRaises(HTTPException) as conflict:
+            self._send_chat(
+                sender,
+                ChatSendRequest(
+                    type="text",
+                    is_encrypted=True,
+                    iv="aXZpdml2aXY=",
+                    ciphertext="b3RoZXI=",
+                    algo="AES-GCM",
+                ),
+                "recall-enc-text",
+            )
+        self.assertEqual(conflict.exception.status_code, 409)
+
+    def test_same_key_replay_checks_reply_target_and_explicit_schedule(self) -> None:
+        sender = self.create_user(username="chat_schedule_sender", role=UserRole.partner_a, nickname="Sender")
+        partner = self.create_user(username="chat_schedule_partner", role=UserRole.partner_b, nickname="Partner")
+        target1 = self._send_chat(partner, ChatSendRequest(type="text", content="one"), "target-1")
+        target2 = self._send_chat(partner, ChatSendRequest(type="text", content="two"), "target-2")
+        reply = self._send_chat(
+            sender,
+            ChatSendRequest(type="text", content="reply", reply_to_mid=target1.mid),
+            "reply-key",
+        )
+        self.assertEqual(
+            self._send_chat(
+                sender,
+                ChatSendRequest(type="text", content="reply", reply_to_mid=target1.mid),
+                "reply-key",
+            ).mid,
+            reply.mid,
+        )
+        for changed in (
+            ChatSendRequest(type="text", content="reply", reply_to_mid=target2.mid),
+            ChatSendRequest(type="text", content="reply"),
+        ):
+            with self.assertRaises(HTTPException) as conflict:
+                self._send_chat(sender, changed, "reply-key")
+            self.assertEqual(conflict.exception.status_code, 409)
+
+        explicit = datetime(2030, 1, 1, 12, 0, tzinfo=timezone.utc)
+        scheduled = self._send_chat(
+            sender,
+            ChatSendRequest(type="text", content="scheduled", visible_at=explicit),
+            "schedule-key",
+        )
+        self.assertEqual(
+            self._send_chat(
+                sender,
+                ChatSendRequest(type="text", content="scheduled", visible_at=explicit),
+                "schedule-key",
+            ).mid,
+            scheduled.mid,
+        )
+        for changed in (
+            ChatSendRequest(type="text", content="scheduled", visible_at=explicit + timedelta(seconds=1)),
+            ChatSendRequest(type="text", content="scheduled"),
+        ):
+            with self.assertRaises(HTTPException) as conflict:
+                self._send_chat(sender, changed, "schedule-key")
+            self.assertEqual(conflict.exception.status_code, 409)
+
+        immediate = self._send_chat(sender, ChatSendRequest(type="text", content="now"), "immediate-key")
+        self.assertEqual(
+            self._send_chat(sender, ChatSendRequest(type="text", content="now"), "immediate-key").mid,
+            immediate.mid,
         )
 
 

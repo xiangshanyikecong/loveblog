@@ -16,6 +16,8 @@
 """Cottage two-person chat + poke (小屋·悄悄话 / 戳一戳) routes."""
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from collections import Counter
 from datetime import date, datetime, time, timedelta, timezone
@@ -110,17 +112,66 @@ def _favorite_message_ids(db: Session, current_user: User, message_ids: list[int
     return {row[0] for row in rows}
 
 
+def _normalize_explicit_visible_at(value: datetime | None) -> str | None:
+    coerced = _coerce_utc(value)
+    return coerced.isoformat() if coerced is not None else None
+
+
+def _chat_request_fingerprint(payload: ChatSendRequest) -> str:
+    canonical = {
+        "type": payload.type,
+        "is_encrypted": bool(payload.is_encrypted),
+        "content": payload.content,
+        "media_url": payload.media_url,
+        "audio_duration_sec": payload.audio_duration_sec,
+        "reply_to_mid": payload.reply_to_mid or None,
+        "visible_at": _normalize_explicit_visible_at(payload.visible_at),
+        "iv": payload.iv,
+        "ciphertext": payload.ciphertext,
+        "algo": payload.algo,
+    }
+    encoded = json.dumps(canonical, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
 def _ensure_idempotent_chat_matches(existing: ChatMessage, payload: ChatSendRequest) -> None:
+    stored = existing.client_request_fingerprint
+    if stored is not None:
+        if stored != _chat_request_fingerprint(payload):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Idempotency-Key was reused with a different payload",
+            )
+        return
+    # Legacy rows (pre-fingerprint or restored from an older backup) fall back
+    # to comparing the surviving fields; recalled rows no longer keep content.
     if (
         bool(existing.is_encrypted) != bool(payload.is_encrypted)
         or existing.type != payload.type
-        or (existing.content or None) != (payload.content or None)
-        or (existing.media_url or None) != (payload.media_url or None)
-        or existing.audio_duration_sec != payload.audio_duration_sec
         or (existing.iv or None) != (payload.iv or None)
         or (existing.ciphertext or None) != (payload.ciphertext or None)
         or (existing.algo or None) != (payload.algo or None)
     ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Idempotency-Key was reused with a different payload",
+        )
+    if existing.recalled_at is None and (
+        (existing.content or None) != (payload.content or None)
+        or (existing.media_url or None) != (payload.media_url or None)
+        or existing.audio_duration_sec != payload.audio_duration_sec
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Idempotency-Key was reused with a different payload",
+        )
+    existing_reply_mid = existing.reply_to.mid if existing.reply_to is not None else None
+    if existing_reply_mid != (payload.reply_to_mid or None):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Idempotency-Key was reused with a different payload",
+        )
+    if payload.visible_at is not None and _coerce_utc(existing.visible_at) != _coerce_utc(payload.visible_at):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Idempotency-Key was reused with a different payload",
@@ -362,6 +413,7 @@ def send_message(
         visible_at=visible_at,
         released_at=now if visible_at <= now else None,
         client_idempotency_key=idempotency_key,
+        client_request_fingerprint=_chat_request_fingerprint(payload),
         is_encrypted=payload.is_encrypted,
         iv=payload.iv,
         ciphertext=payload.ciphertext,

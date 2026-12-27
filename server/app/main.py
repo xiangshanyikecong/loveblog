@@ -328,6 +328,11 @@ def _ensure_sqlite_compatibility() -> None:
             connection.execute(text("ALTER TABLE chat_messages ADD COLUMN released_at DATETIME"))
             logger.info("Added SQLite compatibility column chat_messages.released_at")
             connection.execute(text("UPDATE chat_messages SET released_at = created_at WHERE released_at IS NULL"))
+        if chat_message_columns and "client_request_fingerprint" not in chat_message_columns:
+            connection.execute(
+                text("ALTER TABLE chat_messages ADD COLUMN client_request_fingerprint VARCHAR(64)")
+            )
+            logger.info("Added SQLite compatibility column chat_messages.client_request_fingerprint")
 
         setting_columns = _table_columns(connection, "site_settings")
         if setting_columns and "timeline_path" not in setting_columns:

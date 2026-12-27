@@ -100,6 +100,10 @@ class ChatMessage(Base):
     # the same as NULL by the unique index because SQLite/Postgres coalesce
     # NULLs in unique indexes (multiple NULLs are allowed).
     client_idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    # SHA-256 fingerprint of the canonical original send payload. Kept across
+    # recall (which clears plaintext columns) so idempotent replays can still
+    # tell an identical retry from a different payload without retaining body.
+    client_request_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     sender = relationship("User", foreign_keys=[sender_id])
     reply_to = relationship("ChatMessage", remote_side=[id], foreign_keys=[reply_to_message_id])
