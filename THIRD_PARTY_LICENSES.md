@@ -737,7 +737,7 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | emoji-regex | 8.0.0 | MIT | Not declared | <https://github.com/mathiasbynens/emoji-regex> |
 | encodeurl | 2.0.3 | MIT | Not declared | pillarjs/encodeurl |
 | end-of-stream | 1.4.5 | MIT | Not declared | <https://github.com/mafintosh/end-of-stream> |
-| entities | 6.0.1 | BSD-2-Clause | Not declared | <https://github.com/fb55/entities> |
+| entities | 9.0.0 | BSD-2-Clause | Not declared | <https://github.com/fb55/entities> |
 | es-define-property | 1.0.1 | MIT | Not declared | <https://github.com/ljharb/es-define-property> |
 | es-errors | 1.3.0 | MIT | Not declared | <https://github.com/ljharb/es-errors> |
 | es-object-atoms | 1.1.2 | MIT | Not declared | <https://github.com/ljharb/es-object-atoms> |
@@ -833,7 +833,7 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | p-try | 2.2.0 | MIT | Not declared | sindresorhus/p-try |
 | pac-proxy-agent | 7.2.0 | MIT | Not declared | <https://github.com/TooTallNate/proxy-agents> |
 | pac-resolver | 7.0.1 | MIT | Not declared | <https://github.com/TooTallNate/proxy-agents> |
-| parse5 | 7.3.0 | MIT | Not declared | <https://github.com/inikulin/parse5> |
+| parse5 | 8.1.1 | MIT | Not declared | <https://github.com/inikulin/parse5> |
 | parseurl | 1.3.3 | MIT | Not declared | pillarjs/parseurl |
 | path-exists | 4.0.0 | MIT | Not declared | sindresorhus/path-exists |
 | path-to-regexp | 0.1.13 | MIT | Not declared | <https://github.com/pillarjs/path-to-regexp> |
@@ -26526,7 +26526,7 @@ THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### Text 134
 
-Applies to: domelementtype 2.3.0 (LICENSE); domhandler 5.0.3 (LICENSE); domutils 3.2.2 (LICENSE); entities 4.5.0 (LICENSE); entities 4.5.0 (LICENSE); entities 6.0.1 (LICENSE); entities 7.0.1 (LICENSE); nth-check 2.1.1 (LICENSE)
+Applies to: domelementtype 2.3.0 (LICENSE); domhandler 5.0.3 (LICENSE); domutils 3.2.2 (LICENSE); entities 4.5.0 (LICENSE); entities 4.5.0 (LICENSE); entities 7.0.1 (LICENSE); entities 9.0.0 (LICENSE); nth-check 2.1.1 (LICENSE)
 
 ```text
 Copyright (c) Felix Böhm
@@ -32665,7 +32665,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### Text 276
 
-Applies to: parse5 7.3.0 (LICENSE)
+Applies to: parse5 8.1.1 (LICENSE)
 
 ```text
 Copyright (c) 2013-2019 Ivan Nikulin (ifaaan@gmail.com, https://github.com/inikulin)

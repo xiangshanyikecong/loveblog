@@ -4,6 +4,11 @@
 # Love Journal 生产环境部署脚本
 # ============================================
 
+# 兼容 `sh deploy.sh` 调用：自动切换到 bash 重新执行（本脚本使用 bash 特性）
+if [ -z "${BASH_VERSION:-}" ]; then
+    exec bash "$0" "$@"
+fi
+
 set -euo pipefail  # 遇错即退；未定义变量视为错误；管道任一环失败即整体失败（防 pg_dump 失败被 gzip 掩盖成"备份成功"）
 
 # 无论从哪里调用，都以脚本所在目录作为 Compose 项目根目录。
@@ -16,8 +21,9 @@ GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 NC='\033[0m' # No Color
 
-# 默认 Git 仓库地址
-GIT_REPO_URL="https://github.com/xiangshanyikecong/loveblog.git"
+# 默认 Git 仓库地址（可用环境变量覆盖为镜像 / fork）
+GIT_REPO_URL="${GIT_REPO_URL:-https://github.com/xiangshanyikecong/loveblog.git}"
+CERTBOT_IMAGE="${CERTBOT_IMAGE:-certbot/certbot}"
 
 # 解析命令行参数
 AUTO_UPDATE=false
@@ -65,7 +71,10 @@ if [ "$AUTO_UPDATE" = true ]; then
 
     if [ -d ".git" ] && command -v git &> /dev/null; then
         # 方式一：Git（适合从仓库克隆的贡献者/用户）
-        git pull
+        if ! git pull --ff-only; then
+            echo -e "${RED}❌ 错误：Git 更新失败（可能存在本地修改或分支分叉），请处理后再试${NC}"
+            exit 1
+        fi
         echo -e "${GREEN}✅ 代码已通过 Git 更新到最新版本${NC}"
     else
         # 方式二：下载源码包（适合未安装 Git 或直接下载发行版的普通用户）
@@ -112,18 +121,18 @@ if [ "$AUTO_UPDATE" = true ]; then
         TMP_DIR="$(mktemp -d)"
         trap 'rm -rf "$TMP_DIR"' EXIT
 
-        # 下载源码包：优先 main 分支，失败则回退 master
+        # 下载源码包：默认依次尝试 main / master，可用 BRANCH 指定分支
         download_ok=false
-        for branch in main master; do
+        for branch in ${BRANCH:-main master}; do
             TARBALL_URL="${GIT_REPO_URL%.git}/archive/refs/heads/${branch}.tar.gz"
             echo "   正在从 GitHub 下载源码包（${branch}）..."
             if command -v curl &> /dev/null; then
-                if curl -fsSL "$TARBALL_URL" -o "$TMP_DIR/loveblog.tar.gz" 2>/dev/null; then
+                if curl -fsSL --connect-timeout 15 --retry 3 --retry-delay 2 "$TARBALL_URL" -o "$TMP_DIR/loveblog.tar.gz" 2>/dev/null; then
                     download_ok=true
                     break
                 fi
             else
-                if wget -q "$TARBALL_URL" -O "$TMP_DIR/loveblog.tar.gz" 2>/dev/null; then
+                if wget -q -T 20 -t 2 "$TARBALL_URL" -O "$TMP_DIR/loveblog.tar.gz" 2>/dev/null; then
                     download_ok=true
                     break
                 fi
@@ -131,12 +140,13 @@ if [ "$AUTO_UPDATE" = true ]; then
         done
 
         if [ "$download_ok" != "true" ] || [ ! -s "$TMP_DIR/loveblog.tar.gz" ]; then
-            echo -e "${RED}❌ 错误：下载源码包失败，请检查网络连接${NC}"
+            echo -e "${RED}❌ 错误：下载源码包失败，请检查网络连接（或设置 GIT_REPO_URL / BRANCH 使用镜像、fork）${NC}"
             exit 1
         fi
 
         tar -xzf "$TMP_DIR/loveblog.tar.gz" -C "$TMP_DIR"
-        SRC_DIR="$(find "$TMP_DIR" -maxdepth 1 -mindepth 1 -type d -name "loveblog-*" | head -n1)"
+        # 不依赖仓库名（fork 的源码包解压目录名可能与 loveblog-* 不同）
+        SRC_DIR="$(find "$TMP_DIR" -mindepth 1 -maxdepth 1 -type d | head -n1)"
         if [ -z "$SRC_DIR" ] || [ ! -f "$SRC_DIR/deploy.sh" ]; then
             echo -e "${RED}❌ 错误：解压源码包失败或内容异常${NC}"
             exit 1
@@ -181,14 +191,16 @@ fi
 
 # 验证当前用户是否有 Docker 权限（避免 usermod 后未重新登录导致后续全部失败）
 if ! docker info &> /dev/null; then
-    echo -e "${RED}❌ 错误：无法访问 Docker 守护进程（权限不足）${NC}"
-    echo "  请确认当前用户在 docker 组中：sudo usermod -aG docker \$USER"
-    echo "  添加后需重新登录或执行 newgrp docker 生效"
+    echo -e "${RED}❌ 错误：无法连接 Docker 守护进程${NC}"
+    echo "  可能原因："
+    echo "    1. Docker 服务未启动：sudo systemctl start docker（或 sudo service docker start）"
+    echo "    2. 当前用户不在 docker 组：sudo usermod -aG docker \$USER 后重新登录"
     exit 1
 fi
 
 if ! command -v docker-compose &> /dev/null && ! docker compose version &> /dev/null; then
     echo -e "${RED}❌ 错误：未安装 Docker Compose${NC}"
+    echo "  请安装 docker compose 插件（docker-compose-plugin / docker-compose-v2）或独立的 docker-compose"
     exit 1
 fi
 
@@ -206,14 +218,22 @@ PROD_COMPOSE_FILES="-f docker-compose.prod.yml"
 
 # 加载环境变量。逐行读取可保留密码中的空格/特殊字符，也不会把值当 shell
 # 命令执行（旧的 export $(... | xargs) 两者都做不到）。
+# 兼容 Windows 编辑器保存的 CRLF 与 UTF-8 BOM。
 echo "📦 加载环境变量..."
 while IFS= read -r line || [ -n "$line" ]; do
     line="${line%$'\r'}"
+    line="${line#$'\xef\xbb\xbf'}"
     [[ -z "${line//[[:space:]]/}" || "$line" =~ ^[[:space:]]*# ]] && continue
+    if [[ "$line" != *=* ]]; then
+        echo -e "${RED}❌ 错误：.env.production 中包含无效行（缺少 =）：$line${NC}"
+        exit 1
+    fi
     key="${line%%=*}"
     value="${line#*=}"
     key="${key#"${key%%[![:space:]]*}"}"
     key="${key%"${key##*[![:space:]]}"}"
+    # 不对 value 裁剪首尾空白：旧解析器原样保留（部署指南已说明），
+    # 已有站点的密码可能含前导/尾随空格，裁剪会改变同一配置解析出的凭据。
     if [[ ! "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
         echo -e "${RED}❌ 错误：.env.production 中包含无效变量名：$key${NC}"
         exit 1
@@ -246,10 +266,32 @@ if [ "$JWT_SECRET_KEY" = "$COOKIE_VAULT_KEY" ]; then
     echo -e "${RED}❌ 错误：COOKIE_VAULT_KEY 必须与 JWT_SECRET_KEY 不同${NC}"
     exit 1
 fi
-if [ "${COOKIE_SECURE,,}" != "true" ]; then
+
+# 规范化 DOMAIN：容忍误填的 https:// 前缀、路径、末尾斜杠与大小写
+_orig_domain="$DOMAIN"
+_domain="${DOMAIN//[[:space:]]/}"
+_domain="${_domain#http://}"
+_domain="${_domain#https://}"
+_domain="${_domain%%/*}"
+_domain="${_domain%.}"
+_domain="$(printf '%s' "$_domain" | tr '[:upper:]' '[:lower:]')"
+if [ -z "$_domain" ]; then
+    echo -e "${RED}❌ 错误：DOMAIN 规范化后为空${NC}"
+    exit 1
+fi
+if [ "$_domain" != "$_orig_domain" ]; then
+    echo -e "${YELLOW}ℹ️  已将 DOMAIN 规范化：$_orig_domain -> $_domain${NC}"
+    DOMAIN="$_domain"
+    export DOMAIN
+fi
+
+COOKIE_SECURE_LOWER="$(printf '%s' "$COOKIE_SECURE" | tr '[:upper:]' '[:lower:]')"
+if [ "$COOKIE_SECURE_LOWER" != "true" ]; then
     echo -e "${RED}❌ 错误：生产 nginx 强制 HTTPS，COOKIE_SECURE 必须为 true${NC}"
     exit 1
 fi
+COOKIE_SECURE="$COOKIE_SECURE_LOWER"
+export COOKIE_SECURE
 # ---------- SSL 自动申请与续期 ----------
 # 证书由 certbot 容器签发，数据保存在 nginx/certbot/，签发的 fullchain.pem /
 # privkey.pem 安装到 nginx/ssl/（nginx 固定读取路径）。证书缺失时自动申请，
@@ -274,7 +316,7 @@ run_certbot() {
         -v "$SCRIPT_DIR/nginx/ssl-challenge:/var/www/certbot" \
         -v "$SCRIPT_DIR/nginx/ssl:/ssl" \
         $extra \
-        certbot/certbot -c '
+        "$CERTBOT_IMAGE" -c '
             certbot "$@" --non-interactive --cert-name love-journal --server "$ACME_SERVER" \
             && cp /etc/letsencrypt/live/love-journal/fullchain.pem /ssl/fullchain.pem \
             && cp /etc/letsencrypt/live/love-journal/privkey.pem /ssl/privkey.pem \
@@ -298,6 +340,7 @@ issue_ssl() {
         echo "    1. 域名 $DOMAIN 未解析到本机 IP 或 DNS 尚未生效"
         echo "    2. 防火墙/安全组未放行 80 端口"
         echo "    3. 80 端口已被其他程序占用"
+        echo "    4. 无法从 Docker Hub 拉取 certbot 镜像（可配置镜像加速，或设置 CERTBOT_IMAGE 指向可用镜像）"
         echo "  可先切换到 Let's Encrypt 测试环境试跑（在 .env.production 中）："
         echo "    ACME_SERVER=https://acme-staging-v02.api.letsencrypt.org/directory"
         exit 1
@@ -340,6 +383,7 @@ renew_ssl() {
 
     if [ "$ok" != true ]; then
         echo -e "${RED}❌ 错误：SSL 证书自动续期失败，请检查网络与 80 端口后重试${NC}"
+        echo "   若因无法访问 Docker Hub 拉取 certbot 镜像，可配置镜像加速或设置 CERTBOT_IMAGE"
         # standalone 路径为释放 80 端口停过 nginx，续期与重新签发都失败时
         # 必须把服务拉起来，否则脚本退出后站点一直离线（旧证书其实还能用，
         # 续期失败不该让整站不可用）。
@@ -375,9 +419,13 @@ ensure_ssl() {
     fi
 
     if [ -s "$cert" ] && [ -s "$key" ]; then
-        if command -v openssl &> /dev/null && openssl x509 -in "$cert" -noout -checkend 2592000 >/dev/null 2>&1; then
-            echo -e "${GREEN}✅ TLS 证书有效（30 天内不过期），无需处理${NC}"
-            return 0
+        if command -v openssl &> /dev/null; then
+            if openssl x509 -in "$cert" -noout -checkend 2592000 >/dev/null 2>&1; then
+                echo -e "${GREEN}✅ TLS 证书有效（30 天内不过期），无需处理${NC}"
+                return 0
+            fi
+        else
+            echo -e "${YELLOW}⚠️  未找到 openssl，无法检查证书有效期；将执行续期检查（未到期会自动跳过）${NC}"
         fi
         renew_ssl
         return $?
@@ -518,7 +566,8 @@ elif [ "$BUILD_ON_SERVER" = true ]; then
     # 服务器本地构建（备用选项）：适合网络无法访问 GHCR、或自定义了
     # VITE_API_BASE_URL 等构建参数的场景。
     echo "📥 拉取基础镜像..."
-    $COMPOSE $PROD_COMPOSE_FILES pull postgres redis nginx
+    $COMPOSE $PROD_COMPOSE_FILES pull postgres redis nginx || \
+        echo -e "${YELLOW}⚠️  基础镜像拉取失败，将尝试使用本地已有镜像继续${NC}"
 
     echo "🔨 在服务器上构建应用镜像..."
     $COMPOSE $PROD_COMPOSE_FILES build --no-cache
@@ -527,9 +576,25 @@ else
     # 用户服务器上构建（慢、依赖网络、易因环境差异失败）。
     echo "📥 拉取预构建镜像（ghcr.io）..."
     if ! $COMPOSE $PROD_COMPOSE_FILES pull; then
-        echo -e "${YELLOW}⚠️  镜像拉取失败（可能是网络无法访问 ghcr.io）。${NC}"
-        echo "   将尝试使用本地已有镜像继续；若本地无镜像，启动时会自动回退为在服务器上构建。"
-        echo "   也可显式指定在服务器上构建：./deploy.sh --build"
+        echo -e "${YELLOW}⚠️  镜像拉取失败（可能是网络无法访问 ghcr.io / Docker Hub）。${NC}"
+        _image_tag="${IMAGE_TAG:-latest}"
+        _missing_services=""
+        for _svc in backend web netease; do
+            if ! docker image inspect "ghcr.io/xiangshanyikecong/loveblog-${_svc}:${_image_tag}" >/dev/null 2>&1; then
+                _missing_services="$_missing_services $_svc"
+            fi
+        done
+        if [ -n "$_missing_services" ]; then
+            echo "   本地缺少应用镜像:${_missing_services}，改为在服务器上本地构建（等同 --build）..."
+            # shellcheck disable=SC2086
+            if ! $COMPOSE $PROD_COMPOSE_FILES build $_missing_services; then
+                echo -e "${RED}❌ 本地构建失败（基础镜像可能也无法拉取）。${NC}"
+                echo "   请检查网络或为 Docker 配置镜像加速后重试"
+                exit 1
+            fi
+        else
+            echo "   将尝试使用本地已有镜像继续；若启动异常可改用：./deploy.sh --build"
+        fi
     fi
 fi
 
@@ -575,9 +640,12 @@ PREDEPLOY_BACKUP_DIR="backups/predeploy"
 mkdir -p "$PREDEPLOY_BACKUP_DIR"
 PREDEPLOY_DB_FILE="${PREDEPLOY_BACKUP_DIR}/db_$(date +%Y%m%d_%H%M%S).sql.gz"
 if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'love-postgres-prod'; then
-    if docker exec love-postgres-prod sh -c \
+    # 子 shell 内开启 pipefail：docker exec 失败时（gzip 仍可能返回 0）不能误判备份成功；
+    # 另校验解压后的 SQL 非空（gzip 对空输出仍会生成非空文件头，只看压缩文件大小无法发现）。
+    if ( set -o pipefail; docker exec love-postgres-prod sh -c \
         'pg_dump -U "${POSTGRES_USER:-love}" -d "${POSTGRES_DB:-love_node}"' \
-        | gzip > "$PREDEPLOY_DB_FILE"; then
+        | gzip > "$PREDEPLOY_DB_FILE" ) && [ -s "$PREDEPLOY_DB_FILE" ] \
+        && ( set +o pipefail; gzip -dc "$PREDEPLOY_DB_FILE" | grep -q '[^[:space:]]' ); then
         # 全库 dump 含全部用户数据，收紧为仅属主可读。
         chmod 600 "$PREDEPLOY_DB_FILE"
         echo -e "${GREEN}✅ 数据库已备份到 ${PREDEPLOY_DB_FILE}${NC}"
@@ -629,7 +697,24 @@ $COMPOSE $PROD_COMPOSE_FILES up -d --remove-orphans
 # 未重建，会继续用旧 IP 反代：症状是首页 308/502 死循环而 /health/ready 正常
 # （backend 未重建时依旧可达）。up 后 reload 一次，强制按当前容器 IP 重新
 # 解析全部 upstream；reload 对外零停机。
-docker exec love-nginx-prod nginx -s reload 2>/dev/null || true
+# 刚启动的 nginx 可能尚未就绪，短暂重试直到 reload 成功。
+_nginx_reload_ok=false
+for _reload_try in 1 2 3 4 5; do
+    if docker exec love-nginx-prod nginx -s reload >/dev/null 2>&1; then
+        _nginx_reload_ok=true
+        break
+    fi
+    sleep 1
+done
+if [ "$_nginx_reload_ok" != true ] && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'love-nginx-prod'; then
+    # 后续健康检查只走 /health/ready，无法发现前端 upstream 未刷新（首页可能 502），
+    # reload 最终失败必须终止部署。
+    echo -e "${RED}❌ 错误：nginx reload 失败（已重试 5 次），上游可能仍指向旧容器 IP${NC}"
+    echo "  请检查 nginx 日志并重启 nginx 后重试："
+    echo "    $COMPOSE $PROD_COMPOSE_FILES logs --tail=50 nginx"
+    echo "    $COMPOSE $PROD_COMPOSE_FILES restart nginx"
+    exit 1
+fi
 
 # 等待服务启动
 echo "⏳ 等待服务启动..."
@@ -637,7 +722,7 @@ sleep 10
 
 # 健康检查
 echo "🏥 执行健康检查..."
-MAX_RETRIES=30
+MAX_RETRIES=60
 RETRY_COUNT=0
 
 while [ $RETRY_COUNT -lt $MAX_RETRIES ]; do
@@ -680,7 +765,7 @@ else
 fi
 
 if [ "$PUB_VERIFY_OK" != "true" ]; then
-    for attempt in 1 2; do
+    for attempt in 1 2 3; do
         if [ "$PUB_CMD" = "curl" ]; then
             if curl --fail --silent --show-error --max-time 15 "${PUBLIC_ORIGIN}/health/ready" >/dev/null 2>&1; then
                 PUB_VERIFY_OK=true
@@ -692,7 +777,7 @@ if [ "$PUB_VERIFY_OK" != "true" ]; then
                 break
             fi
         fi
-        if [ $attempt -eq 1 ]; then
+        if [ $attempt -lt 3 ]; then
             echo -e "${YELLOW}⏳ 公网验证未通过，5 秒后重试...${NC}"
             sleep 5
         fi

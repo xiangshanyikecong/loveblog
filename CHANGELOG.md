@@ -16,6 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   （`GET /v1/cottage/chat/state` 新增伴侣时区字段）；勿扰时段内服务端只保留
   应用内通知，暂停 Web Push / FCM / 邮件外发（投递状态记为 `suppressed`）
 
+### Fixed
+
+- netease 镜像 node 依赖：jsdom 传递依赖 parse5 7.3.0 存在 HIGH
+  CVE-2026-133245（畸形 Unicode 触发的 DoS）——npm `overrides` 升级至
+  8.1.1（parse5 8 与 jsdom 24 的树适配接口兼容，仅新增可选钩子；镜像
+  Node 22.23.2 支持 require(esm)）；jsdom 解析/序列化与 checktoken
+  模块加载冒烟通过
+
 ## [1.0.4-beta.5] - 2026-09-27
 
 ### Added
