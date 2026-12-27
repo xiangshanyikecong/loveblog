@@ -51,6 +51,10 @@ interface PlanStatusBody {
   status: string;
 }
 
+interface PlanChecklistBody {
+  checklist: PlanChecklistItem[];
+}
+
 @Entry
 @Component
 struct PlansPage {
@@ -293,6 +297,14 @@ struct PlansPage {
     }
   }
 
+  private replacePlan(updated: Plan): void {
+    const next: Plan[] = [];
+    for (const existing of this.plans) {
+      next.push(existing.pid === updated.pid ? updated : existing);
+    }
+    this.plans = next;
+  }
+
   private async togglePlanItem(plan: Plan, index: number): Promise<void> {
     if (this.isPlanBusy(plan.pid)) {
       return;
@@ -309,17 +321,13 @@ struct PlansPage {
         done: i === index ? !item.done : item.done
       });
     }
-    const body: PlanUpsert = {
-      title: plan.title,
-      description: plan.description,
-      location: plan.location,
-      plan_date: plan.plan_date,
-      priority: plan.priority,
+    const body: PlanChecklistBody = {
       checklist: updatedChecklist
     };
     this.setPlanBusy(plan.pid, true);
     try {
-      await AppEnv.getInstance().api.patch<Plan>(`/cottage/plans/${plan.pid}`, body);
+      const updated = await AppEnv.getInstance().api.patch<Plan>(`/cottage/plans/${plan.pid}`, body);
+      this.replacePlan(updated);
       await this.refresh();
       DataEvents.emit('plans');
     } catch (error) {
@@ -687,6 +695,9 @@ struct PlansPage {
           LovePill({ text: `取消 ${this.cancelledCount}`, tone: 'secondary' })
         }
         .width('100%')
+        if (this.error.length > 0 && this.plans.length > 0) {
+          LoveErrorBanner({ message: this.error })
+        }
         if (this.loading) {
           LoveLoadingView()
         } else if (this.error.length > 0 && this.plans.length === 0) {

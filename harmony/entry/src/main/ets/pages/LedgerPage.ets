@@ -344,7 +344,7 @@ struct LedgerPage {
           ForEach(CATEGORY_KEYS, (key: string, index: number) => {
             Text(CATEGORY_LABELS[index])
               .fontSize(13)
-              .fontColor(this.categoryIndex === index ? Color.White : $r('app.color.love_secondary'))
+              .fontColor(this.categoryIndex === index ? $r('app.color.love_on_primary') : $r('app.color.love_secondary'))
               .padding({ left: 12, right: 12, top: 6, bottom: 6 })
               .margin({ right: 8, bottom: 8 })
               .backgroundColor(this.categoryIndex === index ? $r('app.color.love_primary') : $r('app.color.love_surface'))

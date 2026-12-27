@@ -194,8 +194,11 @@ struct TimelinePage {
 
   private outboxSub: number = -1;
   private dataSub: number = -1;
+  private refreshSeq: number = 0;
   private composerSession: number = 0;
   private commentSession: number = 0;
+  private pendingKey: string = '';
+  private pendingBody: string = '';
 
   aboutToAppear(): void {
     const profile = AppEnv.getInstance().session.profile;
@@ -223,6 +226,7 @@ struct TimelinePage {
   }
 
   async refresh(): Promise<void> {
+    const seq = ++this.refreshSeq;
     if (this.moments.length === 0) {
       this.loading = true;
     }
@@ -232,14 +236,22 @@ struct TimelinePage {
         new QueryParam('page_size', '20'),
         new QueryParam('sort', 'desc')
       ]);
+      if (seq !== this.refreshSeq) {
+        return;
+      }
       this.moments = list.items;
       this.error = '';
       this.syncCommentTarget();
     } catch (loadError) {
+      if (seq !== this.refreshSeq) {
+        return;
+      }
       this.error = ApiError.describe(loadError as Object);
     } finally {
-      this.loading = false;
-      this.refreshing = false;
+      if (seq === this.refreshSeq) {
+        this.loading = false;
+        this.refreshing = false;
+      }
     }
   }
 
@@ -284,8 +296,20 @@ struct TimelinePage {
     }
   }
 
+  private async handlePullRefresh(): Promise<void> {
+    if (this.tab === 1) {
+      this.memoriesLoaded = false;
+      await this.loadMemories();
+      this.refreshing = false;
+      return;
+    }
+    await this.refresh();
+  }
+
   private openComposer(): void {
     this.composerSession += 1;
+    this.pendingKey = '';
+    this.pendingBody = '';
     this.draft = '';
     this.visibilityIndex = 0;
     this.draftMedia = [];
@@ -362,7 +386,13 @@ struct TimelinePage {
       media_urls: this.draftMedia.slice(),
       visibility: this.visibilityIndex === 1 ? 'Public' : 'PartnersOnly'
     };
-    const key = Ids.next();
+    const bodyJson = JSON.stringify(body);
+    let key = this.pendingKey;
+    if (key.length === 0 || this.pendingBody !== bodyJson) {
+      key = Ids.next();
+      this.pendingKey = key;
+      this.pendingBody = bodyJson;
+    }
     const session = this.composerSession;
     const scope = AppEnv.getInstance().outbox.captureScope();
     this.posting = true;
@@ -370,6 +400,8 @@ struct TimelinePage {
     try {
       await AppEnv.getInstance().api.post<Moment>('/timeline', body, key);
       if (session === this.composerSession) {
+        this.pendingKey = '';
+        this.pendingBody = '';
         this.message = '已发布';
         this.showComposer = false;
       }
@@ -377,8 +409,10 @@ struct TimelinePage {
       DataEvents.emit('timeline');
     } catch (postError) {
       if (postError instanceof ApiError && postError.isTransport) {
-        if (await AppEnv.getInstance().outbox.enqueue(ACTION_MOMENT_CREATE, JSON.stringify(body), key, scope)) {
+        if (await AppEnv.getInstance().outbox.enqueue(ACTION_MOMENT_CREATE, bodyJson, key, scope)) {
           if (session === this.composerSession) {
+            this.pendingKey = '';
+            this.pendingBody = '';
             this.message = '已离线保存，将在恢复网络后自动发布';
             this.showComposer = false;
           }
@@ -721,7 +755,7 @@ struct TimelinePage {
           this.pageBody()
         }
         .onRefreshing(() => {
-          this.refresh();
+          this.handlePullRefresh();
         })
         .layoutWeight(1)
       }

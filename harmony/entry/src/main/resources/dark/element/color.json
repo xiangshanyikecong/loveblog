@@ -8,6 +8,8 @@
     { "name": "love_lavender", "value": "#B7A8FF" },
     { "name": "love_mint", "value": "#7CDCBE" },
     { "name": "love_primary", "value": "#FFB1C8" },
+    { "name": "love_on_primary", "value": "#2E2228" },
+    { "name": "love_on_gradient", "value": "#2E2228" },
     { "name": "love_background", "value": "#141013" },
     { "name": "love_surface", "value": "#201A1E" },
     { "name": "love_surface_muted", "value": "#2A2228" },

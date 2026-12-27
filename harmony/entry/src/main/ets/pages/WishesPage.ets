@@ -65,6 +65,8 @@ struct WishesPage {
   private outboxSub: number = -1;
   private refreshSeq: number = 0;
   private draftSession: number = 0;
+  private pendingKey: string = '';
+  private pendingBody: string = '';
 
   aboutToAppear(): void {
     this.refresh();
@@ -111,6 +113,8 @@ struct WishesPage {
 
   private openEditor(wish: Wish | null): void {
     this.draftSession += 1;
+    this.pendingKey = '';
+    this.pendingBody = '';
     this.formError = '';
     this.saving = false;
     if (wish === null) {
@@ -157,16 +161,26 @@ struct WishesPage {
           this.message = '心愿已更新';
         }
       } else {
-        const key = Ids.next();
+        const bodyJson = JSON.stringify(body);
+        let key = this.pendingKey;
+        if (key.length === 0 || this.pendingBody !== bodyJson) {
+          key = Ids.next();
+          this.pendingKey = key;
+          this.pendingBody = bodyJson;
+        }
         try {
           await AppEnv.getInstance().api.post<Wish>('/cottage/wishes', body, key);
           if (session === this.draftSession) {
+            this.pendingKey = '';
+            this.pendingBody = '';
             this.message = '心愿已添加';
           }
         } catch (innerError) {
           if (innerError instanceof ApiError && innerError.isTransport) {
-            if (await AppEnv.getInstance().outbox.enqueue(ACTION_WISH_CREATE, JSON.stringify(body), key, scope)) {
+            if (await AppEnv.getInstance().outbox.enqueue(ACTION_WISH_CREATE, bodyJson, key, scope)) {
               if (session === this.draftSession) {
+                this.pendingKey = '';
+                this.pendingBody = '';
                 this.message = '已离线暂存，将在恢复网络后自动同步';
               }
             } else {

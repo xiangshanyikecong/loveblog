@@ -70,6 +70,7 @@ struct RemindersPage {
   @State selfUid: string = '';
 
   private refreshSeq: number = 0;
+  private draftSession: number = 0;
   private editingAuthorUid: string = '';
 
   aboutToAppear(): void {
@@ -112,7 +113,9 @@ struct RemindersPage {
   }
 
   private openEditor(reminder: Reminder | null): void {
+    this.draftSession += 1;
     this.formError = '';
+    this.saving = false;
     if (reminder === null) {
       const target = new Date(Date.now() + 3600 * 1000);
       const parts = Format.parts(target.getTime());
@@ -173,23 +176,35 @@ struct RemindersPage {
       remind_at: isoFromLocalDateTime(this.dateDraft, this.hour, this.minute),
       audience: this.audienceValue()
     };
+    const editingId = this.editingId;
+    const session = this.draftSession;
     this.saving = true;
     this.formError = '';
     try {
-      if (this.editingId.length > 0) {
-        await AppEnv.getInstance().api.patch<Reminder>(`/cottage/reminders/${this.editingId}`, body);
-        this.message = '提醒已更新';
+      if (editingId.length > 0) {
+        await AppEnv.getInstance().api.patch<Reminder>(`/cottage/reminders/${editingId}`, body);
+        if (session === this.draftSession) {
+          this.message = '提醒已更新';
+        }
       } else {
         await AppEnv.getInstance().api.post<Reminder>('/cottage/reminders', body);
-        this.message = '提醒已创建';
+        if (session === this.draftSession) {
+          this.message = '提醒已创建';
+        }
       }
-      this.showEditor = false;
+      if (session === this.draftSession) {
+        this.showEditor = false;
+      }
       await this.refresh();
       DataEvents.emit('reminders');
     } catch (saveError) {
-      this.formError = ApiError.describe(saveError as Object);
+      if (session === this.draftSession) {
+        this.formError = ApiError.describe(saveError as Object);
+      }
     } finally {
-      this.saving = false;
+      if (session === this.draftSession) {
+        this.saving = false;
+      }
     }
   }
 
@@ -259,6 +274,10 @@ struct RemindersPage {
       title: this.editingId.length > 0 ? '编辑提醒' : '新建提醒',
       sheetHeight: '92%',
       onClose: () => {
+        if (this.saving) {
+          return;
+        }
+        this.draftSession += 1;
         this.showEditor = false;
       }
     }) {

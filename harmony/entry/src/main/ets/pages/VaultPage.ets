@@ -546,11 +546,12 @@ struct VaultPage {
   }
 
   private async submitRekey(): Promise<void> {
-    if (this.rekeyPass.length < 6) {
+    const newPass = this.rekeyPass;
+    if (newPass.length < 6) {
       this.rekeyError = '新口令至少 6 位';
       return;
     }
-    if (this.rekeyPass !== this.rekeyConfirm) {
+    if (newPass !== this.rekeyConfirm) {
       this.rekeyError = '两次输入的口令不一致';
       return;
     }
@@ -600,7 +601,7 @@ struct VaultPage {
         return;
       }
       const newSalt = ChatCrypto.randomSaltBase64();
-      const newKey = await ChatCrypto.deriveKey(this.rekeyPass, newSalt, ChatCrypto.defaultIterations);
+      const newKey = await ChatCrypto.deriveKey(newPass, newSalt, ChatCrypto.defaultIterations);
       if (generation !== this.sessionGeneration || this.vaultKey !== oldKey) {
         return;
       }
@@ -950,6 +951,16 @@ struct VaultPage {
           .fontColor($r('app.color.love_secondary'))
           .textAlign(TextAlign.Center)
           .padding({ left: 28, right: 28 })
+        Text('忘记口令？重置保险箱')
+          .fontSize(12)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.love_rose'))
+          .padding(4)
+          .onClick(() => {
+            if (!this.working) {
+              this.resetVault();
+            }
+          })
       }
     }
     .width('100%')

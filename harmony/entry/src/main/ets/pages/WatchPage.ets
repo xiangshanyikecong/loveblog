@@ -88,6 +88,7 @@ struct WatchPage {
   @State hasCurrent: boolean = false;
   @State paused: boolean = true;
   @State playing: boolean = false;
+  @State ended: boolean = false;
   @State loadingSource: boolean = false;
   @State positionMs: number = 0;
   @State durationMs: number = 0;
@@ -96,6 +97,7 @@ struct WatchPage {
   @State bookmarkReady: boolean = false;
   @State bookmarkBusy: boolean = false;
   @State sources: WatchSource[] = [];
+  @State sourcesError: string = '';
   @State uploading: boolean = false;
 
   @State showAddSheet: boolean = false;
@@ -245,6 +247,7 @@ struct WatchPage {
       if (!this.sliderDragging) {
         this.sliderValue = target;
       }
+      this.ended = false;
       this.engine.seek(target);
       if (shouldPlay) {
         this.engine.play();
@@ -272,12 +275,14 @@ struct WatchPage {
         return;
       }
       this.playing = false;
+      this.ended = true;
     };
     this.engine.onError = () => {
       if (!this.active) {
         return;
       }
       this.playing = false;
+      this.ended = false;
       this.loadingSource = false;
       this.loadedUrl = '';
       this.preparedKey = '';
@@ -421,6 +426,7 @@ struct WatchPage {
     this.currentKeyValue = '';
     this.paused = true;
     this.playing = false;
+    this.ended = false;
     this.positionMs = 0;
     this.durationMs = 0;
     this.durationKey = '';
@@ -498,6 +504,7 @@ struct WatchPage {
       if (current.paused) {
         this.engine.pause();
         this.playing = false;
+        this.ended = false;
         if (Math.abs(this.engine.currentPositionMs() - target) > 800) {
           this.engine.seek(target);
         }
@@ -510,6 +517,7 @@ struct WatchPage {
           this.engine.play();
         }
         this.playing = true;
+        this.ended = false;
       }
       return;
     }
@@ -527,6 +535,7 @@ struct WatchPage {
     this.preparedWsid = '';
     this.loadedUrl = '';
     this.playing = false;
+    this.ended = false;
     this.loadingSource = false;
     if (this.durationKey !== key) {
       this.durationMs = 0;
@@ -666,6 +675,7 @@ struct WatchPage {
     this.preparedWsid = '';
     this.loadedUrl = '';
     this.playing = false;
+    this.ended = false;
     this.message = message;
   }
 
@@ -697,9 +707,11 @@ struct WatchPage {
         return;
       }
       this.sources = list.items;
+      this.sourcesError = '';
       this.syncBookmarks();
     } catch (error) {
       if (this.active && requestId === this.sourcesRequestId) {
+        this.sourcesError = ApiError.describe(error as Object);
         this.syncBookmarks();
       }
     } finally {
@@ -827,8 +839,10 @@ struct WatchPage {
       return;
     }
     const ready = this.preparedKey.length > 0 && this.preparedKey === this.currentKeyValue;
-    if (this.paused) {
-      const pos = ready && this.engine.isPlaying() ? this.engine.currentPositionMs() : this.positionMs;
+    if (this.paused || this.ended) {
+      const restart = this.ended;
+      const pos = restart ? 0
+        : (ready && this.engine.isPlaying() ? this.engine.currentPositionMs() : this.positionMs);
       const payload: PositionPayload = { position_ms: Math.round(pos) };
       if (this.socket !== null) {
         this.socket.sendFrame('PLAY', payload);
@@ -837,6 +851,13 @@ struct WatchPage {
         this.engine.seek(pos);
         this.engine.play();
       }
+      if (restart) {
+        this.positionMs = 0;
+        if (!this.sliderDragging) {
+          this.sliderValue = 0;
+        }
+      }
+      this.ended = false;
       this.playing = true;
       this.paused = false;
       setTimeout(() => {
@@ -881,19 +902,17 @@ struct WatchPage {
   }
 
   private loadLibrarySource(source: WatchSource): void {
+    const resume = source.last_position_ms !== null && source.last_position_ms !== undefined &&
+      source.last_position_ms > 0 ? Math.round(source.last_position_ms) : 0;
     const payload: LoadPayload = {
       source_wsid: source.wsid,
       source_url: source.url,
       source_title: source.title,
       source_kind: source.kind,
-      position_ms: 0
+      position_ms: resume
     };
     if (this.socket !== null) {
       this.socket.sendFrame('LOAD', payload);
-      if (source.last_position_ms !== null && source.last_position_ms !== undefined && source.last_position_ms > 0) {
-        const seekPayload: PositionPayload = { position_ms: source.last_position_ms };
-        this.socket.sendFrame('SEEK', seekPayload);
-      }
     }
     this.message = `正在载入《${source.title}》`;
     setTimeout(() => {
@@ -1261,7 +1280,7 @@ struct WatchPage {
           .fontSize(11)
           .fontColor($r('app.color.love_secondary'))
           .layoutWeight(1)
-        Button(this.playing ? '暂停' : '播放', { type: ButtonType.Capsule })
+        Button(this.playing ? '暂停' : (this.ended ? '重播' : '播放'), { type: ButtonType.Capsule })
           .fontSize(13)
           .fontColor(Color.White)
           .height(38)
@@ -1384,12 +1403,25 @@ struct WatchPage {
           })
       }
       .width('100%')
-      if (this.sources.length === 0) {
+      if (this.sources.length === 0 && this.sourcesError.length > 0) {
+        LoveErrorBanner({ message: this.sourcesError })
+        Button('重试加载片库', { type: ButtonType.Capsule })
+          .fontSize(12)
+          .fontColor($r('app.color.love_primary'))
+          .height(32)
+          .backgroundColor('#1FB44A6F')
+          .onClick(() => {
+            this.loadSources();
+          })
+      } else if (this.sources.length === 0) {
         Text('片库为空，上传视频或添加链接开始一起看。')
           .fontSize(13)
           .fontColor($r('app.color.love_secondary'))
           .width('100%')
       } else {
+        if (this.sourcesError.length > 0) {
+          LoveErrorBanner({ message: this.sourcesError })
+        }
         ForEach(this.sources, (source: WatchSource) => {
           LoveSoftCard() {
             Row({ space: 8 }) {

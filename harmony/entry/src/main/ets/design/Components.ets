@@ -507,14 +507,14 @@ export struct LovePrimaryButton {
           LoadingProgress()
             .width(20)
             .height(20)
-            .color(Color.White)
+            .color($r('app.color.love_on_gradient'))
         } else if (this.icon.length > 0) {
-          AppIcon({ name: this.icon, iconSize: 18, color: Color.White, strokeWidth: 2 })
+          AppIcon({ name: this.icon, iconSize: 18, color: $r('app.color.love_on_gradient'), strokeWidth: 2 })
         }
         Text(this.title)
           .fontSize(16)
           .fontWeight(FontWeight.Medium)
-          .fontColor(Color.White)
+          .fontColor($r('app.color.love_on_gradient'))
       }
       .justifyContent(FlexAlign.Center)
       .width('100%')
@@ -592,11 +592,11 @@ export struct LoveFab {
   build() {
     Button({ type: ButtonType.Capsule, stateEffect: true }) {
       Row({ space: 6 }) {
-        AppIcon({ name: this.icon, iconSize: 16, color: Color.White, strokeWidth: 2.2 })
+        AppIcon({ name: this.icon, iconSize: 16, color: $r('app.color.love_on_gradient'), strokeWidth: 2.2 })
         Text(this.title)
           .fontSize(14)
           .fontWeight(FontWeight.Medium)
-          .fontColor(Color.White)
+          .fontColor($r('app.color.love_on_gradient'))
       }
       .justifyContent(FlexAlign.Center)
       .height(46)
@@ -1082,7 +1082,7 @@ export struct StatusChip {
     Text(this.label)
       .fontSize(13)
       .fontWeight(this.active ? FontWeight.Medium : FontWeight.Regular)
-      .fontColor(this.active ? Color.White : $r('app.color.love_secondary'))
+      .fontColor(this.active ? $r('app.color.love_on_primary') : $r('app.color.love_secondary'))
       .padding({ left: 14, right: 14, top: 8, bottom: 8 })
       .backgroundColor(this.active ? $r('app.color.love_primary') : $r('app.color.love_surface'))
       .border({ width: 1, color: this.active ? $r('app.color.love_primary') : $r('app.color.love_outline') })
