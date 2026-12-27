@@ -2014,7 +2014,7 @@ class ChatIdempotencyLookupRegressionTests(DatabaseTestCase):
             sender_id=sender.id,
             content="scheduled",
             visible_at=explicit,
-            released_at=now,
+            released_at=explicit,
             client_idempotency_key="legacy-released-sched",
             client_request_fingerprint=None,
             created_at=now,
