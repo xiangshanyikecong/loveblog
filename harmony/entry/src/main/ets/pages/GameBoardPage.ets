@@ -26,6 +26,7 @@ import {
   GameState
 } from '../core/Format';
 import {
+  AppIcon,
   LoveErrorView,
   LoveLoadingView,
   LovePill,
@@ -378,15 +379,6 @@ struct GameBoardPage {
     if (this.game === 'memory') return '记忆翻牌';
     if (this.game === 'linklink') return '连连看';
     return this.game;
-  }
-
-  private gameEmoji(): string {
-    if (this.game === 'gomoku') return '⚫';
-    if (this.game === 'tictactoe') return '❌';
-    if (this.game === 'reversi') return '🔵';
-    if (this.game === 'memory') return '🃏';
-    if (this.game === 'linklink') return '🧩';
-    return '🎮';
   }
 
   private cols(): number {
@@ -1042,8 +1034,7 @@ struct GameBoardPage {
     } else if (this.phase() === 'waiting') {
       LoveSoftCard() {
         Row({ space: 8 }) {
-          Text('⏳')
-            .fontSize(20)
+          AppIcon({ name: 'hourglass', iconSize: 20, color: $r('app.color.love_primary'), strokeWidth: 1.8 })
           Text('等待对方加入对局…')
             .fontSize(14)
             .fontColor($r('app.color.love_secondary'))
@@ -1064,17 +1055,17 @@ struct GameBoardPage {
       Scroll() {
         Row({ space: 8 }) {
           ForEach(EMOTES, (emote: string) => {
-            Text(emote)
-              .fontSize(19)
-              .width(38)
-              .height(38)
-              .textAlign(TextAlign.Center)
-              .backgroundColor($r('app.color.love_surface'))
-              .borderRadius(19)
-              .border({ width: 1, color: $r('app.color.love_outline') })
-              .onClick(() => {
-                this.sendEmote(emote);
-              })
+            Stack() {
+              AppIcon({ name: emote, iconSize: 20, color: $r('app.color.love_text'), strokeWidth: 1.8 })
+            }
+            .width(38)
+            .height(38)
+            .backgroundColor($r('app.color.love_surface'))
+            .borderRadius(19)
+            .border({ width: 1, color: $r('app.color.love_outline') })
+            .onClick(() => {
+              this.sendEmote(emote);
+            })
           }, (emote: string) => emote)
         }
       }
@@ -1124,7 +1115,7 @@ struct GameBoardPage {
   build() {
     Stack() {
       Column() {
-        PageHeader({ title: `${this.gameEmoji()} ${this.gameTitle()}` })
+        PageHeader({ title: this.gameTitle() })
         Scroll() {
           Column({ space: 12 }) {
             if (this.banner.length > 0) {
@@ -1137,13 +1128,12 @@ struct GameBoardPage {
                 .borderRadius(12)
             }
             if (this.emoteText.length > 0) {
-              Text(this.emoteText)
-                .fontSize(18)
-                .fontWeight(FontWeight.Medium)
-                .fontColor($r('app.color.love_text'))
-                .width('100%')
-                .textAlign(TextAlign.Center)
-                .padding(8)
+              Row() {
+                AppIcon({ name: this.emoteText, iconSize: 26, color: $r('app.color.love_primary'), strokeWidth: 1.8 })
+              }
+              .width('100%')
+              .justifyContent(FlexAlign.Center)
+              .padding(8)
             }
             if (this.loading) {
               LoveLoadingView()

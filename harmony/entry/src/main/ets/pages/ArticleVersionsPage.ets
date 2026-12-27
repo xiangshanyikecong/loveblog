@@ -98,7 +98,7 @@ struct ArticleVersionsPage {
           }
         })
       } else if (this.versions.length === 0) {
-        LoveEmptyState({ icon: '🕘', title: '暂无历史版本', message: '保存文章后会自动生成版本记录。' })
+        LoveEmptyState({ icon: 'history', title: '暂无历史版本', message: '保存文章后会自动生成版本记录。' })
       } else {
         Scroll() {
           Column({ space: 12 }) {

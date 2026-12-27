@@ -29,6 +29,8 @@ import {
   TodayQuestion
 } from '../core/Format';
 import {
+  AppIcon,
+  IconBadge,
   LoveErrorBanner,
   LoveErrorView,
   LoveLoadingView,
@@ -237,9 +239,15 @@ struct QuestionsPage {
           ForEach(this.aiCandidates, (candidate: string, index: number) => {
             Column() {
               LoveSoftCard() {
-                Text(`✨ ${candidate}`)
-                  .fontSize(14)
-                  .fontColor($r('app.color.love_text'))
+                Row({ space: 6 }) {
+                  AppIcon({ name: 'sparkles', iconSize: 15, color: $r('app.color.love_primary'), strokeWidth: 1.9 })
+                  Text(candidate)
+                    .fontSize(14)
+                    .fontColor($r('app.color.love_text'))
+                    .layoutWeight(1)
+                }
+                .alignItems(VerticalAlign.Top)
+                .width('100%')
                   .width('100%')
               }
             }
@@ -259,8 +267,7 @@ struct QuestionsPage {
   private createCard() {
     LoveSoftCard() {
       Column({ space: 12 }) {
-        Text('📮')
-          .fontSize(34)
+        IconBadge({ name: 'mail', tone: 'lavender', boxSize: 60, iconSize: 30 })
         Text('今天还没有问题')
           .fontSize(16)
           .fontWeight(FontWeight.Medium)
@@ -288,7 +295,8 @@ struct QuestionsPage {
         })
         if (this.aiSupported) {
           LoveSecondaryButton({
-            title: this.aiLoading ? 'AI 出题中…' : '✨ AI 出题',
+            title: this.aiLoading ? 'AI 出题中…' : 'AI 出题',
+            icon: 'sparkles',
             loading: this.aiLoading,
             onTap: () => {
               this.generateAi();
@@ -352,9 +360,13 @@ struct QuestionsPage {
                 .fontColor($r('app.color.love_text'))
                 .width('100%')
             } else {
-              Text('🔒 双方都回答后揭晓')
-                .fontSize(13)
-                .fontColor($r('app.color.love_secondary'))
+              Row({ space: 6 }) {
+                AppIcon({ name: 'lock', iconSize: 14, color: $r('app.color.love_secondary'), strokeWidth: 1.9 })
+                Text('双方都回答后揭晓')
+                  .fontSize(13)
+                  .fontColor($r('app.color.love_secondary'))
+              }
+              .alignItems(VerticalAlign.Center)
             }
           } else {
             Text('对方还没有回答')

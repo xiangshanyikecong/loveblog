@@ -22,6 +22,9 @@ import { Event, EventUpsert, Page } from '../core/Format';
 import { dateToYmd, ymdToDate } from '../core/Format';
 import { Format } from '../core/Format';
 import {
+  IconBadge,
+  LoveFab,
+  AppIcon,
   LoveEmptyState,
   LoveErrorBanner,
   LoveErrorView,
@@ -284,29 +287,40 @@ export struct EventsTab {
           })
         } else if (this.events.length === 0) {
           LoveEmptyState({
-            icon: '📅',
+            icon: 'calendar',
             title: '还没有纪念日',
             message: '记录你们的第一次见面、周年和每一个值得期待的日子。'
           })
         } else {
           ForEach(this.events, (event: Event) => {
             LoveSoftCard() {
-              Row({ space: 8 }) {
-                Column({ space: 5 }) {
+              Row({ space: 12 }) {
+                IconBadge({
+                  name: event.is_important ? 'star' : 'calendar',
+                  tone: event.is_important ? 'peach' : 'primary',
+                  boxSize: 42,
+                  iconSize: 20
+                })
+                Column({ space: 6 }) {
                   Row({ space: 6 }) {
                     Text(event.title)
                       .fontSize(15)
                       .fontWeight(FontWeight.Medium)
                       .fontColor($r('app.color.love_text'))
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
                     if (event.is_important) {
-                      Text('★')
-                        .fontSize(12)
-                        .fontColor($r('app.color.love_peach'))
+                      AppIcon({ name: 'star', iconSize: 13, color: $r('app.color.love_peach'), strokeWidth: 1.8, filled: true })
                     }
                   }
-                  Text(event.date)
-                    .fontSize(12)
-                    .fontColor($r('app.color.love_secondary'))
+                  .alignItems(VerticalAlign.Center)
+                  Row({ space: 6 }) {
+                    AppIcon({ name: 'calendar', iconSize: 12, color: $r('app.color.love_secondary'), strokeWidth: 1.9 })
+                    Text(event.date)
+                      .fontSize(12)
+                      .fontColor($r('app.color.love_secondary'))
+                  }
+                  .alignItems(VerticalAlign.Center)
                   LovePill({
                     text: event.type === 'Anniversary' ? '纪念日' : '倒计时',
                     tone: 'lavender'
@@ -318,22 +332,27 @@ export struct EventsTab {
                   this.openEditor(event);
                 })
 
-                Column({ space: 8 }) {
+                Column({ space: 10 }) {
                   if (event.next_occurrence_days !== null && event.next_occurrence_days !== undefined) {
-                    Text(event.next_occurrence_days === 0 ? '就是今天' : `${event.next_occurrence_days} 天后`)
-                      .fontSize(13)
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor($r('app.color.love_primary'))
-                  }
-                  Text('删除')
-                    .fontSize(12)
-                    .fontColor($r('app.color.love_rose'))
-                    .onClick(() => {
-                      this.remove(event);
+                    LovePill({
+                      text: event.next_occurrence_days === 0 ? '就是今天' : `${event.next_occurrence_days} 天后`,
+                      tone: 'primary'
                     })
+                  }
+                  Stack() {
+                    AppIcon({ name: 'trash', iconSize: 15, color: $r('app.color.love_rose'), strokeWidth: 1.9 })
+                  }
+                  .width(32)
+                  .height(32)
+                  .borderRadius(16)
+                  .backgroundColor($r('app.color.love_surface_muted'))
+                  .onClick(() => {
+                    this.remove(event);
+                  })
                 }
                 .alignItems(HorizontalAlign.End)
               }
+              .alignItems(VerticalAlign.Center)
               .width('100%')
             }
           }, (event: Event) => event.eid)
@@ -363,17 +382,12 @@ export struct EventsTab {
       .width('100%')
       .height('100%')
 
-      Button('＋ 添加纪念日', { type: ButtonType.Capsule })
-        .fontSize(14)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(Color.White)
-        .height(44)
-        .padding({ left: 18, right: 18 })
-        .backgroundColor($r('app.color.love_rose'))
-        .margin(20)
-        .onClick(() => {
+      LoveFab({
+        title: '添加纪念日',
+        onTap: () => {
           this.openEditor(null);
-        })
+          }
+      })
 
       if (this.showEditor) {
         this.editorSheet()

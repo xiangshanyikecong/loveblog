@@ -32,6 +32,7 @@ import {
 import { validPassword } from '../core/Format';
 import { Format } from '../core/Format';
 import {
+  AppIcon,
   CopyRow,
   LoveErrorBanner,
   LoveErrorView,
@@ -399,9 +400,7 @@ struct SecurityCenterPage {
           }
         } else {
           Row({ space: 6 }) {
-            Text('⚠')
-              .fontSize(16)
-              .fontColor($r('app.color.love_rose'))
+            AppIcon({ name: 'alert-triangle', iconSize: 16, color: $r('app.color.love_rose'), strokeWidth: 1.9 })
             Text('恢复码只显示这一次，请立即妥善保存。每个恢复码只能使用一次。')
               .fontSize(13)
               .fontColor($r('app.color.love_rose'))
@@ -589,9 +588,12 @@ struct SecurityCenterPage {
               LoveSectionTitle({ text: '两步验证（TOTP）' })
               if (this.totp !== null) {
                 Row({ space: 6 }) {
-                  Text(this.totp.enabled ? '🛡' : '🛡')
-                    .fontSize(16)
-                    .fontColor(this.totp.enabled ? $r('app.color.love_mint') : $r('app.color.love_secondary'))
+                  AppIcon({
+                    name: 'shield-check',
+                    iconSize: 16,
+                    color: this.totp.enabled ? $r('app.color.love_mint') : $r('app.color.love_secondary'),
+                    strokeWidth: 1.9
+                  })
                   Text(this.totp.enabled
                     ? `已启用 · 剩余恢复码 ${this.totp.recovery_codes_remaining} 个`
                     : '未启用两步验证')

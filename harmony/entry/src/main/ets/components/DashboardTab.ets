@@ -19,7 +19,16 @@ import { AppEnv } from '../app/AppEnv';
 import { ACTION_MESSAGE_CREATE, DataEvents, OutboxEvents } from '../app/AppEnv';
 import { Dashboard, Event, OnThisDay, OnThisDayYear } from '../core/Format';
 import { Format } from '../core/Format';
-import { LoveErrorView, LoveLoadingView, LovePill, LoveSectionTitle, LoveSoftCard, TopBar } from '../design/Components';
+import {
+  AppIcon,
+  IconBadge,
+  LoveErrorView,
+  LoveLoadingView,
+  LovePill,
+  LoveSectionTitle,
+  LoveSoftCard,
+  TopBar
+} from '../design/Components';
 
 @Component
 export struct DashboardTab {
@@ -191,73 +200,107 @@ export struct DashboardTab {
 
   @Builder
   private clockCard() {
-    Column({ space: 10 }) {
-      Text('♥ 我们的恋爱时钟')
-        .fontSize(15)
-        .fontWeight(FontWeight.Medium)
-        .fontColor('#E6FFFFFF')
-      Row({ space: 6 }) {
-        Text(`${this.clockDays}`)
-          .fontSize(52)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(Color.White)
-        Text('天')
-          .fontSize(17)
-          .fontColor('#E6FFFFFF')
-          .margin({ bottom: 10 })
-      }
-      .alignItems(VerticalAlign.Bottom)
-      Text(this.clockHms)
-        .fontSize(20)
-        .fontWeight(FontWeight.Medium)
-        .fontColor('#D9FFFFFF')
-        .padding({ left: 14, right: 14, top: 4, bottom: 4 })
+    Stack() {
+      Column()
+        .width(150)
+        .height(150)
+        .borderRadius(75)
+        .backgroundColor('#24FFFFFF')
+        .position({ x: '64%', y: -38 })
+      Column()
+        .width(90)
+        .height(90)
+        .borderRadius(45)
+        .backgroundColor('#1CFFFFFF')
+        .position({ x: '-8%', y: '72%' })
+      Column({ space: 10 }) {
+        Row({ space: 7 }) {
+          AppIcon({ name: 'heartbeat', iconSize: 16, color: '#F2FFFFFF', strokeWidth: 2 })
+          Text('我们的恋爱时钟')
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .fontColor('#F2FFFFFF')
+            .letterSpacing(0.4)
+        }
+        .alignItems(VerticalAlign.Center)
+        Row({ space: 6 }) {
+          Text(`${this.clockDays}`)
+            .fontSize(56)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(Color.White)
+          Text('天')
+            .fontSize(17)
+            .fontColor('#E6FFFFFF')
+            .margin({ bottom: 12 })
+        }
+        .alignItems(VerticalAlign.Bottom)
+        Row({ space: 6 }) {
+          AppIcon({ name: 'clock', iconSize: 13, color: '#E6FFFFFF', strokeWidth: 2 })
+          Text(this.clockHms)
+            .fontSize(18)
+            .fontWeight(FontWeight.Medium)
+            .fontColor('#F2FFFFFF')
+            .letterSpacing(0.6)
+        }
+        .alignItems(VerticalAlign.Center)
+        .padding({ left: 14, right: 16, top: 6, bottom: 6 })
         .backgroundColor('#33FFFFFF')
         .borderRadius(18)
+      }
+      .width('100%')
+      .padding({ top: 24, bottom: 24 })
+      .alignItems(HorizontalAlign.Center)
     }
     .width('100%')
-    .padding({ top: 24, bottom: 24 })
-    .alignItems(HorizontalAlign.Center)
-    .borderRadius(20)
+    .clip(true)
+    .borderRadius(24)
     .linearGradient({
       angle: 135,
       colors: [[$r('app.color.love_rose'), 0], [$r('app.color.love_peach'), 1]]
     })
-    .shadow({ radius: 12, color: '#4DFF5C8A', offsetX: 0, offsetY: 4 })
+    .shadow({ radius: 18, color: '#38F25C85', offsetX: 0, offsetY: 8 })
   }
 
   @Builder
-  private statCell(label: string, value: number) {
-    Column({ space: 4 }) {
+  private statCell(label: string, value: number, icon: string, tone: string) {
+    Column({ space: 7 }) {
+      IconBadge({ name: icon, tone: tone, boxSize: 32, iconSize: 16 })
       Text(`${value}`)
-        .fontSize(17)
+        .fontSize(18)
         .fontWeight(FontWeight.Bold)
-        .fontColor($r('app.color.love_primary'))
+        .fontColor($r('app.color.love_text'))
       Text(label)
         .fontSize(11)
         .fontColor($r('app.color.love_secondary'))
     }
     .layoutWeight(1)
-    .padding({ top: 10, bottom: 10 })
+    .padding({ top: 12, bottom: 12 })
     .backgroundColor($r('app.color.love_background'))
-    .borderRadius(14)
+    .borderRadius(16)
+    .border({ width: 1, color: $r('app.color.love_outline') })
   }
 
   @Builder
   private pageContent() {
     Scroll() {
       Column({ space: 16 }) {
-        Column({ space: 6 }) {
-          Text('欢迎回到我们的小屋')
-            .fontSize(22)
-            .fontWeight(FontWeight.Bold)
-            .fontColor($r('app.color.love_text'))
-          Text('记录属于两个人的每一天')
-            .fontSize(13)
-            .fontColor($r('app.color.love_secondary'))
+        Row({ space: 12 }) {
+          Column({ space: 5 }) {
+            Text('欢迎回到我们的小屋')
+              .fontSize(22)
+              .fontWeight(FontWeight.Bold)
+              .fontColor($r('app.color.love_text'))
+            Text('记录属于两个人的每一天')
+              .fontSize(13)
+              .fontColor($r('app.color.love_secondary'))
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+          IconBadge({ name: 'heart', tone: 'rose', boxSize: 46, iconSize: 22, filled: true })
         }
+        .alignItems(VerticalAlign.Center)
         .width('100%')
-        .padding({ top: 8 })
+        .padding({ top: 6 })
 
         if (this.loading) {
           LoveLoadingView()
@@ -274,52 +317,76 @@ export struct DashboardTab {
           LoveSoftCard() {
             LoveSectionTitle({ text: '内容统计' })
             Row({ space: 8 }) {
-              this.statCell('文章', this.dashboard.stats.article_count)
-              this.statCell('相册', this.dashboard.stats.album_count)
-              this.statCell('纪念日', this.dashboard.stats.event_count)
-              this.statCell('留言', this.dashboard.stats.message_count)
+              this.statCell('文章', this.dashboard.stats.article_count, 'article', 'primary')
+              this.statCell('相册', this.dashboard.stats.album_count, 'image', 'lavender')
+              this.statCell('纪念日', this.dashboard.stats.event_count, 'calendar', 'peach')
+              this.statCell('留言', this.dashboard.stats.message_count, 'message', 'mint')
             }
             .width('100%')
+            .margin({ top: 12 })
           }
 
           if (this.onThisDay !== null && this.onThisDay.years.length > 0) {
             LoveSoftCard() {
-              LoveSectionTitle({ text: '那年今日' })
-              ForEach(this.buildYears(), (year: OnThisDayYearView) => {
-                Column({ space: 6 }) {
-                  Text(`${year.year} 年`)
-                    .fontSize(15)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor($r('app.color.love_primary'))
-                  ForEach(year.articleTitles, (title: string, index: number) => {
-                    Text(`· 文章：${title}`)
-                      .fontSize(13)
-                      .fontColor($r('app.color.love_text'))
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  }, (title: string, index: number) => `article-${index}-${title}`)
-                  ForEach(year.albumTitles, (title: string, index: number) => {
-                    Text(`· 相册：${title}`)
-                      .fontSize(13)
-                      .fontColor($r('app.color.love_text'))
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  }, (title: string, index: number) => `album-${index}-${title}`)
-                  ForEach(year.songTitles, (name: string, index: number) => {
-                    Text(`· 歌曲：${name}`)
-                      .fontSize(13)
-                      .fontColor($r('app.color.love_text'))
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  }, (name: string, index: number) => `song-${index}-${name}`)
-                }
-                .alignItems(HorizontalAlign.Start)
-                .width('100%')
-                .padding({ top: 4 })
-              }, (year: OnThisDayYearView) => `${year.year}`)
+              Row({ space: 10 }) {
+                IconBadge({ name: 'history', tone: 'lavender', boxSize: 30, iconSize: 16 })
+                LoveSectionTitle({ text: '那年今日' })
+              }
+              .width('100%')
+              Column({ space: 14 }) {
+                ForEach(this.buildYears(), (year: OnThisDayYearView) => {
+                  Column({ space: 7 }) {
+                    Text(`${year.year} 年`)
+                      .fontSize(14)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor($r('app.color.love_primary'))
+                    ForEach(year.articleTitles, (title: string, index: number) => {
+                      Row({ space: 7 }) {
+                        AppIcon({ name: 'article', iconSize: 14, color: $r('app.color.love_secondary'), strokeWidth: 1.8 })
+                        Text(title)
+                          .fontSize(13)
+                          .fontColor($r('app.color.love_text'))
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                          .layoutWeight(1)
+                      }
+                      .width('100%')
+                    }, (title: string, index: number) => `article-${index}-${title}`)
+                    ForEach(year.albumTitles, (title: string, index: number) => {
+                      Row({ space: 7 }) {
+                        AppIcon({ name: 'image', iconSize: 14, color: $r('app.color.love_secondary'), strokeWidth: 1.8 })
+                        Text(title)
+                          .fontSize(13)
+                          .fontColor($r('app.color.love_text'))
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                          .layoutWeight(1)
+                      }
+                      .width('100%')
+                    }, (title: string, index: number) => `album-${index}-${title}`)
+                    ForEach(year.songTitles, (name: string, index: number) => {
+                      Row({ space: 7 }) {
+                        AppIcon({ name: 'music', iconSize: 14, color: $r('app.color.love_secondary'), strokeWidth: 1.8 })
+                        Text(name)
+                          .fontSize(13)
+                          .fontColor($r('app.color.love_text'))
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                          .layoutWeight(1)
+                      }
+                      .width('100%')
+                    }, (name: string, index: number) => `song-${index}-${name}`)
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .width('100%')
+                }, (year: OnThisDayYearView) => `${year.year}`)
+              }
+              .width('100%')
+              .margin({ top: 12 })
               Text(`共 ${this.onThisDay.totals.articles} 篇文章 · ${this.onThisDay.totals.albums} 个相册 · ${this.onThisDay.totals.songs} 首歌`)
                 .fontSize(11)
                 .fontColor($r('app.color.love_secondary'))
+                .margin({ top: 10 })
             }
           }
 
@@ -327,26 +394,34 @@ export struct DashboardTab {
             LoveSectionTitle({ text: '近期纪念日' })
             if (this.dashboard.recent_events.length === 0) {
               LoveSoftCard() {
-                Text('还没有纪念日，去「纪念日」页添加你们的第一个重要日子吧。')
-                  .fontSize(13)
-                  .fontColor($r('app.color.love_secondary'))
+                Row({ space: 10 }) {
+                  IconBadge({ name: 'calendar', tone: 'secondary', boxSize: 34, iconSize: 17 })
+                  Text('还没有纪念日，去「纪念日」页添加你们的第一个重要日子吧。')
+                    .fontSize(13)
+                    .fontColor($r('app.color.love_secondary'))
+                    .lineHeight(20)
+                    .layoutWeight(1)
+                }
+                .width('100%')
               }
             } else {
               ForEach(this.buildEvents(), (event: DashboardEventView) => {
                 LoveSoftCard() {
-                  Row({ space: 8 }) {
+                  Row({ space: 12 }) {
+                    IconBadge({ name: 'calendar', tone: event.important ? 'peach' : 'primary', boxSize: 38, iconSize: 18 })
                     Column({ space: 4 }) {
                       Row({ space: 6 }) {
                         Text(event.title)
                           .fontSize(15)
                           .fontWeight(FontWeight.Medium)
                           .fontColor($r('app.color.love_text'))
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
                         if (event.important) {
-                          Text('★')
-                            .fontSize(12)
-                            .fontColor($r('app.color.love_peach'))
+                          AppIcon({ name: 'star', iconSize: 13, color: $r('app.color.love_peach'), strokeWidth: 1.8, filled: true })
                         }
                       }
+                      .alignItems(VerticalAlign.Center)
                       Text(event.date)
                         .fontSize(12)
                         .fontColor($r('app.color.love_secondary'))
@@ -357,6 +432,7 @@ export struct DashboardTab {
                       LovePill({ text: event.daysText, tone: 'primary' })
                     }
                   }
+                  .alignItems(VerticalAlign.Center)
                   .width('100%')
                 }
               }, (event: DashboardEventView) => event.id)

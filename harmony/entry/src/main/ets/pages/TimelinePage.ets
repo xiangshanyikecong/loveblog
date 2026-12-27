@@ -31,6 +31,8 @@ import {
 } from '../core/Format';
 import { Format } from '../core/Format';
 import {
+  LoveFab,
+  AppIcon,
   LoveEmptyState,
   LoveErrorBanner,
   LoveErrorView,
@@ -116,14 +118,19 @@ struct MomentCard {
         }
         if (this.moment.audio_url !== null && this.moment.audio_url !== undefined) {
           LovePill({
-            text: `🎙 语音 ${this.moment.audio_duration_sec ?? 0} 秒`,
+            text: `语音 ${this.moment.audio_duration_sec ?? 0} 秒`,
+            icon: 'mic',
             tone: 'peach'
           })
         }
         if (this.moment.location !== null && this.moment.location !== undefined && this.moment.location.length > 0) {
-          Text(`📍 ${this.moment.location}`)
-            .fontSize(12)
-            .fontColor($r('app.color.love_secondary'))
+          Row({ space: 4 }) {
+            AppIcon({ name: 'map-pin', iconSize: 12, color: $r('app.color.love_secondary'), strokeWidth: 1.9 })
+            Text(this.moment.location)
+              .fontSize(12)
+              .fontColor($r('app.color.love_secondary'))
+          }
+          .alignItems(VerticalAlign.Center)
         }
         if (this.moment.tags.length > 0) {
           Text(this.moment.tags.map((tag: string): string => `#${tag}`).join('  '))
@@ -470,7 +477,7 @@ struct TimelinePage {
     }) {
       Column({ space: 12 }) {
         if (this.commentTarget === null || this.commentTarget.comments.length === 0) {
-          LoveEmptyState({ icon: '💬', title: '还没有评论', message: '说点什么吧。' })
+          LoveEmptyState({ icon: 'message', title: '还没有评论', message: '说点什么吧。' })
         } else {
           ForEach(this.commentTarget.comments, (comment: CommentNode) => {
             Column({ space: 6 }) {
@@ -560,7 +567,7 @@ struct TimelinePage {
           }
         })
         Row({ space: 10 }) {
-          Button(this.uploading ? '上传中…' : '＋ 添加图片', { type: ButtonType.Capsule })
+          Button(this.uploading ? '上传中…' : '添加图片', { type: ButtonType.Capsule })
             .fontSize(13)
             .fontColor($r('app.color.love_primary'))
             .backgroundColor('#1FB44A6F')
@@ -581,17 +588,16 @@ struct TimelinePage {
                   LoveImage({ path: path, imageRadius: 10 })
                     .width(84)
                     .height(84)
-                  Text('✕')
-                    .fontSize(12)
-                    .fontColor(Color.White)
-                    .width(22)
-                    .height(22)
-                    .textAlign(TextAlign.Center)
-                    .borderRadius(11)
-                    .backgroundColor('#99000000')
-                    .onClick(() => {
-                      this.removeDraftMedia(index);
-                    })
+                  Stack() {
+                    AppIcon({ name: 'close', iconSize: 11, color: Color.White, strokeWidth: 2.4 })
+                  }
+                  .width(22)
+                  .height(22)
+                  .borderRadius(11)
+                  .backgroundColor('#99000000')
+                  .onClick(() => {
+                    this.removeDraftMedia(index);
+                  })
                 }
               }, (path: string, index: number) => `${index}-${path}`)
             }
@@ -642,7 +648,7 @@ struct TimelinePage {
               }
             })
           } else if (this.moments.length === 0) {
-            LoveEmptyState({ icon: '✨', title: '还没有动态', message: '记录第一条此刻的心情吧。' })
+            LoveEmptyState({ icon: 'sparkles', title: '还没有动态', message: '记录第一条此刻的心情吧。' })
           } else {
             ForEach(this.moments, (moment: Moment) => {
               MomentCard({
@@ -669,7 +675,7 @@ struct TimelinePage {
               }
             })
           } else if (this.memories.length === 0) {
-            LoveEmptyState({ icon: '🕰', title: '还没有往期回忆', message: '过去的今天留下的记录会出现在这里。' })
+            LoveEmptyState({ icon: 'history', title: '还没有往期回忆', message: '过去的今天留下的记录会出现在这里。' })
           } else {
             ForEach(this.memories, (moment: Moment) => {
               MomentCard({
@@ -721,17 +727,12 @@ struct TimelinePage {
       .width('100%')
       .height('100%')
 
-      Button('＋ 发布动态', { type: ButtonType.Capsule })
-        .fontSize(14)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(Color.White)
-        .height(44)
-        .padding({ left: 18, right: 18 })
-        .backgroundColor($r('app.color.love_rose'))
-        .margin(20)
-        .onClick(() => {
+      LoveFab({
+        title: '发布动态',
+        onTap: () => {
           this.openComposer();
-        })
+          }
+      })
 
       if (this.showComposer) {
         this.composerSheet()

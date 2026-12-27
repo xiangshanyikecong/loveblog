@@ -316,7 +316,7 @@ struct BoardMessagesPage {
         }
       })
     } else if (this.messages.length === 0) {
-      LoveEmptyState({ icon: '💬', title: '还没有留言', message: '留下第一句话吧。' })
+      LoveEmptyState({ icon: 'message', title: '还没有留言', message: '留下第一句话吧。' })
     } else {
       Scroll() {
         Column({ space: 10 }) {

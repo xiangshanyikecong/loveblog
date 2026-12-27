@@ -30,6 +30,7 @@ import {
 import { ArticleDetailParam } from '../core/Format';
 import { Format } from '../core/Format';
 import {
+  AppIcon,
   LoveEmptyState,
   LoveErrorView,
   LoveLoadingView,
@@ -174,13 +175,13 @@ struct SearchPage {
           })
         } else if (!this.searched) {
           LoveEmptyState({
-            icon: '🔍',
+            icon: 'search',
             title: this.mode === 1 ? '输入关键词，进行语义搜索' : '搜索你们的记录',
             message: this.mode === 1 ? '基于 AI 向量召回相关文章片段。' : '支持文章、相册、纪念日、动态与留言。'
           })
         } else if (this.mode === 1) {
           if (this.semantic.length === 0) {
-            LoveEmptyState({ icon: '🔍', title: '没有找到相关内容', message: '换个说法再试试。' })
+            LoveEmptyState({ icon: 'search', title: '没有找到相关内容', message: '换个说法再试试。' })
           } else {
             Text(`AI 索引文章数：${this.indexedCount}`)
               .fontSize(12)
@@ -216,7 +217,7 @@ struct SearchPage {
             }, (item: SemanticResultView) => item.aid)
           }
         } else if (this.results.length === 0) {
-          LoveEmptyState({ icon: '🔍', title: '没有找到相关内容', message: '换个关键词再试试。' })
+          LoveEmptyState({ icon: 'search', title: '没有找到相关内容', message: '换个关键词再试试。' })
         } else {
           Text(`共找到 ${this.total} 条结果`)
             .fontSize(12)
@@ -236,7 +237,7 @@ struct SearchPage {
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
                     .layoutWeight(1)
                   if (item.is_encrypted) {
-                    LovePill({ text: '🔒', tone: 'rose' })
+                    LovePill({ text: '', icon: 'lock', tone: 'rose' })
                   }
                 }
                 .width('100%')
@@ -287,15 +288,14 @@ struct SearchPage {
             this.query = value;
           })
         if (this.query.length > 0) {
-          Text('✕')
-            .fontSize(14)
-            .fontColor($r('app.color.love_secondary'))
-            .width(30)
-            .height(40)
-            .textAlign(TextAlign.Center)
-            .onClick(() => {
-              this.resetSearch();
-            })
+          Stack() {
+            AppIcon({ name: 'close', iconSize: 14, color: $r('app.color.love_secondary'), strokeWidth: 2.1 })
+          }
+          .width(30)
+          .height(40)
+          .onClick(() => {
+            this.resetSearch();
+          })
         }
         Button('搜索', { type: ButtonType.Capsule })
           .fontSize(14)

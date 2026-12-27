@@ -21,6 +21,7 @@ import { QueryParam } from '../net/ApiClient';
 import { GameMatch, MatchList, PlayerStat } from '../core/Format';
 import { Format } from '../core/Format';
 import {
+  IconBadge,
   LoveErrorView,
   LoveLoadingView,
   LovePill,
@@ -37,12 +38,12 @@ interface GameDefinition {
 }
 
 const GAME_DEFINITIONS: GameDefinition[] = [
-  { key: 'gomoku', label: '五子棋', emoji: '⚫', endpoint: '/cottage/games/gomoku/matches' },
-  { key: 'tictactoe', label: '井字棋', emoji: '❌', endpoint: '/cottage/games/tictactoe/matches' },
-  { key: 'reversi', label: '黑白棋', emoji: '🔵', endpoint: '/cottage/games/reversi/matches' },
-  { key: 'memory', label: '记忆翻牌', emoji: '🃏', endpoint: '/cottage/games/memory/matches' },
-  { key: 'linklink', label: '连连看', emoji: '🧩', endpoint: '/cottage/games/linklink/matches' },
-  { key: 'draw', label: '你画我猜', emoji: '🖌️', endpoint: '/cottage/draw/matches' }
+  { key: 'gomoku', label: '五子棋', emoji: 'circle', endpoint: '/cottage/games/gomoku/matches' },
+  { key: 'tictactoe', label: '井字棋', emoji: 'x-circle', endpoint: '/cottage/games/tictactoe/matches' },
+  { key: 'reversi', label: '黑白棋', emoji: 'circle', endpoint: '/cottage/games/reversi/matches' },
+  { key: 'memory', label: '记忆翻牌', emoji: 'cards', endpoint: '/cottage/games/memory/matches' },
+  { key: 'linklink', label: '连连看', emoji: 'puzzle', endpoint: '/cottage/games/linklink/matches' },
+  { key: 'draw', label: '你画我猜', emoji: 'brush', endpoint: '/cottage/draw/matches' }
 ];
 
 class GameStatsGroup {
@@ -98,6 +99,15 @@ struct GameStatsPage {
     }
   }
 
+  private groupTone(key: string): string {
+    if (key === 'gomoku') return 'primary';
+    if (key === 'tictactoe') return 'lavender';
+    if (key === 'reversi') return 'mint';
+    if (key === 'memory') return 'peach';
+    if (key === 'linklink') return 'mint';
+    return 'primary';
+  }
+
   private endReasonLabel(reason: string | null | undefined): string {
     if (reason === 'five') return '五子连珠';
     if (reason === 'draw') return '平局';
@@ -131,9 +141,8 @@ struct GameStatsPage {
   private groupCard(group: GameStatsGroup) {
     LoveSoftCard() {
       Column({ space: 8 }) {
-        Row({ space: 8 }) {
-          Text(group.emoji)
-            .fontSize(20)
+        Row({ space: 10 }) {
+          IconBadge({ name: group.emoji, tone: this.groupTone(group.key), boxSize: 36, iconSize: 18 })
           Text(group.label)
             .fontSize(15)
             .fontWeight(FontWeight.Medium)

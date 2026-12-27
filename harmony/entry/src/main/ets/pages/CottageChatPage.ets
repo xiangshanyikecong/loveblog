@@ -36,6 +36,7 @@ import {
 import { Format } from '../core/Format';
 import { isoFromLocalDateTime, timeString } from '../core/Format';
 import {
+  AppIcon,
   LoveEmptyState,
   LoveErrorBanner,
   LoveErrorView,
@@ -496,7 +497,7 @@ struct CottageChatPage {
     }
     if (message.is_encrypted) {
       if (this.e2eeStatus !== 'unlocked' || this.chatKey === null) {
-        return '🔒 已加密，解锁后查看';
+        return '已加密，解锁后查看';
       }
       const plain = this.decrypted.get(message.mid);
       if (plain !== undefined) {
@@ -905,22 +906,33 @@ struct CottageChatPage {
   }
 
   private e2eeLabel(): string {
-    if (this.e2eeStatus === 'off') return '🔓 设置加密';
-    if (this.e2eeStatus === 'locked') return '🔒 解锁';
-    if (this.e2eeStatus === 'unlocked') return '🔐 已解锁';
-    return '⏳ 加密状态';
+    if (this.e2eeStatus === 'off') return '设置加密';
+    if (this.e2eeStatus === 'locked') return '解锁';
+    if (this.e2eeStatus === 'unlocked') return '已解锁';
+    return '加密状态';
+  }
+
+  private e2eeIcon(): string {
+    if (this.e2eeStatus === 'off') return 'lock-open';
+    if (this.e2eeStatus === 'locked') return 'lock';
+    if (this.e2eeStatus === 'unlocked') return 'vault';
+    return 'hourglass';
   }
 
   @Builder
   private headerAction() {
-    Text(this.e2eeLabel())
-      .fontSize(13)
-      .fontWeight(FontWeight.Medium)
-      .fontColor($r('app.color.love_primary'))
-      .padding(6)
-      .onClick(() => {
-        this.openKeySheet();
-      })
+    Row({ space: 4 }) {
+      AppIcon({ name: this.e2eeIcon(), iconSize: 14, color: $r('app.color.love_primary'), strokeWidth: 1.9 })
+      Text(this.e2eeLabel())
+        .fontSize(13)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.love_primary'))
+    }
+    .alignItems(VerticalAlign.Center)
+    .padding(6)
+    .onClick(() => {
+      this.openKeySheet();
+    })
   }
 
   @Builder
@@ -1070,9 +1082,31 @@ struct CottageChatPage {
         }
         .alignItems(HorizontalAlign.Start)
       } else if (message.type === 'voice') {
-        Text(`🎙 语音 ${message.audio_duration_sec ?? 0}″`)
-          .fontSize(14)
-          .fontColor(message.sender_uid === this.selfUid ? Color.White : $r('app.color.love_text'))
+        Row({ space: 5 }) {
+          AppIcon({
+            name: 'mic',
+            iconSize: 15,
+            color: message.sender_uid === this.selfUid ? Color.White : $r('app.color.love_text'),
+            strokeWidth: 1.9
+          })
+          Text(`语音 ${message.audio_duration_sec ?? 0}″`)
+            .fontSize(14)
+            .fontColor(message.sender_uid === this.selfUid ? Color.White : $r('app.color.love_text'))
+        }
+        .alignItems(VerticalAlign.Center)
+      } else if (message.is_encrypted && (this.e2eeStatus !== 'unlocked' || this.chatKey === null)) {
+        Row({ space: 5 }) {
+          AppIcon({
+            name: 'lock',
+            iconSize: 14,
+            color: message.sender_uid === this.selfUid ? '#E6FFFFFF' : $r('app.color.love_secondary'),
+            strokeWidth: 1.9
+          })
+          Text(this.displayText(message))
+            .fontSize(15)
+            .fontColor(message.sender_uid === this.selfUid ? Color.White : $r('app.color.love_text'))
+        }
+        .alignItems(VerticalAlign.Center)
       } else {
         Text(this.displayText(message))
           .fontSize(15)
@@ -1085,9 +1119,13 @@ struct CottageChatPage {
       }
       Row({ space: 4 }) {
         if (message.is_favorite) {
-          Text('★')
-            .fontSize(10)
-            .fontColor(message.sender_uid === this.selfUid ? '#E6FFFFFF' : $r('app.color.love_peach'))
+          AppIcon({
+            name: 'star',
+            iconSize: 10,
+            color: message.sender_uid === this.selfUid ? '#E6FFFFFF' : $r('app.color.love_peach'),
+            strokeWidth: 1.8,
+            filled: true
+          })
         }
         Text(Format.formatDateTime(Format.parseServerDate(message.created_at) ?? Date.now()))
           .fontSize(10)
@@ -1154,7 +1192,7 @@ struct CottageChatPage {
             }
           })
         } else if (this.messages.length === 0) {
-          LoveEmptyState({ icon: '💬', title: '还没有悄悄话', message: '说第一句悄悄话吧。' })
+          LoveEmptyState({ icon: 'message', title: '还没有悄悄话', message: '说第一句悄悄话吧。' })
         } else {
           ForEach(this.messages, (message: ChatMessage) => {
             Row() {
@@ -1223,10 +1261,14 @@ struct CottageChatPage {
         Column({ space: 6 }) {
           if (this.futureLabel.length > 0) {
             Row({ space: 6 }) {
-              Text(`⏰ 将于 ${this.futureLabel} 可见`)
-                .fontSize(12)
-                .fontColor($r('app.color.love_primary'))
-                .layoutWeight(1)
+              Row({ space: 5 }) {
+                AppIcon({ name: 'alarm', iconSize: 14, color: $r('app.color.love_primary'), strokeWidth: 1.9 })
+                Text(`将于 ${this.futureLabel} 可见`)
+                  .fontSize(12)
+                  .fontColor($r('app.color.love_primary'))
+              }
+              .alignItems(VerticalAlign.Center)
+              .layoutWeight(1)
               Text('取消')
                 .fontSize(12)
                 .fontColor($r('app.color.love_secondary'))
@@ -1250,22 +1292,22 @@ struct CottageChatPage {
               .onChange((value: string) => {
                 this.inputChanged(value);
               })
-            Text('💓')
-              .fontSize(21)
-              .width(36)
-              .height(38)
-              .textAlign(TextAlign.Center)
-              .onClick(() => {
-                this.poke();
-              })
-            Text('⏰')
-              .fontSize(18)
-              .width(36)
-              .height(38)
-              .textAlign(TextAlign.Center)
-              .onClick(() => {
-                this.openScheduleSheet();
-              })
+            Stack() {
+              AppIcon({ name: 'heartbeat', iconSize: 21, color: $r('app.color.love_rose'), strokeWidth: 1.9 })
+            }
+            .width(36)
+            .height(38)
+            .onClick(() => {
+              this.poke();
+            })
+            Stack() {
+              AppIcon({ name: 'alarm', iconSize: 19, color: $r('app.color.love_primary'), strokeWidth: 1.9 })
+            }
+            .width(36)
+            .height(38)
+            .onClick(() => {
+              this.openScheduleSheet();
+            })
             Button(this.sending ? '…' : '发送', { type: ButtonType.Capsule })
               .fontSize(13)
               .fontColor(Color.White)

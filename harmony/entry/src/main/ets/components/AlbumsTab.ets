@@ -23,6 +23,8 @@ import { AlbumSummary, Page } from '../core/Format';
 import { AlbumDetailParam } from '../core/Format';
 import { Format } from '../core/Format';
 import {
+  LoveFab,
+  IconBadge,
   LoveEmptyState,
   LoveErrorView,
   LoveImage,
@@ -102,7 +104,7 @@ export struct AlbumsTab {
           })
         } else if (this.albums.length === 0) {
           LoveEmptyState({
-            icon: '🖼',
+            icon: 'image',
             title: '还没有相册',
             message: '创建第一个相册，收藏两个人的照片。'
           })
@@ -117,8 +119,7 @@ export struct AlbumsTab {
                     .height(170)
                 } else {
                   Column() {
-                    Text('🖼')
-                      .fontSize(40)
+                    IconBadge({ name: 'image', tone: 'lavender', boxSize: 56, iconSize: 28 })
                   }
                   .width('100%')
                   .height(170)
@@ -135,7 +136,7 @@ export struct AlbumsTab {
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
                     .layoutWeight(1)
                   if (album.is_encrypted) {
-                    LovePill({ text: '🔒 加密', tone: 'rose' })
+                    LovePill({ text: '加密', icon: 'lock', tone: 'rose' })
                   }
                   if (!album.is_public) {
                     LovePill({ text: '私密', tone: 'lavender' })
@@ -198,17 +199,12 @@ export struct AlbumsTab {
       .width('100%')
       .height('100%')
 
-      Button('＋ 新建相册', { type: ButtonType.Capsule })
-        .fontSize(14)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(Color.White)
-        .height(44)
-        .padding({ left: 18, right: 18 })
-        .backgroundColor($r('app.color.love_rose'))
-        .margin(20)
-        .onClick(() => {
+      LoveFab({
+        title: '新建相册',
+        onTap: () => {
           AppNav.push('pages/AlbumEditorPage');
-        })
+          }
+      })
     }
     .width('100%')
     .height('100%')

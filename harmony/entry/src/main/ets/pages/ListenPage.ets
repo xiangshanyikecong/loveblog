@@ -39,6 +39,7 @@ import {
   ToplistList
 } from '../core/Format';
 import {
+  AppIcon,
   LoveEmptyState,
   LoveErrorBanner,
   LoveErrorView,
@@ -1056,10 +1057,6 @@ struct ListenPage {
     return `同步 ${this.partners.length} 人`;
   }
 
-  private coverPlaceholder(): string {
-    return '🎵';
-  }
-
   @Builder
   private nowPlayingCard() {
     LoveSoftCard() {
@@ -1092,8 +1089,7 @@ struct ListenPage {
               .height(72)
           } else {
             Column() {
-              Text(this.coverPlaceholder())
-                .fontSize(30)
+              AppIcon({ name: 'music', iconSize: 30, color: $r('app.color.love_primary'), strokeWidth: 1.7 })
             }
             .width(72)
             .height(72)
@@ -1158,19 +1154,16 @@ struct ListenPage {
         .width('100%')
 
         Row({ space: 24 }) {
-          Text('⏮')
-            .fontSize(24)
-            .fontColor($r('app.color.love_text'))
-            .width(44)
-            .height(44)
-            .textAlign(TextAlign.Center)
-            .onClick(() => {
-              this.sendPrev();
-            })
+          Stack() {
+            AppIcon({ name: 'skip-back', iconSize: 23, color: $r('app.color.love_text'), strokeWidth: 1.9 })
+          }
+          .width(44)
+          .height(44)
+          .onClick(() => {
+            this.sendPrev();
+          })
           Column() {
-            Text(this.playing ? '⏸' : '▶')
-              .fontSize(26)
-              .fontColor(Color.White)
+            AppIcon({ name: this.playing ? 'pause' : 'play', iconSize: 25, color: Color.White, strokeWidth: 2.1, filled: !this.playing })
           }
           .width(56)
           .height(56)
@@ -1183,15 +1176,14 @@ struct ListenPage {
           .onClick(() => {
             this.togglePlayPause();
           })
-          Text('⏭')
-            .fontSize(24)
-            .fontColor($r('app.color.love_text'))
-            .width(44)
-            .height(44)
-            .textAlign(TextAlign.Center)
-            .onClick(() => {
-              this.sendNext();
-            })
+          Stack() {
+            AppIcon({ name: 'skip-forward', iconSize: 23, color: $r('app.color.love_text'), strokeWidth: 1.9 })
+          }
+          .width(44)
+          .height(44)
+          .onClick(() => {
+            this.sendNext();
+          })
         }
         .width('100%')
         .justifyContent(FlexAlign.Center)
@@ -1315,8 +1307,7 @@ struct ListenPage {
           .height(46)
       } else {
         Column() {
-          Text('🎵')
-            .fontSize(20)
+          AppIcon({ name: 'music', iconSize: 20, color: $r('app.color.love_secondary'), strokeWidth: 1.8 })
         }
         .width(46)
         .height(46)
@@ -1343,25 +1334,27 @@ struct ListenPage {
       .onClick(() => {
         this.playSong(song);
       })
-      Text('▶')
-        .fontSize(16)
-        .fontColor($r('app.color.love_primary'))
+      Stack() {
+        AppIcon({ name: 'play', iconSize: 16, color: $r('app.color.love_primary'), strokeWidth: 2, filled: true })
+      }
+      .width(32)
+      .height(32)
+      .borderRadius(16)
+      .backgroundColor($r('app.color.love_surface_muted'))
+      .onClick(() => {
+        this.playSong(song);
+      })
+      if (queueable) {
+        Stack() {
+          AppIcon({ name: 'plus', iconSize: 17, color: $r('app.color.love_primary'), strokeWidth: 2.1 })
+        }
         .width(32)
         .height(32)
-        .textAlign(TextAlign.Center)
+        .borderRadius(16)
+        .backgroundColor($r('app.color.love_surface_muted'))
         .onClick(() => {
-          this.playSong(song);
+          this.queueSong(song);
         })
-      if (queueable) {
-        Text('＋')
-          .fontSize(20)
-          .fontColor($r('app.color.love_primary'))
-          .width(32)
-          .height(32)
-          .textAlign(TextAlign.Center)
-          .onClick(() => {
-            this.queueSong(song);
-          })
       }
     }
     .width('100%')
@@ -1460,8 +1453,7 @@ struct ListenPage {
                 .height(48)
             } else {
               Column() {
-                Text('🎼')
-                  .fontSize(20)
+                AppIcon({ name: 'lyrics', iconSize: 20, color: $r('app.color.love_secondary'), strokeWidth: 1.8 })
               }
               .width(48)
               .height(48)

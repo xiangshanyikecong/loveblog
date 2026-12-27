@@ -28,6 +28,7 @@ import {
 import { AlbumDetailParam, AlbumEditorParam } from '../core/Format';
 import { Format } from '../core/Format';
 import {
+  AppIcon,
   LoveErrorView,
   LoveImage,
   LoveLoadingView,
@@ -166,8 +167,7 @@ struct AlbumDetailPage {
     Column() {
       if (this.isLocked(media)) {
         Column({ space: 6 }) {
-          Text('🔒')
-            .fontSize(30)
+          AppIcon({ name: 'lock', iconSize: 30, color: $r('app.color.love_rose'), strokeWidth: 1.7 })
           Text('加密内容不可见')
             .fontSize(12)
             .fontColor($r('app.color.love_secondary'))
@@ -185,8 +185,7 @@ struct AlbumDetailPage {
               .height(230)
           } else {
             Column({ space: 6 }) {
-              Text('🎬')
-                .fontSize(36)
+              AppIcon({ name: 'clapper', iconSize: 34, color: $r('app.color.love_secondary'), strokeWidth: 1.6 })
               Text('视频')
                 .fontSize(13)
                 .fontColor($r('app.color.love_secondary'))
@@ -197,14 +196,13 @@ struct AlbumDetailPage {
             .backgroundColor($r('app.color.love_background'))
             .borderRadius(14)
           }
-          Text('▶')
-            .fontSize(28)
-            .fontColor(Color.White)
-            .width(54)
-            .height(54)
-            .textAlign(TextAlign.Center)
-            .borderRadius(27)
-            .backgroundColor('#66000000')
+          Stack() {
+            AppIcon({ name: 'play', iconSize: 26, color: Color.White, strokeWidth: 1.8, filled: true })
+          }
+          .width(54)
+          .height(54)
+          .borderRadius(27)
+          .backgroundColor('#66000000')
         }
         .width('100%')
         .height(230)
@@ -245,7 +243,7 @@ struct AlbumDetailPage {
             Row({ space: 6 }) {
               LovePill({ text: `${this.detail.media_count} 项媒体`, tone: 'primary' })
               if (this.detail.is_encrypted) {
-                LovePill({ text: '🔒 加密', tone: 'rose' })
+                LovePill({ text: '加密', icon: 'lock', tone: 'rose' })
               }
               if (!this.detail.is_public) {
                 LovePill({ text: '私密', tone: 'lavender' })

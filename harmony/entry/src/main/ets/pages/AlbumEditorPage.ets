@@ -30,6 +30,7 @@ import {
 import { AlbumEditorParam } from '../core/Format';
 import { optionalTrim, parseTags } from '../core/Format';
 import {
+  AppIcon,
   LoveErrorBanner,
   LoveErrorView,
   LoveImage,
@@ -289,19 +290,18 @@ struct AlbumEditorPage {
                       LoveImage({ path: upload.url, imageRadius: 10 })
                         .width(84)
                         .height(84)
-                      Text('✕')
-                        .fontSize(12)
-                        .fontColor(Color.White)
-                        .width(22)
-                        .height(22)
-                        .textAlign(TextAlign.Center)
-                        .borderRadius(11)
-                        .backgroundColor('#99000000')
-                        .enabled(!this.saving)
-                        .onClick(() => {
-                          if (this.saving) {
-                            return;
-                          }
+                      Stack() {
+                        AppIcon({ name: 'close', iconSize: 11, color: Color.White, strokeWidth: 2.4 })
+                      }
+                      .width(22)
+                      .height(22)
+                      .borderRadius(11)
+                      .backgroundColor('#99000000')
+                      .enabled(!this.saving)
+                      .onClick(() => {
+                        if (this.saving) {
+                          return;
+                        }
                           this.removeUpload(index);
                         })
                     }

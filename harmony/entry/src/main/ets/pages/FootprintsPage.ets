@@ -24,6 +24,7 @@ import {
 } from '../core/Format';
 import { Format } from '../core/Format';
 import {
+  AppIcon,
   LoveEmptyState,
   LoveErrorView,
   LoveLoadingView,
@@ -57,12 +58,6 @@ struct FootprintsPage {
       this.loading = false;
       this.refreshing = false;
     }
-  }
-
-  private rankBadge(index: number): string {
-    if (index === 0) return '👑';
-    if (index <= 2) return '⭐';
-    return `${index + 1}`;
   }
 
   private dateRange(city: FootprintCity): string {
@@ -120,17 +115,31 @@ struct FootprintsPage {
           }
 
           if (this.data.cities.length === 0) {
-            LoveEmptyState({ icon: '🗺️', title: '还没有足迹', message: '报备并解析出城市后，这里会点亮你们的足迹。' })
+            LoveEmptyState({ icon: 'map', title: '还没有足迹', message: '报备并解析出城市后，这里会点亮你们的足迹。' })
           } else {
             LoveSoftCard() {
               Column({ space: 8 }) {
                 LoveSectionTitle({ text: '城市足迹榜' })
                 ForEach(this.data.cities, (city: FootprintCity, index: number) => {
                   Row({ space: 10 }) {
-                    Text(this.rankBadge(index))
-                      .fontSize(18)
-                      .width(28)
-                      .textAlign(TextAlign.Center)
+                    Stack() {
+                      if (index <= 2) {
+                        AppIcon({
+                          name: index === 0 ? 'crown' : 'star',
+                          iconSize: 18,
+                          color: index === 0 ? $r('app.color.love_gold') : $r('app.color.love_peach'),
+                          strokeWidth: 1.8,
+                          filled: index !== 0
+                        })
+                      } else {
+                        Text(`${index + 1}`)
+                          .fontSize(13)
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor($r('app.color.love_secondary'))
+                      }
+                    }
+                    .width(28)
+                    .alignContent(Alignment.Center)
                     Column({ space: 2 }) {
                       Row({ space: 6 }) {
                         Text(city.city)
@@ -168,8 +177,7 @@ struct FootprintsPage {
                 LoveSectionTitle({ text: '最近足迹' })
                 ForEach(this.data.recent, (item: FootprintRecent) => {
                   Row({ space: 8 }) {
-                    Text('📍')
-                      .fontSize(14)
+                    AppIcon({ name: 'map-pin', iconSize: 14, color: $r('app.color.love_primary'), strokeWidth: 1.9 })
                     Text(`${item.author_nickname} 在 ${item.city}`)
                       .fontSize(13)
                       .fontColor($r('app.color.love_text'))

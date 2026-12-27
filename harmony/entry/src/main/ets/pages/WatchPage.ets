@@ -35,6 +35,7 @@ import {
   WatchState
 } from '../core/Format';
 import {
+  AppIcon,
   LoveErrorBanner,
   LoveErrorView,
   LoveLoadingView,
@@ -1199,9 +1200,7 @@ struct WatchPage {
         })
       if (!this.hasCurrent) {
         Column({ space: 8 }) {
-          Text('📺')
-            .fontSize(38)
-            .opacity(0.7)
+          AppIcon({ name: 'tv', iconSize: 38, color: '#B3FFFFFF', strokeWidth: 1.6 })
           Text('选择片源开始一起看')
             .fontSize(14)
             .fontColor('#CCFFFFFF')
@@ -1262,7 +1261,7 @@ struct WatchPage {
           .fontSize(11)
           .fontColor($r('app.color.love_secondary'))
           .layoutWeight(1)
-        Button(this.playing ? '⏸ 暂停' : '▶ 播放', { type: ButtonType.Capsule })
+        Button(this.playing ? '暂停' : '播放', { type: ButtonType.Capsule })
           .fontSize(13)
           .fontColor(Color.White)
           .height(38)
@@ -1291,14 +1290,14 @@ struct WatchPage {
           .onClick(() => {
             this.seekTo(this.positionMs + 10000);
           })
-        Text('✉')
-          .fontSize(20)
-          .width(38)
-          .height(36)
-          .textAlign(TextAlign.Center)
-          .onClick(() => {
-            this.invite();
-          })
+        Stack() {
+          AppIcon({ name: 'mail', iconSize: 19, color: $r('app.color.love_text'), strokeWidth: 1.9 })
+        }
+        .width(38)
+        .height(36)
+        .onClick(() => {
+          this.invite();
+        })
       }
       .width('100%')
     }
@@ -1316,7 +1315,7 @@ struct WatchPage {
           .maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
-        Button(`🔖 ${this.bookmarks.length}`, { type: ButtonType.Capsule })
+        Button(`书签 ${this.bookmarks.length}`, { type: ButtonType.Capsule })
           .fontSize(12)
           .fontColor($r('app.color.love_primary'))
           .height(32)
@@ -1337,14 +1336,14 @@ struct WatchPage {
                 .onClick(() => {
                   this.seekTo(chip.positionMs);
                 })
-              Text('✕')
-                .fontSize(10)
-                .fontColor($r('app.color.love_secondary'))
-                .padding(4)
-                .enabled(!this.bookmarkBusy)
-                .onClick(() => {
-                  this.deleteBookmark(chip);
-                })
+              Stack() {
+                AppIcon({ name: 'close', iconSize: 10, color: $r('app.color.love_secondary'), strokeWidth: 2.2 })
+              }
+              .padding(4)
+              .enabled(!this.bookmarkBusy)
+              .onClick(() => {
+                this.deleteBookmark(chip);
+              })
             }
             .padding({ left: 10, right: 4, top: 5, bottom: 5 })
             .margin({ right: 6, bottom: 6 })
@@ -1364,7 +1363,7 @@ struct WatchPage {
       Row({ space: 8 }) {
         LoveSectionTitle({ text: '共享片库' })
         Blank()
-        Button(this.uploading ? '上传中…' : '⬆ 上传视频', { type: ButtonType.Capsule })
+        Button(this.uploading ? '上传中…' : '上传视频', { type: ButtonType.Capsule })
           .fontSize(12)
           .fontColor($r('app.color.love_primary'))
           .height(32)
@@ -1373,7 +1372,7 @@ struct WatchPage {
           .onClick(() => {
             this.pickVideo();
           })
-        Button('＋ 添加链接', { type: ButtonType.Capsule })
+        Button('添加链接', { type: ButtonType.Capsule })
           .fontSize(12)
           .fontColor($r('app.color.love_primary'))
           .height(32)

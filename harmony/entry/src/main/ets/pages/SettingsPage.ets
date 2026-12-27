@@ -29,6 +29,8 @@ import {
 } from '../core/Format';
 import { dateToYmd, validPassword, ymdToDate } from '../core/Format';
 import {
+  AppIcon,
+  IconBadge,
   LoveErrorBanner,
   LoveErrorView,
   LoveImage,
@@ -318,16 +320,12 @@ struct SettingsPage {
   @Builder
   private entryRow(icon: string, title: string, route: string) {
     Row({ space: 10 }) {
-      Text(icon)
-        .fontSize(16)
-        .width(24)
+      IconBadge({ name: icon, tone: 'primary', boxSize: 34, iconSize: 17 })
       Text(title)
         .fontSize(15)
         .fontColor($r('app.color.love_text'))
         .layoutWeight(1)
-      Text('›')
-        .fontSize(20)
-        .fontColor($r('app.color.love_secondary'))
+      AppIcon({ name: 'chevron-right', iconSize: 16, color: $r('app.color.love_secondary'), strokeWidth: 2 })
     }
     .width('100%')
     .padding({ top: 8, bottom: 8 })
@@ -483,9 +481,9 @@ struct SettingsPage {
           LoveSoftCard() {
             Column() {
               LoveSectionTitle({ text: '账户与隐私' })
-              this.entryRow('🛡', '安全中心', 'pages/SecurityCenterPage')
-              this.entryRow('🙈', '隐私中心', 'pages/PrivacyCenterPage')
-              this.entryRow('🗑', '回收站', 'pages/RecycleBinPage')
+              this.entryRow('shield', '安全中心', 'pages/SecurityCenterPage')
+              this.entryRow('eye-off', '隐私中心', 'pages/PrivacyCenterPage')
+              this.entryRow('trash', '回收站', 'pages/RecycleBinPage')
             }
             .width('100%')
           }

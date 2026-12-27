@@ -24,6 +24,9 @@ import { ArticleSummary, Page } from '../core/Format';
 import { ArticleDetailParam } from '../core/Format';
 import { Format } from '../core/Format';
 import {
+  LoveImage,
+  LoveFab,
+  AppIcon,
   LoveEmptyState,
   LoveErrorView,
   LoveLoadingView,
@@ -104,7 +107,7 @@ export struct ArticlesTab {
           })
         } else if (this.articles.length === 0) {
           LoveEmptyState({
-            icon: '📖',
+            icon: 'book-open',
             title: '还没有文章',
             message: '写下第一篇日记，记录你们的故事。'
           })
@@ -113,19 +116,23 @@ export struct ArticlesTab {
             Column() {
               LoveSoftCard() {
               Row({ space: 12 }) {
-                Column() {
-                  Text('📖')
-                    .fontSize(28)
-                    .fontColor(Color.White)
+                if (article.cover_url !== null && article.cover_url !== undefined && article.cover_url.length > 0) {
+                  LoveImage({ path: article.cover_url, imageRadius: 14 })
+                    .width(72)
+                    .height(72)
+                } else {
+                  Column() {
+                    AppIcon({ name: 'book-open', iconSize: 30, color: Color.White, strokeWidth: 1.7 })
+                  }
+                  .width(72)
+                  .height(72)
+                  .justifyContent(FlexAlign.Center)
+                  .borderRadius(14)
+                  .linearGradient({
+                    angle: 135,
+                    colors: [[$r('app.color.love_rose'), 0], [$r('app.color.love_peach'), 1]]
+                  })
                 }
-                .width(72)
-                .height(72)
-                .justifyContent(FlexAlign.Center)
-                .borderRadius(12)
-                .linearGradient({
-                  angle: 135,
-                  colors: [[$r('app.color.love_rose'), 0], [$r('app.color.love_peach'), 1]]
-                })
 
                 Column({ space: 5 }) {
                   Row({ space: 6 }) {
@@ -146,7 +153,7 @@ export struct ArticlesTab {
                   if (article.is_encrypted || article.is_co_created || article.partner_can_edit) {
                     Row({ space: 4 }) {
                       if (article.is_encrypted) {
-                        LovePill({ text: '🔒 加密', tone: 'rose' })
+                        LovePill({ text: '加密', icon: 'lock', tone: 'rose' })
                       }
                       if (article.is_co_created) {
                         LovePill({ text: '共同创作', tone: 'lavender' })
@@ -212,17 +219,12 @@ export struct ArticlesTab {
       .width('100%')
       .height('100%')
 
-      Button('＋ 写文章', { type: ButtonType.Capsule })
-        .fontSize(14)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(Color.White)
-        .height(44)
-        .padding({ left: 18, right: 18 })
-        .backgroundColor($r('app.color.love_rose'))
-        .margin(20)
-        .onClick(() => {
+      LoveFab({
+        title: '写文章',
+        onTap: () => {
           AppNav.push('pages/ArticleEditorPage');
-        })
+          }
+      })
     }
     .width('100%')
     .height('100%')

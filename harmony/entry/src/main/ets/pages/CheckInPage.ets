@@ -29,6 +29,8 @@ import {
 import { Format } from '../core/Format';
 import { optionalTrim } from '../core/Format';
 import {
+  LoveFab,
+  AppIcon,
   LoveEmptyState,
   LoveErrorBanner,
   LoveErrorView,
@@ -298,17 +300,16 @@ struct CheckInPage {
                   LoveImage({ path: path, imageRadius: 10 })
                     .width(84)
                     .height(84)
-                  Text('✕')
-                    .fontSize(12)
-                    .fontColor(Color.White)
-                    .width(22)
-                    .height(22)
-                    .textAlign(TextAlign.Center)
-                    .borderRadius(11)
-                    .backgroundColor('#99000000')
-                    .onClick(() => {
-                      this.removePhoto(index);
-                    })
+                  Stack() {
+                    AppIcon({ name: 'close', iconSize: 11, color: Color.White, strokeWidth: 2.4 })
+                  }
+                  .width(22)
+                  .height(22)
+                  .borderRadius(11)
+                  .backgroundColor('#99000000')
+                  .onClick(() => {
+                    this.removePhoto(index);
+                  })
                 }
               }, (path: string, index: number) => `${index}-${path}`)
             }
@@ -333,19 +334,32 @@ struct CheckInPage {
   @Builder
   private locationLine(item: CheckIn) {
     if (item.location_status === 'resolved' && item.location_text !== null && item.location_text !== undefined) {
-      Text(`📍 ${item.location_text}`)
-        .fontSize(12)
-        .fontColor($r('app.color.love_secondary'))
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
+      Row({ space: 4 }) {
+        AppIcon({ name: 'map-pin', iconSize: 12, color: $r('app.color.love_secondary'), strokeWidth: 1.9 })
+        Text(item.location_text)
+          .fontSize(12)
+          .fontColor($r('app.color.love_secondary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+      }
+      .alignItems(VerticalAlign.Center)
     } else if (item.location_status === 'permission_denied') {
-      Text('📍 未授权定位')
-        .fontSize(12)
-        .fontColor($r('app.color.love_secondary'))
+      Row({ space: 4 }) {
+        AppIcon({ name: 'map-pin', iconSize: 12, color: $r('app.color.love_secondary'), strokeWidth: 1.9 })
+        Text('未授权定位')
+          .fontSize(12)
+          .fontColor($r('app.color.love_secondary'))
+      }
+      .alignItems(VerticalAlign.Center)
     } else if (item.location_status === 'lookup_failed') {
-      Text('📍 位置解析失败')
-        .fontSize(12)
-        .fontColor($r('app.color.love_secondary'))
+      Row({ space: 4 }) {
+        AppIcon({ name: 'map-pin', iconSize: 12, color: $r('app.color.love_secondary'), strokeWidth: 1.9 })
+        Text('位置解析失败')
+          .fontSize(12)
+          .fontColor($r('app.color.love_secondary'))
+      }
+      .alignItems(VerticalAlign.Center)
     }
   }
 
@@ -364,7 +378,7 @@ struct CheckInPage {
             }
           })
         } else if (this.items.length === 0) {
-          LoveEmptyState({ icon: '📍', title: '还没有报备', message: '告诉 Ta 你现在在哪里、在做什么。' })
+          LoveEmptyState({ icon: 'map-pin', title: '还没有报备', message: '告诉 Ta 你现在在哪里、在做什么。' })
         } else {
           ForEach(this.items, (item: CheckIn) => {
             LoveSoftCard() {
@@ -441,17 +455,12 @@ struct CheckInPage {
       .width('100%')
       .height('100%')
 
-      Button('＋ 新建报备', { type: ButtonType.Capsule })
-        .fontSize(14)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(Color.White)
-        .height(44)
-        .padding({ left: 18, right: 18 })
-        .backgroundColor($r('app.color.love_rose'))
-        .margin(20)
-        .onClick(() => {
+      LoveFab({
+        title: '新建报备',
+        onTap: () => {
           this.openEditor();
-        })
+          }
+      })
 
       if (this.showEditor) {
         this.editorSheet()

@@ -28,6 +28,8 @@ import {
 import { Format } from '../core/Format';
 import { dateToYmd, optionalTrim, ymdToDate } from '../core/Format';
 import {
+  LoveFab,
+  AppIcon,
   LoveEmptyState,
   LoveErrorBanner,
   LoveErrorView,
@@ -180,12 +182,28 @@ struct PeriodPage {
     });
   }
 
+  private phaseIcon(phase: string): string {
+    if (phase === 'in_period') return 'flower';
+    if (phase === 'due_soon') return 'alarm';
+    if (phase === 'overdue') return 'hourglass';
+    if (phase === 'normal') return 'leaf';
+    return 'calendar';
+  }
+
+  private phaseColor(phase: string): ResourceColor {
+    if (phase === 'in_period') return $r('app.color.love_rose');
+    if (phase === 'due_soon') return $r('app.color.love_peach');
+    if (phase === 'overdue') return $r('app.color.love_primary');
+    if (phase === 'normal') return $r('app.color.love_mint');
+    return $r('app.color.love_secondary');
+  }
+
   private phaseTitle(phase: string): string {
-    if (phase === 'in_period') return '🌸 经期中';
-    if (phase === 'due_soon') return '⏰ 即将到来';
-    if (phase === 'overdue') return '⏳ 预计日期已过';
-    if (phase === 'normal') return '🌿 周期正常';
-    return '📅 暂无记录';
+    if (phase === 'in_period') return '经期中';
+    if (phase === 'due_soon') return '即将到来';
+    if (phase === 'overdue') return '预计日期已过';
+    if (phase === 'normal') return '周期正常';
+    return '暂无记录';
   }
 
   private predictedLine(summary: PeriodSummary): string {
@@ -390,11 +408,20 @@ struct PeriodPage {
         } else if (this.summary !== null) {
           LoveSoftCard() {
             Column({ space: 6 }) {
-              Text(this.phaseTitle(this.summary.phase))
-                .fontSize(17)
-                .fontWeight(FontWeight.Bold)
-                .fontColor($r('app.color.love_text'))
-                .width('100%')
+              Row({ space: 7 }) {
+                AppIcon({
+                  name: this.phaseIcon(this.summary.phase),
+                  iconSize: 18,
+                  color: this.phaseColor(this.summary.phase),
+                  strokeWidth: 1.9
+                })
+                Text(this.phaseTitle(this.summary.phase))
+                  .fontSize(17)
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor($r('app.color.love_text'))
+              }
+              .alignItems(VerticalAlign.Center)
+              .width('100%')
               Text(this.predictedLine(this.summary))
                 .fontSize(13)
                 .fontColor($r('app.color.love_primary'))
@@ -486,17 +513,12 @@ struct PeriodPage {
       .width('100%')
       .height('100%')
 
-      Button('＋ 记录', { type: ButtonType.Capsule })
-        .fontSize(14)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(Color.White)
-        .height(44)
-        .padding({ left: 18, right: 18 })
-        .backgroundColor($r('app.color.love_rose'))
-        .margin(20)
-        .onClick(() => {
+      LoveFab({
+        title: '记录',
+        onTap: () => {
           this.openEditor(null);
-        })
+          }
+      })
 
       if (this.showEditor) {
         this.editorSheet()

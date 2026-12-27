@@ -27,6 +27,8 @@ import {
 import { Format } from '../core/Format';
 import { optionalTrim } from '../core/Format';
 import {
+  LoveFab,
+  IconBadge,
   LoveEmptyState,
   LoveErrorBanner,
   LoveErrorView,
@@ -223,7 +225,7 @@ struct CouponsPage {
         LoveTextField({
           label: '图标（可选）',
           value: this.iconDraft,
-          placeholder: '🎟️',
+          placeholder: '可选，例如 heart、star、ticket',
           onChange: (value: string) => {
             this.iconDraft = value;
           }
@@ -246,8 +248,12 @@ struct CouponsPage {
     LoveSoftCard() {
       Column({ space: 8 }) {
         Row({ space: 10 }) {
-          Text(coupon.icon !== null && coupon.icon !== undefined && coupon.icon.length > 0 ? coupon.icon : '🎟️')
-            .fontSize(28)
+          IconBadge({
+            name: coupon.icon !== null && coupon.icon !== undefined && coupon.icon.length > 0 ? coupon.icon : 'ticket',
+            tone: 'peach',
+            boxSize: 44,
+            iconSize: 22
+          })
           Column({ space: 3 }) {
             Row({ space: 6 }) {
               Text(coupon.title)
@@ -336,7 +342,7 @@ struct CouponsPage {
             }
           })
         } else if (this.items.length === 0) {
-          LoveEmptyState({ icon: '🎟️', title: '还没有兑换券', message: '写一张心愿券送给对方吧。' })
+          LoveEmptyState({ icon: 'ticket', title: '还没有兑换券', message: '写一张心愿券送给对方吧。' })
         } else {
           ForEach(this.items, (coupon: Coupon) => {
             this.couponCard(coupon)
@@ -376,17 +382,12 @@ struct CouponsPage {
       .width('100%')
       .height('100%')
 
-      Button('＋ 新建兑换券', { type: ButtonType.Capsule })
-        .fontSize(14)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(Color.White)
-        .height(44)
-        .padding({ left: 18, right: 18 })
-        .backgroundColor($r('app.color.love_rose'))
-        .margin(20)
-        .onClick(() => {
+      LoveFab({
+        title: '新建兑换券',
+        onTap: () => {
           this.openEditor(null);
-        })
+          }
+      })
 
       if (this.showEditor) {
         this.editorSheet()

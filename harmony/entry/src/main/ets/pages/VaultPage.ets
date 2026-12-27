@@ -30,6 +30,8 @@ import {
 } from '../core/Format';
 import { Format } from '../core/Format';
 import {
+  LoveFab,
+  AppIcon,
   LoveEmptyState,
   LoveErrorBanner,
   LoveErrorView,
@@ -963,15 +965,18 @@ struct VaultPage {
         LoveSuccessBanner({ message: this.message })
         LoveErrorBanner({ message: this.error })
         if (this.items.length === 0) {
-          LoveEmptyState({ icon: '🔐', title: '保险箱是空的', message: '把不想被服务端读取的内容加密存进来。' })
+          LoveEmptyState({ icon: 'vault', title: '保险箱是空的', message: '把不想被服务端读取的内容加密存进来。' })
         } else {
           ForEach(this.items, (item: VaultItemView) => {
             LoveSoftCard() {
               Column({ space: 8 }) {
                 Row({ space: 8 }) {
-                  Text(item.envelope === null ? '🔒' : '🔓')
-                    .fontSize(18)
-                    .fontColor(item.envelope === null ? $r('app.color.love_rose') : $r('app.color.love_lavender'))
+                  AppIcon({
+                    name: item.envelope === null ? 'lock' : 'lock-open',
+                    iconSize: 18,
+                    color: item.envelope === null ? $r('app.color.love_rose') : $r('app.color.love_lavender'),
+                    strokeWidth: 1.8
+                  })
                   Column({ space: 2 }) {
                     Text(item.envelope !== null ? item.envelope.title : '无法解密的条目')
                       .fontSize(15)
@@ -985,9 +990,12 @@ struct VaultPage {
                   }
                   .alignItems(HorizontalAlign.Start)
                   .layoutWeight(1)
-                  Text(this.expandedVid === item.entry.vid ? '⌃' : '⌄')
-                    .fontSize(16)
-                    .fontColor($r('app.color.love_secondary'))
+                  AppIcon({
+                    name: this.expandedVid === item.entry.vid ? 'chevron-up' : 'chevron-down',
+                    iconSize: 16,
+                    color: $r('app.color.love_secondary'),
+                    strokeWidth: 2
+                  })
                 }
                 .width('100%')
                 .onClick(() => {
@@ -1056,9 +1064,9 @@ struct VaultPage {
             LoveLoadingView()
           }
         } else if (this.phase === 'setup') {
-          this.gateView('🔐', '设置保险箱口令', '首次使用需要设置共享口令，服务端无法读取你的保险箱内容。', '设置口令', 'setup')
+          this.gateView('vault', '设置保险箱口令', '首次使用需要设置共享口令，服务端无法读取你的保险箱内容。', '设置口令', 'setup')
         } else if (this.phase === 'locked') {
-          this.gateView('🔒', '保险箱已锁定', '输入共享口令以在本地解密条目。', '解锁保险箱', 'unlock')
+          this.gateView('lock', '保险箱已锁定', '输入共享口令以在本地解密条目。', '解锁保险箱', 'unlock')
         } else {
           this.unlockedView()
         }
@@ -1067,17 +1075,12 @@ struct VaultPage {
       .height('100%')
 
       if (this.phase === 'unlocked') {
-        Button('＋ 新增条目', { type: ButtonType.Capsule })
-          .fontSize(14)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(Color.White)
-          .height(44)
-          .padding({ left: 18, right: 18 })
-          .backgroundColor($r('app.color.love_rose'))
-          .margin(20)
-          .onClick(() => {
+        LoveFab({
+          title: '新增条目',
+          onTap: () => {
             this.openEntrySheet(null);
-          })
+            }
+        })
       }
 
       if (this.showKeySheet) {

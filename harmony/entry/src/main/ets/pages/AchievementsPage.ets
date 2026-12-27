@@ -23,6 +23,7 @@ import {
   CoupleLevel
 } from '../core/Format';
 import {
+  AppIcon,
   LoveErrorView,
   LoveLoadingView,
   LovePill,
@@ -107,11 +108,15 @@ struct AchievementsPage {
   private levelCard(level: CoupleLevel) {
     Column({ space: 9 }) {
       Row() {
-        Text('✨ 情侣等级')
-          .fontSize(14)
-          .fontWeight(FontWeight.Medium)
-          .fontColor('#E6FFFFFF')
-          .layoutWeight(1)
+        Row({ space: 6 }) {
+          AppIcon({ name: 'sparkles', iconSize: 15, color: '#E6FFFFFF', strokeWidth: 1.9 })
+          Text('情侣等级')
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .fontColor('#E6FFFFFF')
+        }
+        .alignItems(VerticalAlign.Center)
+        .layoutWeight(1)
         Text(`Lv.${level.level}`)
           .fontSize(14)
           .fontWeight(FontWeight.Bold)

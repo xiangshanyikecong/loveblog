@@ -25,6 +25,8 @@ import {
 } from '../core/Format';
 import { isoFromLocalDateTime } from '../core/Format';
 import {
+  LoveFab,
+  AppIcon,
   LoveEmptyState,
   LoveErrorBanner,
   LoveErrorView,
@@ -224,8 +226,12 @@ struct CapsulesPage {
     LoveSoftCard() {
       Column({ space: 8 }) {
         Row({ space: 8 }) {
-          Text(capsule.is_open ? '📜' : '🔒')
-            .fontSize(22)
+          AppIcon({
+            name: capsule.is_open ? 'scroll' : 'lock',
+            iconSize: 22,
+            color: capsule.is_open ? $r('app.color.love_primary') : $r('app.color.love_rose'),
+            strokeWidth: 1.8
+          })
           Text(capsule.author_nickname)
             .fontSize(13)
             .fontColor($r('app.color.love_secondary'))
@@ -296,7 +302,7 @@ struct CapsulesPage {
           })
         } else if (this.capsules.length === 0) {
           LoveEmptyState({
-            icon: '📦',
+            icon: 'package',
             title: '还没有时间胶囊',
             message: '写一段话，封存给未来的彼此。'
           })
@@ -330,17 +336,12 @@ struct CapsulesPage {
       .width('100%')
       .height('100%')
 
-      Button('＋ 新建胶囊', { type: ButtonType.Capsule })
-        .fontSize(14)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(Color.White)
-        .height(44)
-        .padding({ left: 18, right: 18 })
-        .backgroundColor($r('app.color.love_rose'))
-        .margin(20)
-        .onClick(() => {
+      LoveFab({
+        title: '新建胶囊',
+        onTap: () => {
           this.openEditor();
-        })
+          }
+      })
 
       if (this.showEditor) {
         this.editorSheet()

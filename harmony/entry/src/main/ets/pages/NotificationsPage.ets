@@ -115,7 +115,7 @@ struct NotificationsPage {
             }
           })
         } else if (this.items.length === 0) {
-          LoveEmptyState({ icon: '🔔', title: '暂无通知', message: '新的互动与提醒会出现在这里。' })
+          LoveEmptyState({ icon: 'bell', title: '暂无通知', message: '新的互动与提醒会出现在这里。' })
         } else {
           Row() {
             Text(`未读 ${this.unreadCount}`)

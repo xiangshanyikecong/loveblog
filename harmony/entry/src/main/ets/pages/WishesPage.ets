@@ -27,6 +27,8 @@ import {
 } from '../core/Format';
 import { optionalTrim } from '../core/Format';
 import {
+  LoveFab,
+  AppIcon,
   LoveEmptyState,
   LoveErrorBanner,
   LoveErrorView,
@@ -263,7 +265,7 @@ struct WishesPage {
             }
           })
         } else if (this.items.length === 0) {
-          LoveEmptyState({ icon: '💝', title: '心愿单还是空的', message: '把想一起做的事写下来，一件件实现。' })
+          LoveEmptyState({ icon: 'heart', title: '心愿单还是空的', message: '把想一起做的事写下来，一件件实现。' })
         } else {
           Text(`待完成 ${this.pending} · 已完成 ${this.completed}`)
             .fontSize(13)
@@ -273,11 +275,19 @@ struct WishesPage {
           ForEach(this.items, (wish: Wish) => {
             LoveSoftCard() {
               Row({ space: 10 }) {
-                Text(wish.status === 'completed' ? '✅' : '⭕')
-                  .fontSize(22)
-                  .onClick(() => {
-                    this.toggle(wish);
+                Stack() {
+                  AppIcon({
+                    name: wish.status === 'completed' ? 'check-circle' : 'circle',
+                    iconSize: 22,
+                    color: wish.status === 'completed' ? $r('app.color.love_mint') : $r('app.color.love_secondary'),
+                    strokeWidth: 1.9
                   })
+                }
+                .width(30)
+                .height(30)
+                .onClick(() => {
+                  this.toggle(wish);
+                })
                 Column({ space: 4 }) {
                   Text(wish.title)
                     .fontSize(15)
@@ -348,17 +358,12 @@ struct WishesPage {
       .width('100%')
       .height('100%')
 
-      Button('＋ 新心愿', { type: ButtonType.Capsule })
-        .fontSize(14)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(Color.White)
-        .height(44)
-        .padding({ left: 18, right: 18 })
-        .backgroundColor($r('app.color.love_rose'))
-        .margin(20)
-        .onClick(() => {
+      LoveFab({
+        title: '新心愿',
+        onTap: () => {
           this.openEditor(null);
-        })
+          }
+      })
 
       if (this.showEditor) {
         this.editorSheet()

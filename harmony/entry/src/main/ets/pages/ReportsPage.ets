@@ -32,6 +32,8 @@ import {
 import { Format } from '../core/Format';
 import { ymdToDate } from '../core/Format';
 import {
+  AppIcon,
+  moodIconName,
   LoveErrorBanner,
   LoveErrorView,
   LoveLoadingView,
@@ -307,7 +309,8 @@ struct ReportsPage {
         Column({ space: 8 }) {
           LoveSectionTitle({ text: 'AI 月报文案' })
           LovePrimaryButton({
-            title: this.aiLoading ? '生成中…' : '✨ 生成 AI 月报文案',
+            title: this.aiLoading ? '生成中…' : '生成 AI 月报文案',
+            icon: 'sparkles',
             loading: this.aiLoading,
             onTap: () => {
               this.generateAiReport();
@@ -339,7 +342,13 @@ struct ReportsPage {
         } else {
           ForEach(report.top_moods, (mood: MoodCount) => {
             Row({ space: 8 }) {
-              Text(`${mood.emoji ?? '💬'} ${mood.mood}`)
+              AppIcon({
+                name: moodIconName(mood.mood),
+                iconSize: 16,
+                color: $r('app.color.love_primary'),
+                strokeWidth: 1.9
+              })
+              Text(mood.mood)
                 .fontSize(13)
                 .fontColor($r('app.color.love_text'))
                 .width(86)
@@ -513,9 +522,15 @@ struct ReportsPage {
         Column({ space: 6 }) {
           LoveSectionTitle({ text: '年度高光' })
           ForEach(report.highlights, (text: string, index: number) => {
-            Text(`✨ ${text}`)
-              .fontSize(13)
-              .fontColor($r('app.color.love_text'))
+            Row({ space: 7 }) {
+              AppIcon({ name: 'sparkles', iconSize: 14, color: $r('app.color.love_gold'), strokeWidth: 1.9 })
+              Text(text)
+                .fontSize(13)
+                .fontColor($r('app.color.love_text'))
+                .layoutWeight(1)
+            }
+            .alignItems(VerticalAlign.Top)
+            .width('100%')
               .width('100%')
           }, (text: string, index: number) => `${index}-${text}`)
         }
@@ -568,36 +583,40 @@ struct ReportsPage {
       })
         .padding({ left: 16, right: 16, top: 4, bottom: 4 })
       Row({ space: 14 }) {
-        Text('‹')
-          .fontSize(24)
-          .fontColor($r('app.color.love_primary'))
-          .width(40)
-          .height(36)
-          .textAlign(TextAlign.Center)
-          .onClick(() => {
-            if (this.tab === 0) {
-              this.shiftMonth(-1);
-            } else {
-              this.shiftYear(-1);
-            }
-          })
+        Stack() {
+          AppIcon({ name: 'chevron-left', iconSize: 20, color: $r('app.color.love_primary'), strokeWidth: 2.1 })
+        }
+        .width(36)
+        .height(36)
+        .borderRadius(18)
+        .backgroundColor($r('app.color.love_surface'))
+        .border({ width: 1, color: $r('app.color.love_outline') })
+        .onClick(() => {
+          if (this.tab === 0) {
+            this.shiftMonth(-1);
+          } else {
+            this.shiftYear(-1);
+          }
+        })
         Text(this.tab === 0 ? `${this.year} 年 ${this.month} 月` : `${this.year} 年`)
           .fontSize(16)
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.love_text'))
-        Text('›')
-          .fontSize(24)
-          .fontColor($r('app.color.love_primary'))
-          .width(40)
-          .height(36)
-          .textAlign(TextAlign.Center)
-          .onClick(() => {
-            if (this.tab === 0) {
-              this.shiftMonth(1);
-            } else {
-              this.shiftYear(1);
-            }
-          })
+        Stack() {
+          AppIcon({ name: 'chevron-right', iconSize: 20, color: $r('app.color.love_primary'), strokeWidth: 2.1 })
+        }
+        .width(36)
+        .height(36)
+        .borderRadius(18)
+        .backgroundColor($r('app.color.love_surface'))
+        .border({ width: 1, color: $r('app.color.love_outline') })
+        .onClick(() => {
+          if (this.tab === 0) {
+            this.shiftMonth(1);
+          } else {
+            this.shiftYear(1);
+          }
+        })
       }
       .width('100%')
       .justifyContent(FlexAlign.Center)

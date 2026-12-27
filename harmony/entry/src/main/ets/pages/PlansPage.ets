@@ -28,6 +28,8 @@ import {
 import { optionalTrim, ymdToDate, dateToYmd } from '../core/Format';
 import { Format } from '../core/Format';
 import {
+  LoveFab,
+  AppIcon,
   LoveEmptyState,
   LoveErrorBanner,
   LoveErrorView,
@@ -459,21 +461,29 @@ struct PlansPage {
           Column({ space: 6 }) {
             ForEach(this.checklist, (item: PlanChecklistItem, index: number) => {
               Row({ space: 8 }) {
-                Text(item.done ? '✅' : '⭕')
-                  .fontSize(18)
-                  .onClick(() => {
-                    this.toggleDraftItem(index);
+                Stack() {
+                  AppIcon({
+                    name: item.done ? 'check-circle' : 'circle',
+                    iconSize: 18,
+                    color: item.done ? $r('app.color.love_mint') : $r('app.color.love_secondary'),
+                    strokeWidth: 1.9
                   })
+                }
+                .width(26)
+                .height(26)
+                .onClick(() => {
+                  this.toggleDraftItem(index);
+                })
                 Text(item.text)
                   .fontSize(14)
                   .fontColor($r('app.color.love_text'))
                   .layoutWeight(1)
-                Text('✕')
-                  .fontSize(12)
-                  .fontColor($r('app.color.love_rose'))
-                  .padding(4)
-                  .onClick(() => {
-                    this.removeDraftItem(index);
+                Stack() {
+                  AppIcon({ name: 'close', iconSize: 12, color: $r('app.color.love_rose'), strokeWidth: 2.1 })
+                }
+                .padding(4)
+                .onClick(() => {
+                  this.removeDraftItem(index);
                   })
               }
               .width('100%')
@@ -549,14 +559,22 @@ struct PlansPage {
         }
         Row({ space: 8 }) {
           if (plan.location !== null && plan.location !== undefined && plan.location.length > 0) {
-            Text(`📍 ${plan.location}`)
-              .fontSize(11)
-              .fontColor($r('app.color.love_secondary'))
+            Row({ space: 3 }) {
+              AppIcon({ name: 'map-pin', iconSize: 11, color: $r('app.color.love_secondary'), strokeWidth: 1.9 })
+              Text(plan.location)
+                .fontSize(11)
+                .fontColor($r('app.color.love_secondary'))
+            }
+            .alignItems(VerticalAlign.Center)
           }
           if (plan.plan_date !== null && plan.plan_date !== undefined && plan.plan_date.length > 0) {
-            Text(`🗓 ${plan.plan_date}`)
-              .fontSize(11)
-              .fontColor($r('app.color.love_secondary'))
+            Row({ space: 3 }) {
+              AppIcon({ name: 'calendar', iconSize: 11, color: $r('app.color.love_secondary'), strokeWidth: 1.9 })
+              Text(plan.plan_date)
+                .fontSize(11)
+                .fontColor($r('app.color.love_secondary'))
+            }
+            .alignItems(VerticalAlign.Center)
           }
           Text(`优先级 ${plan.priority}`)
             .fontSize(11)
@@ -581,13 +599,21 @@ struct PlansPage {
           Column({ space: 4 }) {
             ForEach(plan.checklist, (item: PlanChecklistItem, index: number) => {
               Row({ space: 8 }) {
-                Text(item.done ? '✅' : '⭕')
-                  .fontSize(16)
-                  .opacity(this.isPlanBusy(plan.pid) ? 0.4 : 1)
-                  .onClick(() => {
-                    if (!this.isPlanBusy(plan.pid)) {
-                      this.togglePlanItem(plan, index);
-                    }
+                Stack() {
+                  AppIcon({
+                    name: item.done ? 'check-circle' : 'circle',
+                    iconSize: 16,
+                    color: item.done ? $r('app.color.love_mint') : $r('app.color.love_secondary'),
+                    strokeWidth: 1.9
+                  })
+                }
+                .width(24)
+                .height(24)
+                .opacity(this.isPlanBusy(plan.pid) ? 0.4 : 1)
+                .onClick(() => {
+                  if (!this.isPlanBusy(plan.pid)) {
+                    this.togglePlanItem(plan, index);
+                  }
                   })
                 Text(item.text)
                   .fontSize(13)
@@ -668,7 +694,7 @@ struct PlansPage {
             }
           })
         } else if (this.plans.length === 0) {
-          LoveEmptyState({ icon: '🗓', title: '还没有计划', message: '把想一起完成的事列成清单吧。' })
+          LoveEmptyState({ icon: 'calendar', title: '还没有计划', message: '把想一起完成的事列成清单吧。' })
         } else {
           ForEach(this.plans, (plan: Plan) => {
             this.planCard(plan)
@@ -712,17 +738,12 @@ struct PlansPage {
       .width('100%')
       .height('100%')
 
-      Button('＋ 新建计划', { type: ButtonType.Capsule })
-        .fontSize(14)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(Color.White)
-        .height(44)
-        .padding({ left: 18, right: 18 })
-        .backgroundColor($r('app.color.love_rose'))
-        .margin(20)
-        .onClick(() => {
+      LoveFab({
+        title: '新建计划',
+        onTap: () => {
           this.openEditor(null);
-        })
+          }
+      })
 
       if (this.showEditor) {
         this.editorSheet()

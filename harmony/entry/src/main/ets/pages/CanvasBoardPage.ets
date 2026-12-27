@@ -982,7 +982,8 @@ struct CanvasBoardPage {
 
             Row({ space: 10 }) {
               LoveSecondaryButton({
-                title: '🖼 画廊',
+                title: '画廊',
+                icon: 'image',
                 onTap: () => {
                   this.openGallery();
                 }

@@ -192,7 +192,7 @@ struct RecycleBinPage {
             LoveErrorBanner({ message: this.error })
           }
           if (this.items.length === 0) {
-            LoveEmptyState({ icon: '🗑', title: '回收站是空的', message: '删除的内容会暂存在这里。' })
+            LoveEmptyState({ icon: 'trash', title: '回收站是空的', message: '删除的内容会暂存在这里。' })
           } else {
             ForEach(this.items, (item: RecycleItem) => {
               LoveSoftCard() {

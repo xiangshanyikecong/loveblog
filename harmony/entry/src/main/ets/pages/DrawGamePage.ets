@@ -27,6 +27,8 @@ import {
   StrokeSeg
 } from '../core/Format';
 import {
+  AppIcon,
+  IconBadge,
   LoveErrorView,
   LoveLoadingView,
   LovePill,
@@ -643,10 +645,19 @@ struct DrawGamePage {
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.love_text'))
           if (this.phase === 'drawing') {
-            Text(`⏱ ${this.remainingSec}s`)
-              .fontSize(18)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.remainingSec <= 10 ? $r('app.color.love_rose') : $r('app.color.love_primary'))
+            Row({ space: 4 }) {
+              AppIcon({
+                name: 'timer',
+                iconSize: 16,
+                color: this.remainingSec <= 10 ? $r('app.color.love_rose') : $r('app.color.love_primary'),
+                strokeWidth: 2
+              })
+              Text(`${this.remainingSec}s`)
+                .fontSize(18)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(this.remainingSec <= 10 ? $r('app.color.love_rose') : $r('app.color.love_primary'))
+            }
+            .alignItems(VerticalAlign.Center)
           } else {
             LovePill({ text: this.phaseLabel(), tone: 'lavender' })
           }
@@ -689,8 +700,7 @@ struct DrawGamePage {
     LoveSoftCard() {
       Column({ space: 8 }) {
         if (this.phase === 'waiting') {
-          Text('🎨')
-            .fontSize(30)
+          IconBadge({ name: 'palette', tone: 'lavender', boxSize: 56, iconSize: 28 })
           Text('等待开始新一局')
             .fontSize(16)
             .fontWeight(FontWeight.Medium)
@@ -835,17 +845,17 @@ struct DrawGamePage {
       Scroll() {
         Row({ space: 8 }) {
           ForEach(DRAW_EMOTES, (emote: string) => {
-            Text(emote)
-              .fontSize(20)
-              .width(38)
-              .height(38)
-              .textAlign(TextAlign.Center)
-              .backgroundColor($r('app.color.love_surface'))
-              .borderRadius(19)
-              .border({ width: 1, color: $r('app.color.love_outline') })
-              .onClick(() => {
-                this.sendEmote(emote);
-              })
+            Stack() {
+              AppIcon({ name: emote, iconSize: 20, color: $r('app.color.love_text'), strokeWidth: 1.8 })
+            }
+            .width(38)
+            .height(38)
+            .backgroundColor($r('app.color.love_surface'))
+            .borderRadius(19)
+            .border({ width: 1, color: $r('app.color.love_outline') })
+            .onClick(() => {
+              this.sendEmote(emote);
+            })
           }, (emote: string) => emote)
         }
       }
@@ -899,10 +909,11 @@ struct DrawGamePage {
               .borderRadius(12)
           }
           if (this.emoteText.length > 0) {
-            Text(this.emoteText)
-              .fontSize(22)
-              .width('100%')
-              .textAlign(TextAlign.Center)
+            Row() {
+              AppIcon({ name: this.emoteText, iconSize: 28, color: $r('app.color.love_primary'), strokeWidth: 1.8 })
+            }
+            .width('100%')
+            .justifyContent(FlexAlign.Center)
           }
           if (this.loading) {
             LoveLoadingView({ text: '连接画板中…' })

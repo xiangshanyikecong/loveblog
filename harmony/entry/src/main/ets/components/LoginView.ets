@@ -29,6 +29,7 @@ import {
   UserProfile
 } from '../core/Format';
 import {
+  AppIcon,
   LoveErrorBanner,
   LovePrimaryButton,
   LoveSecondaryButton,
@@ -400,19 +401,30 @@ export struct LoginView {
   private loginBody() {
     Scroll() {
       Column({ space: 18 }) {
-        Column({ space: 8 }) {
-          Text('♥')
-            .fontSize(44)
-            .fontColor($r('app.color.love_rose'))
+        Column({ space: 10 }) {
+          Stack() {
+            AppIcon({ name: 'heart', iconSize: 38, color: Color.White, strokeWidth: 1.6, filled: true })
+          }
+          .width(82)
+          .height(82)
+          .borderRadius(26)
+          .linearGradient({
+            angle: 135,
+            colors: [[$r('app.color.love_rose'), 0], [$r('app.color.love_peach'), 1]]
+          })
+          .shadow({ radius: 18, color: '#38F25C85', offsetX: 0, offsetY: 8 })
           Text('恋爱记')
             .fontSize(30)
             .fontWeight(FontWeight.Bold)
             .fontColor($r('app.color.love_text'))
+            .margin({ top: 4 })
           Text('属于你们两个人的私密记录空间')
             .fontSize(13)
             .fontColor($r('app.color.love_secondary'))
         }
-        .padding({ top: 24, bottom: 4 })
+        .width('100%')
+        .padding({ top: 26, bottom: 6 })
+        .alignItems(HorizontalAlign.Center)
 
         LoveSoftCard() {
           LoveSectionTitle({ text: '服务器' })
@@ -431,6 +443,7 @@ export struct LoginView {
             .fontColor($r('app.color.love_secondary'))
           LoveSecondaryButton({
             title: '测试连接',
+            icon: 'server',
             loading: this.testingConnection,
             onTap: () => {
               this.testConnection();
@@ -471,6 +484,7 @@ export struct LoginView {
           LoveErrorBanner({ message: this.error })
           LovePrimaryButton({
             title: '登录',
+            icon: 'heart',
             loading: this.loading,
             onTap: () => {
               this.login();
@@ -479,17 +493,25 @@ export struct LoginView {
         }
 
         if (this.showBootstrapEntry) {
-          Text('✨ 首次部署？初始化站点')
-            .fontSize(15)
-            .fontWeight(FontWeight.Medium)
-            .fontColor($r('app.color.love_primary'))
-            .onClick(() => {
-              this.openBootstrap();
-            })
+          Row({ space: 6 }) {
+            AppIcon({ name: 'sparkles', iconSize: 16, color: $r('app.color.love_primary'), strokeWidth: 1.9 })
+            Text('首次部署？初始化站点')
+              .fontSize(15)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.love_primary'))
+          }
+          .alignItems(VerticalAlign.Center)
+          .justifyContent(FlexAlign.Center)
+          .width('100%')
+          .onClick(() => {
+            this.openBootstrap();
+          })
         }
         Text('忘记密码？使用恢复令牌重置')
           .fontSize(13)
           .fontColor($r('app.color.love_secondary'))
+          .width('100%')
+          .textAlign(TextAlign.Center)
           .onClick(() => {
             this.openRecovery();
           })

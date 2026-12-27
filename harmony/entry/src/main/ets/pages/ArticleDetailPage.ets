@@ -222,7 +222,7 @@ struct ArticleDetailPage {
                 tone: this.detail.status === 'Published' ? 'mint' : 'secondary'
               })
               if (this.detail.is_encrypted) {
-                LovePill({ text: '🔒 加密', tone: 'rose' })
+                LovePill({ text: '加密', icon: 'lock', tone: 'rose' })
               }
               if (this.detail.is_co_created) {
                 LovePill({ text: '共同创作', tone: 'lavender' })

@@ -27,6 +27,8 @@ import {
 import { Format } from '../core/Format';
 import { isoFromLocalDateTime, optionalTrim, timeString, ymdToDate } from '../core/Format';
 import {
+  LoveFab,
+  AppIcon,
   LoveEmptyState,
   LoveErrorBanner,
   LoveErrorView,
@@ -370,16 +372,24 @@ struct RemindersPage {
             }
           })
         } else if (this.items.length === 0) {
-          LoveEmptyState({ icon: '🔔', title: '还没有提醒', message: '为重要的日子设一个提醒吧。' })
+          LoveEmptyState({ icon: 'bell', title: '还没有提醒', message: '为重要的日子设一个提醒吧。' })
         } else {
           ForEach(this.items, (reminder: Reminder) => {
             LoveSoftCard() {
               Row({ space: 10 }) {
-                Text(reminder.is_done ? '✅' : '⭕')
-                  .fontSize(22)
-                  .onClick(() => {
-                    this.toggleDone(reminder);
+                Stack() {
+                  AppIcon({
+                    name: reminder.is_done ? 'check-circle' : 'circle',
+                    iconSize: 22,
+                    color: reminder.is_done ? $r('app.color.love_mint') : $r('app.color.love_secondary'),
+                    strokeWidth: 1.9
                   })
+                }
+                .width(30)
+                .height(30)
+                .onClick(() => {
+                  this.toggleDone(reminder);
+                })
                 Column({ space: 4 }) {
                   Row({ space: 6 }) {
                     Text(reminder.title)
@@ -458,17 +468,12 @@ struct RemindersPage {
       .width('100%')
       .height('100%')
 
-      Button('＋ 新建提醒', { type: ButtonType.Capsule })
-        .fontSize(14)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(Color.White)
-        .height(44)
-        .padding({ left: 18, right: 18 })
-        .backgroundColor($r('app.color.love_rose'))
-        .margin(20)
-        .onClick(() => {
+      LoveFab({
+        title: '新建提醒',
+        onTap: () => {
           this.openEditor(null);
-        })
+          }
+      })
 
       if (this.showEditor) {
         this.editorSheet()

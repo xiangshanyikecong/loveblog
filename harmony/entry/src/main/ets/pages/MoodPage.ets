@@ -29,6 +29,10 @@ import {
 import { Format } from '../core/Format';
 import { optionalTrim } from '../core/Format';
 import {
+  AppIcon,
+  IconBadge,
+  moodIconName,
+  moodTone,
   LoveErrorBanner,
   LoveErrorView,
   LoveLoadingView,
@@ -179,9 +183,8 @@ struct MoodPage {
     if (mood === null || mood === undefined) {
       return emptyText;
     }
-    const emoji = mood.emoji ?? '💬';
     const note = mood.note !== null && mood.note !== undefined && mood.note.length > 0 ? ` · ${mood.note}` : '';
-    return `${emoji} ${mood.mood}${note}`;
+    return `${mood.mood}${note}`;
   }
 
   @Builder
@@ -204,20 +207,29 @@ struct MoodPage {
               LoveSectionTitle({ text: '今天的心情' })
               Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween }) {
                 ForEach(MOOD_OPTIONS, (option: MoodOption, index: number) => {
-                  Text(`${option.emoji} ${option.label}`)
-                    .fontSize(13)
-                    .fontWeight(index === this.selectedMood ? FontWeight.Medium : FontWeight.Regular)
-                    .fontColor(index === this.selectedMood ? $r('app.color.love_primary') : $r('app.color.love_secondary'))
-                    .textAlign(TextAlign.Center)
-                    .width('32%')
-                    .padding({ top: 8, bottom: 8 })
-                    .margin({ bottom: 8 })
-                    .backgroundColor(index === this.selectedMood ? '#1FB44A6F' : $r('app.color.love_background'))
-                    .border({ width: 1, color: index === this.selectedMood ? $r('app.color.love_primary') : $r('app.color.love_outline') })
-                    .borderRadius(18)
-                    .onClick(() => {
-                      this.selectedMood = index;
+                  Row({ space: 5 }) {
+                    AppIcon({
+                      name: moodIconName(option.mood),
+                      iconSize: 16,
+                      color: index === this.selectedMood ? $r('app.color.love_primary') : $r('app.color.love_secondary'),
+                      strokeWidth: 1.9
                     })
+                    Text(option.label)
+                      .fontSize(13)
+                      .fontWeight(index === this.selectedMood ? FontWeight.Medium : FontWeight.Regular)
+                      .fontColor(index === this.selectedMood ? $r('app.color.love_primary') : $r('app.color.love_secondary'))
+                  }
+                  .alignItems(VerticalAlign.Center)
+                  .justifyContent(FlexAlign.Center)
+                  .width('32%')
+                  .padding({ top: 9, bottom: 9 })
+                  .margin({ bottom: 8 })
+                  .backgroundColor(index === this.selectedMood ? '#1FB44A6F' : $r('app.color.love_background'))
+                  .border({ width: 1, color: index === this.selectedMood ? $r('app.color.love_primary') : $r('app.color.love_outline') })
+                  .borderRadius(18)
+                  .onClick(() => {
+                    this.selectedMood = index;
+                  })
                 }, (option: MoodOption) => option.mood)
               }
               .width('100%')
@@ -246,15 +258,35 @@ struct MoodPage {
             LoveSoftCard() {
               Column({ space: 10 }) {
                 LoveSectionTitle({ text: '今天的我们' })
-                Text(`我：${this.moodLine(this.today.mine, '还没有记录')}`)
-                  .fontSize(14)
-                  .fontColor($r('app.color.love_text'))
-                  .width('100%')
+                Row({ space: 6 }) {
+                  Text('我：')
+                    .fontSize(14)
+                    .fontColor($r('app.color.love_text'))
+                  if (this.today.mine !== null && this.today.mine !== undefined) {
+                    AppIcon({ name: moodIconName(this.today.mine.mood), iconSize: 16, color: $r('app.color.love_primary'), strokeWidth: 1.9 })
+                  }
+                  Text(this.moodLine(this.today.mine, '还没有记录'))
+                    .fontSize(14)
+                    .fontColor($r('app.color.love_text'))
+                    .layoutWeight(1)
+                }
+                .alignItems(VerticalAlign.Center)
+                .width('100%')
                 Divider().color($r('app.color.love_outline'))
-                Text(`Ta：${this.moodLine(this.today.partner, '还没有记录')}`)
-                  .fontSize(14)
-                  .fontColor($r('app.color.love_text'))
-                  .width('100%')
+                Row({ space: 6 }) {
+                  Text('Ta：')
+                    .fontSize(14)
+                    .fontColor($r('app.color.love_text'))
+                  if (this.today.partner !== null && this.today.partner !== undefined) {
+                    AppIcon({ name: moodIconName(this.today.partner.mood), iconSize: 16, color: $r('app.color.love_primary'), strokeWidth: 1.9 })
+                  }
+                  Text(this.moodLine(this.today.partner, '还没有记录'))
+                    .fontSize(14)
+                    .fontColor($r('app.color.love_text'))
+                    .layoutWeight(1)
+                }
+                .alignItems(VerticalAlign.Center)
+                .width('100%')
               }
               .width('100%')
             }
@@ -270,8 +302,12 @@ struct MoodPage {
               } else {
                 ForEach(this.calendarItems, (mood: Mood) => {
                   Row({ space: 8 }) {
-                    Text(mood.emoji ?? '💬')
-                      .fontSize(20)
+                    IconBadge({
+                      name: moodIconName(mood.mood),
+                      tone: moodTone(mood.mood),
+                      boxSize: 36,
+                      iconSize: 18
+                    })
                     Column({ space: 2 }) {
                       Text(`${mood.mood} · ${mood.author_nickname}`)
                         .fontSize(13)

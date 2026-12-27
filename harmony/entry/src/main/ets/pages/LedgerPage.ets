@@ -31,6 +31,8 @@ import {
 import { Format } from '../core/Format';
 import { dateToYmd, formatYuan, optionalTrim, parseYuanToCents, ymdToDate } from '../core/Format';
 import {
+  AppIcon,
+  LoveFab,
   LoveEmptyState,
   LoveErrorBanner,
   LoveErrorView,
@@ -485,7 +487,7 @@ struct LedgerPage {
             this.summaryCard(this.summary)
           }
           if (this.entries.length === 0) {
-            LoveEmptyState({ icon: '💰', title: '这个月还没有账目', message: '记下第一笔共同开支吧。' })
+            LoveEmptyState({ icon: 'wallet', title: '这个月还没有账目', message: '记下第一笔共同开支吧。' })
           } else {
             ForEach(this.entries, (entry: LedgerEntry) => {
               LoveSoftCard() {
@@ -561,28 +563,32 @@ struct LedgerPage {
       Column() {
         PageHeader({ title: '情侣账本' })
         Row({ space: 18 }) {
-          Text('‹')
-            .fontSize(24)
-            .fontColor($r('app.color.love_primary'))
-            .width(44)
-            .height(36)
-            .textAlign(TextAlign.Center)
-            .onClick(() => {
-              this.shiftMonth(-1);
-            })
+          Stack() {
+            AppIcon({ name: 'chevron-left', iconSize: 20, color: $r('app.color.love_primary'), strokeWidth: 2.1 })
+          }
+          .width(36)
+          .height(36)
+          .borderRadius(18)
+          .backgroundColor($r('app.color.love_surface'))
+          .border({ width: 1, color: $r('app.color.love_outline') })
+          .onClick(() => {
+            this.shiftMonth(-1);
+          })
           Text(this.monthKey)
             .fontSize(16)
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.love_text'))
-          Text('›')
-            .fontSize(24)
-            .fontColor($r('app.color.love_primary'))
-            .width(44)
-            .height(36)
-            .textAlign(TextAlign.Center)
-            .onClick(() => {
-              this.shiftMonth(1);
-            })
+          Stack() {
+            AppIcon({ name: 'chevron-right', iconSize: 20, color: $r('app.color.love_primary'), strokeWidth: 2.1 })
+          }
+          .width(36)
+          .height(36)
+          .borderRadius(18)
+          .backgroundColor($r('app.color.love_surface'))
+          .border({ width: 1, color: $r('app.color.love_outline') })
+          .onClick(() => {
+            this.shiftMonth(1);
+          })
         }
         .width('100%')
         .justifyContent(FlexAlign.Center)
@@ -598,17 +604,12 @@ struct LedgerPage {
       .width('100%')
       .height('100%')
 
-      Button('＋ 记一笔', { type: ButtonType.Capsule })
-        .fontSize(14)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(Color.White)
-        .height(44)
-        .padding({ left: 18, right: 18 })
-        .backgroundColor($r('app.color.love_rose'))
-        .margin(20)
-        .onClick(() => {
+      LoveFab({
+        title: '记一笔',
+        onTap: () => {
           this.openEditor(null);
-        })
+          }
+      })
 
       if (this.showEditor) {
         this.editorSheet()

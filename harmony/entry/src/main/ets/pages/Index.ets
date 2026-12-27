@@ -19,6 +19,7 @@ import { AppEnv } from '../app/AppEnv';
 import { MediaService } from '../net/MediaService';
 import { LoginView } from '../components/LoginView';
 import { MainTabs } from '../components/MainTabs';
+import { AppIcon } from '../design/Components';
 
 @Entry
 @Component
@@ -44,10 +45,18 @@ struct Index {
       } else if (this.sessionState === 'loggedOut') {
         LoginView()
       } else {
-        Column({ space: 14 }) {
-          Text('♥')
-            .fontSize(46)
-            .fontColor($r('app.color.love_rose'))
+        Column({ space: 16 }) {
+          Stack() {
+            AppIcon({ name: 'heart', iconSize: 36, color: Color.White, strokeWidth: 1.6, filled: true })
+          }
+          .width(76)
+          .height(76)
+          .borderRadius(24)
+          .linearGradient({
+            angle: 135,
+            colors: [[$r('app.color.love_rose'), 0], [$r('app.color.love_peach'), 1]]
+          })
+          .shadow({ radius: 16, color: '#38F25C85', offsetX: 0, offsetY: 6 })
           Text('正在恢复会话…')
             .fontSize(13)
             .fontColor($r('app.color.love_secondary'))

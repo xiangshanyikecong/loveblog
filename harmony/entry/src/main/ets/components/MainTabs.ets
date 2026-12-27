@@ -21,6 +21,7 @@ import { EventsTab } from './EventsTab';
 import { ArticlesTab } from './ArticlesTab';
 import { AlbumsTab } from './AlbumsTab';
 import { CottageHubTab } from './CottageHubTab';
+import { AppIcon, TINT_PRIMARY } from '../design/Components';
 
 @Component
 export struct MainTabs {
@@ -32,13 +33,25 @@ export struct MainTabs {
 
   @Builder
   private tabBuilder(index: number, title: string, icon: string) {
-    Column({ space: 2 }) {
-      Text(icon)
-        .fontSize(18)
+    Column({ space: 3 }) {
+      Stack() {
+        AppIcon({
+          name: icon,
+          iconSize: 21,
+          color: this.currentIndex === index ? $r('app.color.love_primary') : $r('app.color.love_secondary'),
+          strokeWidth: this.currentIndex === index ? 2.1 : 1.8,
+          filled: false
+        })
+      }
+      .width(46)
+      .height(27)
+      .backgroundColor(this.currentIndex === index ? TINT_PRIMARY : Color.Transparent)
+      .borderRadius(14)
       Text(title)
         .fontSize(10)
         .fontWeight(this.currentIndex === index ? FontWeight.Medium : FontWeight.Regular)
         .fontColor(this.currentIndex === index ? $r('app.color.love_primary') : $r('app.color.love_secondary'))
+        .letterSpacing(0.2)
     }
     .justifyContent(FlexAlign.Center)
     .width('100%')
@@ -51,30 +64,35 @@ export struct MainTabs {
       TabContent() {
         DashboardTab()
       }
-      .tabBar(this.tabBuilder(0, '首页', '🏠'))
+      .tabBar(this.tabBuilder(0, '首页', 'home'))
 
       TabContent() {
         EventsTab()
       }
-      .tabBar(this.tabBuilder(1, '纪念日', '📅'))
+      .tabBar(this.tabBuilder(1, '纪念日', 'calendar'))
 
       TabContent() {
         ArticlesTab()
       }
-      .tabBar(this.tabBuilder(2, '文章', '📝'))
+      .tabBar(this.tabBuilder(2, '文章', 'article'))
 
       TabContent() {
         AlbumsTab()
       }
-      .tabBar(this.tabBuilder(3, '相册', '🖼'))
+      .tabBar(this.tabBuilder(3, '相册', 'image'))
 
       TabContent() {
         CottageHubTab()
       }
-      .tabBar(this.tabBuilder(4, '小屋', '🏡'))
+      .tabBar(this.tabBuilder(4, '小屋', 'leaf'))
     }
-    .barHeight(58)
+    .barHeight(62)
     .barMode(BarMode.Fixed)
+    .barBackgroundColor($r('app.color.love_surface'))
+    .divider({
+      strokeWidth: 1,
+      color: $r('app.color.love_outline')
+    })
     .scrollable(false)
     .animationDuration(0)
     .onChange((index: number) => {
