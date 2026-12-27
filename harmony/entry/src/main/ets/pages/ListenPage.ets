@@ -172,6 +172,7 @@ struct ListenPage {
   private actionSyncTimer: number = -1;
   private urlCache: Map<string, SongUrlCacheEntry> = new Map<string, SongUrlCacheEntry>();
   private currentFd: number = -1;
+  private currentFdGeneration: number = -1;
 
   aboutToAppear(): void {
     this.active = true;
@@ -243,6 +244,7 @@ struct ListenPage {
   private async stopEngine(): Promise<void> {
     const fd = this.currentFd;
     this.currentFd = -1;
+    this.currentFdGeneration = -1;
     try {
       await this.engine.release();
     } catch (error) {
@@ -653,6 +655,7 @@ struct ListenPage {
         return;
       }
       this.currentFd = file.fd;
+      this.currentFdGeneration = generation;
       openedFd = -1;
       let loadFailed = false;
       try {
@@ -661,8 +664,9 @@ struct ListenPage {
         loadFailed = true;
       }
       if (loadFailed || !this.active || generation !== this.loadGeneration) {
-        if (this.currentFd === file.fd) {
+        if (this.currentFd === file.fd && this.currentFdGeneration === generation) {
           this.currentFd = -1;
+          this.currentFdGeneration = -1;
           this.closeFd(file.fd);
         }
         if (loadFailed && this.active && generation === this.loadGeneration) {

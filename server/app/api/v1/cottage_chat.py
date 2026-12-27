@@ -404,7 +404,7 @@ def send_message(
 
 @router.get("/chat/messages/by-idempotency", response_model=ChatMessageResponse)
 def get_message_by_idempotency(
-    key: Annotated[str, Query(min_length=1, max_length=128)],
+    key: Annotated[str, Query(min_length=1)],
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> ChatMessageResponse:

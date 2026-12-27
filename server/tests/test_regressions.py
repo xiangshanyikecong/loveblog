@@ -1648,6 +1648,55 @@ class ChatIdempotencyLookupRegressionTests(DatabaseTestCase):
             get_message_by_idempotency(key="   ", db=self.db, current_user=sender)
         self.assertEqual(blank.exception.status_code, 400)
 
+    def test_lookup_http_strips_before_length_check(self) -> None:
+        now = datetime.now(timezone.utc)
+        sender = self.create_user(username="chat_http_sender", role=UserRole.partner_a, nickname="Sender")
+        msg = ChatMessage(
+            sender_id=sender.id,
+            content="boundary secret",
+            client_idempotency_key="x" * 128,
+            visible_at=now,
+            released_at=now,
+        )
+        self.db.add(msg)
+        self.db.commit()
+        self.db.refresh(msg)
+
+        def _get_db_override():
+            yield self.db
+
+        def _get_current_user_override():
+            return sender
+
+        app.dependency_overrides[get_db] = _get_db_override
+        app.dependency_overrides[get_current_user] = _get_current_user_override
+        app.dependency_overrides[get_optional_user] = _get_current_user_override
+        app.dependency_overrides[get_token] = lambda: "test-token"
+        app.dependency_overrides[get_token_optional] = lambda: "test-token"
+        client = TestClient(app)
+        try:
+            padded = client.get(
+                "/v1/cottage/chat/messages/by-idempotency",
+                params={"key": " " + "x" * 128},
+            )
+            self.assertEqual(padded.status_code, 200, msg=padded.text)
+            self.assertEqual(padded.json()["mid"], msg.mid)
+
+            too_long = client.get(
+                "/v1/cottage/chat/messages/by-idempotency",
+                params={"key": "x" * 129},
+            )
+            self.assertEqual(too_long.status_code, 400, msg=too_long.text)
+
+            blank = client.get(
+                "/v1/cottage/chat/messages/by-idempotency",
+                params={"key": "   "},
+            )
+            self.assertEqual(blank.status_code, 400, msg=blank.text)
+        finally:
+            client.close()
+            app.dependency_overrides.clear()
+
 
 class VaultContractRegressionTests(unittest.TestCase):
     SETUP = {
