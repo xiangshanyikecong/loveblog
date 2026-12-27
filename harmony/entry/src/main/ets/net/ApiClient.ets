@@ -82,6 +82,11 @@ export class ApiClient {
     }
   }
 
+  private isCurrentSession(apiBase: string, cookieEpoch: number): boolean {
+    return cookieEpoch >= 0 && ServerSettings.apiBase === apiBase &&
+      CookieJar.epochFor(apiBase) === cookieEpoch;
+  }
+
   private buildUrl(apiBase: string, path: string, query: QueryParam[]): string {
     if (apiBase.length === 0) {
       throw ApiError.serverNotConfigured();
@@ -216,7 +221,8 @@ export class ApiClient {
       outcome.text = typeof response.result === 'string' ? response.result : JSON.stringify(response.result);
       if (outcome.status < 200 || outcome.status >= 300) {
         const detail = ApiError.extractDetail(outcome.text);
-        if (outcome.status === 401 && !this.isExempt(path)) {
+        if (outcome.status === 401 && !this.isExempt(path) &&
+          this.isCurrentSession(apiBase, cookieEpoch)) {
           this.notifyExpired();
         }
         throw ApiError.http(outcome.status, detail);
@@ -406,7 +412,7 @@ export class ApiClient {
       const text = typeof response.result === 'string' ? response.result : '';
       if (status < 200 || status >= 300) {
         const detail = ApiError.extractDetail(text);
-        if (status === 401) {
+        if (status === 401 && this.isCurrentSession(apiBase, cookieEpoch)) {
           this.notifyExpired();
         }
         throw ApiError.http(status, detail);

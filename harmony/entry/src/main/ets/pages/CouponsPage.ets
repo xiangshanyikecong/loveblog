@@ -63,6 +63,7 @@ struct CouponsPage {
   @State saving: boolean = false;
 
   private refreshSeq: number = 0;
+  private draftSession: number = 0;
 
   aboutToAppear(): void {
     this.refresh();
@@ -106,7 +107,9 @@ struct CouponsPage {
   }
 
   private openEditor(coupon: Coupon | null): void {
+    this.draftSession += 1;
     this.formError = '';
+    this.saving = false;
     if (coupon === null) {
       this.editingId = '';
       this.titleDraft = '';
@@ -133,23 +136,30 @@ struct CouponsPage {
       description: optionalTrim(this.descriptionDraft),
       icon: icon.length > 0 ? icon.slice(0, 16) : null
     };
+    const editingId = this.editingId;
+    const session = this.draftSession;
     this.saving = true;
     this.formError = '';
     try {
-      if (this.editingId.length > 0) {
-        await AppEnv.getInstance().api.patch<Coupon>(`/cottage/coupons/${this.editingId}`, body);
-        this.message = '兑换券已更新';
+      if (editingId.length > 0) {
+        await AppEnv.getInstance().api.patch<Coupon>(`/cottage/coupons/${editingId}`, body);
       } else {
         await AppEnv.getInstance().api.post<Coupon>('/cottage/coupons', body);
-        this.message = '兑换券已创建';
       }
-      this.showEditor = false;
+      if (session === this.draftSession) {
+        this.message = editingId.length > 0 ? '兑换券已更新' : '兑换券已创建';
+        this.showEditor = false;
+      }
       await this.refresh();
       DataEvents.emit('coupons');
     } catch (saveError) {
-      this.formError = ApiError.describe(saveError as Object);
+      if (session === this.draftSession) {
+        this.formError = ApiError.describe(saveError as Object);
+      }
     } finally {
-      this.saving = false;
+      if (session === this.draftSession) {
+        this.saving = false;
+      }
     }
   }
 
@@ -184,6 +194,10 @@ struct CouponsPage {
     ModalSheet({
       title: this.editingId.length > 0 ? '编辑兑换券' : '新建兑换券',
       onClose: () => {
+        if (this.saving) {
+          return;
+        }
+        this.draftSession += 1;
         this.showEditor = false;
       }
     }) {

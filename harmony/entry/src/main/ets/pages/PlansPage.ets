@@ -77,6 +77,7 @@ struct PlansPage {
   @State saving: boolean = false;
 
   private refreshSeq: number = 0;
+  private draftSession: number = 0;
 
   aboutToAppear(): void {
     this.refresh();
@@ -165,7 +166,9 @@ struct PlansPage {
   }
 
   private openEditor(plan: Plan | null): void {
+    this.draftSession += 1;
     this.formError = '';
+    this.saving = false;
     this.newItemDraft = '';
     if (plan === null) {
       this.editingId = '';
@@ -261,23 +264,30 @@ struct PlansPage {
       priority: priority,
       checklist: this.normalizedChecklist()
     };
+    const editingId = this.editingId;
+    const session = this.draftSession;
     this.saving = true;
     this.formError = '';
     try {
-      if (this.editingId.length > 0) {
-        await AppEnv.getInstance().api.patch<Plan>(`/cottage/plans/${this.editingId}`, body);
-        this.message = '计划已更新';
+      if (editingId.length > 0) {
+        await AppEnv.getInstance().api.patch<Plan>(`/cottage/plans/${editingId}`, body);
       } else {
         await AppEnv.getInstance().api.post<Plan>('/cottage/plans', body);
-        this.message = '计划已创建';
       }
-      this.showEditor = false;
+      if (session === this.draftSession) {
+        this.message = editingId.length > 0 ? '计划已更新' : '计划已创建';
+        this.showEditor = false;
+      }
       await this.refresh();
       DataEvents.emit('plans');
     } catch (saveError) {
-      this.formError = ApiError.describe(saveError as Object);
+      if (session === this.draftSession) {
+        this.formError = ApiError.describe(saveError as Object);
+      }
     } finally {
-      this.saving = false;
+      if (session === this.draftSession) {
+        this.saving = false;
+      }
     }
   }
 
@@ -379,6 +389,10 @@ struct PlansPage {
       title: this.editingId.length > 0 ? '编辑计划' : '新建计划',
       sheetHeight: '92%',
       onClose: () => {
+        if (this.saving) {
+          return;
+        }
+        this.draftSession += 1;
         this.showEditor = false;
       }
     }) {

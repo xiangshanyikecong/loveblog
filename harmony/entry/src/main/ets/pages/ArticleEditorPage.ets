@@ -205,6 +205,9 @@ struct ArticleEditorPage {
   }
 
   private async save(forceOverwrite: boolean): Promise<void> {
+    if (this.saving) {
+      return;
+    }
     if (this.aid.length > 0 && !this.detailLoaded) {
       this.error = '文章详情尚未加载，请先重试加载';
       return;
@@ -255,6 +258,9 @@ struct ArticleEditorPage {
   }
 
   private async runAi(mode: string): Promise<void> {
+    if (this.saving || this.aiLoading) {
+      return;
+    }
     const content = this.bodyDraft.trim();
     if (content.length === 0) {
       this.aiError = '请先输入正文';
@@ -287,26 +293,38 @@ struct ArticleEditorPage {
             LoveTextField({
               label: '标题',
               value: this.titleDraft,
+              usable: !this.saving,
               placeholder: '文章标题',
               onChange: (value: string) => {
+                if (this.saving) {
+                  return;
+                }
                 this.titleDraft = value;
               }
             })
             LoveTextField({
               label: '摘要（可选）',
               value: this.excerptDraft,
+              usable: !this.saving,
               placeholder: '一句话摘要',
               onChange: (value: string) => {
+                if (this.saving) {
+                  return;
+                }
                 this.excerptDraft = value;
               }
             })
             LoveTextField({
               label: '正文',
               value: this.bodyDraft,
+              usable: !this.saving,
               placeholder: '写下你们的故事…',
               multiline: true,
               minHeight: 200,
               onChange: (value: string) => {
+                if (this.saving) {
+                  return;
+                }
                 this.bodyDraft = value;
               }
             })
@@ -318,8 +336,11 @@ struct ArticleEditorPage {
                   .fontColor($r('app.color.love_primary'))
                   .backgroundColor('#1FB44A6F')
                   .height(34)
-                  .enabled(!this.aiLoading)
+                  .enabled(!this.aiLoading && !this.saving)
                   .onClick(() => {
+                    if (this.saving) {
+                      return;
+                    }
                     this.runAi('polish');
                   })
                 Button('续写', { type: ButtonType.Capsule })
@@ -327,8 +348,11 @@ struct ArticleEditorPage {
                   .fontColor($r('app.color.love_primary'))
                   .backgroundColor('#1FB44A6F')
                   .height(34)
-                  .enabled(!this.aiLoading)
+                  .enabled(!this.aiLoading && !this.saving)
                   .onClick(() => {
+                    if (this.saving) {
+                      return;
+                    }
                     this.runAi('continue');
                   })
                 Button('校对', { type: ButtonType.Capsule })
@@ -336,8 +360,11 @@ struct ArticleEditorPage {
                   .fontColor($r('app.color.love_primary'))
                   .backgroundColor('#1FB44A6F')
                   .height(34)
-                  .enabled(!this.aiLoading)
+                  .enabled(!this.aiLoading && !this.saving)
                   .onClick(() => {
+                    if (this.saving) {
+                      return;
+                    }
                     this.runAi('proofread');
                   })
               }
@@ -360,7 +387,11 @@ struct ArticleEditorPage {
                       .backgroundColor($r('app.color.love_primary'))
                       .height(34)
                       .layoutWeight(1)
+                      .enabled(!this.saving)
                       .onClick(() => {
+                        if (this.saving) {
+                          return;
+                        }
                         this.bodyDraft = this.aiResult;
                         this.aiResult = '';
                       })
@@ -371,7 +402,11 @@ struct ArticleEditorPage {
                       .border({ width: 1, color: $r('app.color.love_outline') })
                       .height(34)
                       .layoutWeight(1)
+                      .enabled(!this.saving)
                       .onClick(() => {
+                        if (this.saving) {
+                          return;
+                        }
                         this.bodyDraft = this.bodyDraft.length === 0 ? this.aiResult : `${this.bodyDraft}\n\n${this.aiResult}`;
                         this.aiResult = '';
                       })
@@ -381,7 +416,11 @@ struct ArticleEditorPage {
                       .backgroundColor(Color.Transparent)
                       .border({ width: 1, color: $r('app.color.love_outline') })
                       .height(34)
+                      .enabled(!this.saving)
                       .onClick(() => {
+                        if (this.saving) {
+                          return;
+                        }
                         this.aiResult = '';
                         this.aiError = '';
                       })
@@ -398,8 +437,12 @@ struct ArticleEditorPage {
             LoveTextField({
               label: '标签（逗号分隔）',
               value: this.tagsDraft,
+              usable: !this.saving,
               placeholder: '旅行, 纪念日',
               onChange: (value: string) => {
+                if (this.saving) {
+                  return;
+                }
                 this.tagsDraft = value;
                 this.tagsDirty = true;
               }
@@ -413,6 +456,9 @@ struct ArticleEditorPage {
               labels: ['公开', '仅彼此'],
               selected: this.visibilityIndex,
               onSelect: (index: number) => {
+                if (this.saving) {
+                  return;
+                }
                 this.visibilityIndex = index;
                 this.visibilityDirty = true;
               }
@@ -430,7 +476,11 @@ struct ArticleEditorPage {
                 .layoutWeight(1)
               Toggle({ type: ToggleType.Switch, isOn: this.published })
                 .selectedColor($r('app.color.love_primary'))
+                .enabled(!this.saving)
                 .onChange((isOn: boolean) => {
+                  if (this.saving) {
+                    return;
+                  }
                   this.published = isOn;
                 })
             }
@@ -445,7 +495,11 @@ struct ArticleEditorPage {
                 Row({ space: 8 }) {
                   LoveSecondaryButton({
                     title: '载入最新',
+                    usable: !this.saving,
                     onTap: () => {
+                      if (this.saving) {
+                        return;
+                      }
                       this.hasConflict = false;
                       this.loadDetail();
                     }
@@ -454,7 +508,11 @@ struct ArticleEditorPage {
                   LovePrimaryButton({
                     title: '覆盖保存',
                     loading: this.saving,
+                    usable: !this.saving,
                     onTap: () => {
+                      if (this.saving) {
+                        return;
+                      }
                       this.hasConflict = false;
                       this.save(true);
                     }
@@ -471,7 +529,11 @@ struct ArticleEditorPage {
             LovePrimaryButton({
               title: '保存',
               loading: this.saving,
+              usable: !this.saving,
               onTap: () => {
+                if (this.saving) {
+                  return;
+                }
                 this.save(false);
               }
             })

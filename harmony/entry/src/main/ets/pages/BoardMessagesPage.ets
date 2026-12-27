@@ -63,6 +63,7 @@ struct BoardMessagesPage {
   private outboxSub: number = -1;
   private dataSub: number = -1;
   private editSession: number = 0;
+  private refreshSeq: number = 0;
 
   aboutToAppear(): void {
     const profile = AppEnv.getInstance().session.profile;
@@ -90,6 +91,7 @@ struct BoardMessagesPage {
   }
 
   async refresh(): Promise<void> {
+    const seq = ++this.refreshSeq;
     if (this.messages.length === 0) {
       this.loading = true;
     }
@@ -97,6 +99,9 @@ struct BoardMessagesPage {
       const page = await AppEnv.getInstance().api.get<Page<Message>>(
         '/messages', [new QueryParam('include_private', 'true')]
       );
+      if (seq !== this.refreshSeq) {
+        return;
+      }
       const visible = page.items.filter((item: Message): boolean => !item.is_deleted);
       visible.sort((a: Message, b: Message): number => {
         const ta = Format.parseServerDate(a.created_at) ?? 0;
@@ -106,10 +111,15 @@ struct BoardMessagesPage {
       this.messages = visible;
       this.error = '';
     } catch (loadError) {
+      if (seq !== this.refreshSeq) {
+        return;
+      }
       this.error = ApiError.describe(loadError as Object);
     } finally {
-      this.loading = false;
-      this.refreshing = false;
+      if (seq === this.refreshSeq) {
+        this.loading = false;
+        this.refreshing = false;
+      }
     }
   }
 
@@ -125,6 +135,7 @@ struct BoardMessagesPage {
       tags: []
     };
     const key = Ids.next();
+    const scope = AppEnv.getInstance().outbox.captureScope();
     this.sending = true;
     try {
       const created = await AppEnv.getInstance().api.post<Message>('/messages', body, key);
@@ -136,7 +147,7 @@ struct BoardMessagesPage {
       DataEvents.emit('messages');
     } catch (sendError) {
       if (sendError instanceof ApiError && sendError.isTransport) {
-        if (await AppEnv.getInstance().outbox.enqueue(ACTION_MESSAGE_CREATE, JSON.stringify(body), key)) {
+        if (await AppEnv.getInstance().outbox.enqueue(ACTION_MESSAGE_CREATE, JSON.stringify(body), key, scope)) {
           if (this.draft === draftAtSend) {
             this.draft = '';
           }

@@ -86,11 +86,35 @@ export struct LoginView {
     return this.loading || this.testingConnection || this.bootstrapSubmitting || this.recoverySubmitting;
   }
 
+  private static isInvalidVerificationCode(detail: string): boolean {
+    const trimmed = detail.trim();
+    if (trimmed.length === 0) {
+      return false;
+    }
+    const lower = trimmed.toLowerCase();
+    if (lower === 'invalid verification code' || lower === 'invalid_verification_code' ||
+      lower === 'invalid totp code' || lower === 'invalid_totp_code' ||
+      lower === 'invalid totp' || lower === 'invalid_totp') {
+      return true;
+    }
+    if (lower.includes('verification code') && lower.includes('invalid')) {
+      return true;
+    }
+    if (lower.includes('totp') && lower.includes('invalid')) {
+      return true;
+    }
+    return trimmed.includes('验证码') &&
+      (trimmed.includes('错误') || trimmed.includes('不正确') || trimmed.includes('无效'));
+  }
+
   private presentableLoginError(error: Object): string {
     if (error instanceof ApiError) {
       if (error.kind === 'http' && error.status === 401) {
         if (error.detail === 'totp_required') {
           return '该账号已启用两步验证，请输入 6 位验证码或恢复码';
+        }
+        if (LoginView.isInvalidVerificationCode(error.detail)) {
+          return '验证码不正确，请重新输入';
         }
         return '用户名或密码错误';
       }
@@ -200,6 +224,10 @@ export struct LoginView {
           loginError.detail === 'totp_required') {
           this.showTotpField = true;
           this.error = '该账号已启用两步验证，请输入 6 位验证码或恢复码';
+        } else if (loginError instanceof ApiError && loginError.kind === 'http' && loginError.status === 401 &&
+          LoginView.isInvalidVerificationCode(loginError.detail)) {
+          this.showTotpField = true;
+          this.error = '验证码不正确，请重新输入';
         } else {
           this.error = this.presentableLoginError(loginError as Object);
         }
@@ -222,6 +250,9 @@ export struct LoginView {
   }
 
   private openBootstrap(): void {
+    if (this.operationBusy()) {
+      return;
+    }
     this.bootstrapToken = '';
     this.bootstrapUsername = '';
     this.bootstrapPassword = '';
@@ -234,6 +265,9 @@ export struct LoginView {
   }
 
   private openRecovery(): void {
+    if (this.operationBusy()) {
+      return;
+    }
     this.recoveryUsername = '';
     this.recoveryPassword = '';
     this.recoveryToken = '';
@@ -478,6 +512,9 @@ export struct LoginView {
     ModalSheet({
       title: '初始化站点',
       onClose: () => {
+        if (this.bootstrapSubmitting) {
+          return;
+        }
         this.showBootstrapSheet = false;
       }
     }) {
@@ -570,6 +607,9 @@ export struct LoginView {
     ModalSheet({
       title: '重置密码',
       onClose: () => {
+        if (this.recoverySubmitting) {
+          return;
+        }
         this.showRecoverySheet = false;
       }
     }) {

@@ -53,8 +53,7 @@ export struct StrokeBoard {
   @Prop @Watch('onCursorChanged') cursorX: number = -1;
   @Prop @Watch('onCursorChanged') cursorY: number = -1;
   bridge: StrokeBoardBridge | null = null;
-  onBatch: (segs: StrokeSeg[]) => void = () => {
-  };
+  onBatch: (segs: StrokeSeg[]) => Promise<boolean> = () => Promise.resolve(false);
   onCursor: (x: number, y: number, leave: boolean) => void = () => {
   };
 
@@ -67,6 +66,7 @@ export struct StrokeBoard {
   private lastY: number = 0;
   private moved: boolean = false;
   private pending: StrokeSeg[] = [];
+  private inFlightBatches: StrokeSeg[][] = [];
   private flushTimer: number = -1;
 
   aboutToDisappear(): void {
@@ -187,7 +187,33 @@ export struct StrokeBoard {
     }
     const batch = this.pending.slice();
     this.pending = [];
-    this.onBatch(batch);
+    this.inFlightBatches.push(batch);
+    let delivery: Promise<boolean> = Promise.resolve(false);
+    try {
+      delivery = this.onBatch(batch);
+    } catch (error) {
+      this.removeInFlightBatch(batch, true);
+      return;
+    }
+    delivery.then((accepted: boolean) => {
+      if (accepted) {
+        this.removeInFlightBatch(batch, false);
+      } else {
+        this.removeInFlightBatch(batch, true);
+      }
+    }).catch(() => {
+      this.removeInFlightBatch(batch, true);
+    });
+  }
+
+  private removeInFlightBatch(batch: StrokeSeg[], redraw: boolean): void {
+    const index = this.inFlightBatches.indexOf(batch);
+    if (index !== -1) {
+      this.inFlightBatches.splice(index, 1);
+    }
+    if (redraw) {
+      this.drawAll();
+    }
   }
 
   private drawAll(): void {
@@ -200,6 +226,11 @@ export struct StrokeBoard {
     ctx.fillRect(0, 0, STROKE_BOARD_WIDTH, STROKE_BOARD_HEIGHT);
     for (const seg of this.segments) {
       this.drawSeg(seg);
+    }
+    for (const batch of this.inFlightBatches) {
+      for (const seg of batch) {
+        this.drawSeg(seg);
+      }
     }
     for (const seg of this.pending) {
       this.drawSeg(seg);

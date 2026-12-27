@@ -109,10 +109,17 @@ export struct DashboardTab {
       this.dashboard = data;
       this.error = '';
       if (syncClock || this.clockFetchedAt === 0) {
-        const clock = data.love_clock;
-        this.clockBaseSeconds = ((clock.days * 24 + clock.hours) * 60 + clock.minutes) * 60 + clock.seconds;
-        this.clockFetchedAt = Date.now();
-        this.updateClock();
+        if (data.love_clock_active === true) {
+          const clock = data.love_clock;
+          this.clockBaseSeconds = ((clock.days * 24 + clock.hours) * 60 + clock.minutes) * 60 + clock.seconds;
+          this.clockFetchedAt = Date.now();
+          this.updateClock();
+        } else {
+          this.clockBaseSeconds = 0;
+          this.clockFetchedAt = 0;
+          this.clockDays = 0;
+          this.clockHms = '00:00:00';
+        }
       }
       try {
         const onThisDay = await AppEnv.getInstance().api.get<OnThisDay>('/memories/on-this-day');

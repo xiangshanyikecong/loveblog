@@ -113,30 +113,41 @@ struct AlbumEditorPage {
   }
 
   private async pickImages(): Promise<void> {
-    if (this.uploading || this.uploads.length >= 9) {
+    if (this.saving || this.uploading || this.uploads.length >= 9) {
       return;
     }
     const picked: PickedImage[] = await MediaService.pickImages(9 - this.uploads.length);
-    if (picked.length === 0) {
+    if (picked.length === 0 || this.saving) {
       return;
     }
     this.uploading = true;
     this.error = '';
     try {
       for (const image of picked) {
+        if (this.saving) {
+          return;
+        }
         const uploaded = await MediaService.uploadImage(image.bytes, '/uploads/albums');
+        if (this.saving) {
+          return;
+        }
         const next = this.uploads.slice();
         next.push(uploaded);
         this.uploads = next;
       }
     } catch (uploadError) {
-      this.error = ApiError.describe(uploadError as Object);
+      if (!this.saving) {
+        this.error = ApiError.describe(uploadError as Object);
+      }
     } finally {
       this.uploading = false;
     }
   }
 
   private removeUpload(index: number): void {
+    if (this.saving) {
+      return;
+    }
     const next: UploadResult[] = [];
     for (let i = 0; i < this.uploads.length; i++) {
       if (i !== index) {
@@ -147,6 +158,9 @@ struct AlbumEditorPage {
   }
 
   private async save(): Promise<void> {
+    if (this.saving) {
+      return;
+    }
     if (this.albId.length > 0 && !this.detailLoaded) {
       this.error = '相册详情尚未加载，请先重试加载';
       return;
@@ -205,26 +219,38 @@ struct AlbumEditorPage {
             LoveTextField({
               label: '相册标题',
               value: this.titleDraft,
+              usable: !this.saving,
               placeholder: '例如：我们的第一次旅行',
               onChange: (value: string) => {
+                if (this.saving) {
+                  return;
+                }
                 this.titleDraft = value;
               }
             })
             LoveTextField({
               label: '描述（可选）',
               value: this.descriptionDraft,
+              usable: !this.saving,
               placeholder: '记录这个相册的故事…',
               multiline: true,
               minHeight: 80,
               onChange: (value: string) => {
+                if (this.saving) {
+                  return;
+                }
                 this.descriptionDraft = value;
               }
             })
             LoveTextField({
               label: '标签（逗号分隔）',
               value: this.tagsDraft,
+              usable: !this.saving,
               placeholder: '旅行, 夏天',
               onChange: (value: string) => {
+                if (this.saving) {
+                  return;
+                }
                 this.tagsDraft = value;
                 this.tagsDirty = true;
               }
@@ -242,8 +268,11 @@ struct AlbumEditorPage {
                 .fontColor($r('app.color.love_primary'))
                 .backgroundColor('#1FB44A6F')
                 .height(36)
-                .enabled(!this.uploading && this.uploads.length < 9)
+                .enabled(!this.saving && !this.uploading && this.uploads.length < 9)
                 .onClick(() => {
+                  if (this.saving) {
+                    return;
+                  }
                   this.pickImages();
                 })
               if (this.uploads.length > 0) {
@@ -268,7 +297,11 @@ struct AlbumEditorPage {
                         .textAlign(TextAlign.Center)
                         .borderRadius(11)
                         .backgroundColor('#99000000')
+                        .enabled(!this.saving)
                         .onClick(() => {
+                          if (this.saving) {
+                            return;
+                          }
                           this.removeUpload(index);
                         })
                     }
@@ -283,7 +316,7 @@ struct AlbumEditorPage {
             LovePrimaryButton({
               title: this.albId.length > 0 ? '保存' : '创建相册',
               loading: this.saving,
-              usable: !this.uploading,
+              usable: !this.uploading && !this.saving,
               onTap: () => {
                 this.save();
               }

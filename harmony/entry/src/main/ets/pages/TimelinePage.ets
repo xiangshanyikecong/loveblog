@@ -357,6 +357,7 @@ struct TimelinePage {
     };
     const key = Ids.next();
     const session = this.composerSession;
+    const scope = AppEnv.getInstance().outbox.captureScope();
     this.posting = true;
     this.composerError = '';
     try {
@@ -369,7 +370,7 @@ struct TimelinePage {
       DataEvents.emit('timeline');
     } catch (postError) {
       if (postError instanceof ApiError && postError.isTransport) {
-        if (await AppEnv.getInstance().outbox.enqueue(ACTION_MOMENT_CREATE, JSON.stringify(body), key)) {
+        if (await AppEnv.getInstance().outbox.enqueue(ACTION_MOMENT_CREATE, JSON.stringify(body), key, scope)) {
           if (session === this.composerSession) {
             this.message = '已离线保存，将在恢复网络后自动发布';
             this.showComposer = false;

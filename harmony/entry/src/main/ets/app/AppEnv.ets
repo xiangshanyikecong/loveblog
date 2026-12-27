@@ -450,9 +450,16 @@ export class OutboxSyncer {
     return `${ServerSettings.apiBase}|${profile.uid}`;
   }
 
-  async enqueue(action: string, payload: string, idempotencyKey: string): Promise<boolean> {
+  captureScope(): string | null {
+    return this.currentScope();
+  }
+
+  async enqueue(action: string, payload: string, idempotencyKey: string, expectedScope?: string | null): Promise<boolean> {
     const scope = this.currentScope();
     if (scope === null) {
+      return false;
+    }
+    if (expectedScope !== undefined && (expectedScope === null || expectedScope !== scope)) {
       return false;
     }
     this.store.claim(scope);

@@ -61,6 +61,7 @@ struct WishesPage {
   @State saving: boolean = false;
 
   private outboxSub: number = -1;
+  private refreshSeq: number = 0;
 
   aboutToAppear(): void {
     this.refresh();
@@ -79,20 +80,29 @@ struct WishesPage {
   }
 
   async refresh(): Promise<void> {
+    const seq = ++this.refreshSeq;
     if (this.items.length === 0) {
       this.loading = true;
     }
     try {
       const list = await AppEnv.getInstance().api.get<WishList>('/cottage/wishes');
+      if (seq !== this.refreshSeq) {
+        return;
+      }
       this.items = list.items;
       this.pending = list.pending;
       this.completed = list.completed;
       this.error = '';
     } catch (loadError) {
+      if (seq !== this.refreshSeq) {
+        return;
+      }
       this.error = ApiError.describe(loadError as Object);
     } finally {
-      this.loading = false;
-      this.refreshing = false;
+      if (seq === this.refreshSeq) {
+        this.loading = false;
+        this.refreshing = false;
+      }
     }
   }
 
@@ -132,6 +142,7 @@ struct WishesPage {
     };
     this.saving = true;
     this.formError = '';
+    const scope = AppEnv.getInstance().outbox.captureScope();
     try {
       if (this.editingId.length > 0) {
         await AppEnv.getInstance().api.patch<Wish>(`/cottage/wishes/${this.editingId}`, body);
@@ -143,7 +154,7 @@ struct WishesPage {
           this.message = '心愿已添加';
         } catch (innerError) {
           if (innerError instanceof ApiError && innerError.isTransport) {
-            if (await AppEnv.getInstance().outbox.enqueue(ACTION_WISH_CREATE, JSON.stringify(body), key)) {
+            if (await AppEnv.getInstance().outbox.enqueue(ACTION_WISH_CREATE, JSON.stringify(body), key, scope)) {
               this.message = '已离线暂存，将在恢复网络后自动同步';
             } else {
               this.formError = '离线暂存失败，心愿未保存，请稍后重试';

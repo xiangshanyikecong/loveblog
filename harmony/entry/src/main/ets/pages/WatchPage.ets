@@ -362,9 +362,9 @@ struct WatchPage {
       return;
     }
     if (type === 'LOAD' || type === 'PLAY' || type === 'PAUSE' || type === 'SEEK' || type === 'RATE') {
-      if (frame.origin_uid !== null && frame.origin_uid !== this.selfUid) {
-        this.loadState();
-      }
+      // 同账号其他设备也会发出这些事件，origin_uid 不能区分本连接。
+      // applyCurrent() 只同步本地播放器，不发送操作帧，因此不会形成回环。
+      this.loadState();
     }
   }
 

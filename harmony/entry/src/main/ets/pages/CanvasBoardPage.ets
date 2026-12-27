@@ -283,21 +283,22 @@ struct CanvasBoardPage {
     this.rebuildSegments();
   }
 
-  private async handleLocalSegments(segs: StrokeSeg[]): Promise<void> {
+  private async handleLocalSegments(segs: StrokeSeg[]): Promise<boolean> {
     if (segs.length === 0) {
-      return;
+      return false;
     }
     const socket = this.socket;
     if (!this.canEdit() || socket === null) {
-      return;
+      return false;
     }
     const payload: StrokeFramePayload = { segs: segs };
     const sent = await socket.sendFrame('STROKE', payload);
     if (!sent) {
       this.showMessage('连接已断开，画笔未能发送');
-      return;
+      return false;
     }
     this.applySegs(segs, true);
+    return true;
   }
 
   private handleLocalCursor(x: number, y: number, leave: boolean): void {
@@ -525,23 +526,92 @@ struct CanvasBoardPage {
     }
   }
 
+  private static normalizeStrokeSeg(raw: StrokeSeg): StrokeSeg | null {
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+      return null;
+    }
+    if (typeof raw.sid !== 'string' || raw.sid.length === 0) {
+      return null;
+    }
+    if (typeof raw.x0 !== 'number' || !Number.isFinite(raw.x0) ||
+      typeof raw.y0 !== 'number' || !Number.isFinite(raw.y0) ||
+      typeof raw.x1 !== 'number' || !Number.isFinite(raw.x1) ||
+      typeof raw.y1 !== 'number' || !Number.isFinite(raw.y1)) {
+      return null;
+    }
+    if (typeof raw.color !== 'string' || raw.color.length === 0) {
+      return null;
+    }
+    if (typeof raw.size !== 'number' || !Number.isFinite(raw.size) || raw.size <= 0) {
+      return null;
+    }
+    if (raw.eraser !== undefined && typeof raw.eraser !== 'boolean') {
+      return null;
+    }
+    const seg: StrokeSeg = {
+      sid: raw.sid,
+      x0: raw.x0,
+      y0: raw.y0,
+      x1: raw.x1,
+      y1: raw.y1,
+      color: raw.color,
+      size: raw.size
+    };
+    if (raw.eraser === true) {
+      seg.eraser = true;
+    }
+    return seg;
+  }
+
+  private clearPlayback(): void {
+    this.stopPlayback();
+    this.playbackStrokes = [];
+    this.playbackTotal = 0;
+    this.playbackSegments = [];
+    this.playbackIndex = 0;
+  }
+
   private parseAndPlay(detail: CanvasArtwork): void {
     const json = detail.strokes_json ?? '';
     if (json.length === 0) {
       this.viewerError = '作品没有笔画数据';
       return;
     }
+    const strokes: Stroke[] = [];
     try {
       const document = JSON.parse(json) as StrokeDocument;
-      if (document.strokes !== undefined && document.strokes !== null) {
-        this.playbackStrokes = document.strokes;
-      } else {
-        this.playbackStrokes = [];
+      if (document === null || typeof document !== 'object' || Array.isArray(document) ||
+        !Array.isArray(document.strokes)) {
+        this.viewerError = '作品笔画数据无效';
+        this.clearPlayback();
+        return;
+      }
+      for (const rawStroke of document.strokes) {
+        if (rawStroke === null || typeof rawStroke !== 'object' || Array.isArray(rawStroke) ||
+          !Array.isArray(rawStroke.segs)) {
+          this.viewerError = '作品笔画数据无效';
+          this.clearPlayback();
+          return;
+        }
+        const segs: StrokeSeg[] = [];
+        for (const rawSeg of rawStroke.segs) {
+          const seg = CanvasBoardPage.normalizeStrokeSeg(rawSeg);
+          if (seg !== null) {
+            segs.push(seg);
+          }
+        }
+        const stroke: Stroke = {
+          sid: typeof rawStroke.sid === 'string' ? rawStroke.sid : '',
+          segs: segs
+        };
+        strokes.push(stroke);
       }
     } catch (error) {
       this.viewerError = '笔画数据解析失败';
+      this.clearPlayback();
       return;
     }
+    this.playbackStrokes = strokes;
     this.playbackTotal = this.playbackStrokes.length;
     this.playbackIndex = 0;
     this.playbackSegments = [];
@@ -822,7 +892,7 @@ struct CanvasBoardPage {
                 cursorY: this.partnerCursorY,
                 bridge: this.bridge,
                 onBatch: (segs: StrokeSeg[]) => {
-                  this.handleLocalSegments(segs);
+                  return this.handleLocalSegments(segs);
                 },
                 onCursor: (x: number, y: number, leave: boolean) => {
                   this.handleLocalCursor(x, y, leave);

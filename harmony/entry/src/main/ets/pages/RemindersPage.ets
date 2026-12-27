@@ -347,11 +347,19 @@ struct RemindersPage {
           Toggle({ type: ToggleType.Switch, isOn: this.includeDone })
             .selectedColor($r('app.color.love_primary'))
             .onChange((isOn: boolean) => {
+              if (isOn === this.includeDone) {
+                return;
+              }
               this.includeDone = isOn;
+              this.items = [];
+              this.loading = true;
               this.refresh();
             })
         }
         .width('100%')
+        if (this.error.length > 0 && this.items.length > 0) {
+          LoveErrorBanner({ message: this.error })
+        }
         if (this.loading) {
           LoveLoadingView()
         } else if (this.error.length > 0 && this.items.length === 0) {

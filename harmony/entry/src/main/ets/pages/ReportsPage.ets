@@ -159,6 +159,9 @@ struct ReportsPage {
       month = 1;
       year += 1;
     }
+    if (year < 1970 || year > 2100) {
+      return;
+    }
     this.year = year;
     this.month = month;
     this.monthly = null;

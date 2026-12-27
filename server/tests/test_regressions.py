@@ -726,11 +726,18 @@ class DashboardVisibilityRegressionTests(DatabaseTestCase):
         ):
             first = get_dashboard(db=self.db, current_user=None)
             self.assertIn(first.love_clock.days, (9, 10))
+            self.assertTrue(first.love_clock_active)
             stored = self.db.query(SiteSetting).filter(SiteSetting.id == 1).first()
             stored.love_start_date = now - timedelta(days=5)
             self.db.commit()
             second = get_dashboard(db=self.db, current_user=None)
             self.assertIn(second.love_clock.days, (4, 5))
+            self.assertTrue(second.love_clock_active)
+            stored.love_start_date = None
+            self.db.commit()
+            cleared = get_dashboard(db=self.db, current_user=None)
+            self.assertFalse(cleared.love_clock_active)
+            self.assertEqual(cleared.love_clock.days, 0)
 
 
 class MessagePolicyRegressionTests(DatabaseTestCase):

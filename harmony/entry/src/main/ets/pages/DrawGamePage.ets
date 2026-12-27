@@ -429,22 +429,23 @@ struct DrawGamePage {
     this.rebuildSegments();
   }
 
-  private async handleLocalSegments(segs: StrokeSeg[]): Promise<void> {
+  private async handleLocalSegments(segs: StrokeSeg[]): Promise<boolean> {
     if (!this.canPaint() || segs.length === 0) {
-      return;
+      return false;
     }
     const socket = this.socket;
     if (socket === null || !socket.isConnected()) {
       this.showBanner('连接已断开，画笔未能发送', 3000);
-      return;
+      return false;
     }
     const payload: StrokeFramePayload = { segs: segs };
     const sent = await socket.sendFrame('STROKE', payload);
     if (!sent) {
       this.showBanner('连接已断开，画笔未能发送', 3000);
-      return;
+      return false;
     }
     this.applyRemoteSegs(segs);
+    return true;
   }
 
   private rebuildSegments(): void {
@@ -930,7 +931,7 @@ struct DrawGamePage {
                 eraser: this.eraser,
                 readOnlyLabel: this.phase !== 'drawing' ? '等待开始' : (!this.isDrawer() ? '只读 · 猜词中' : ''),
                 onBatch: (segs: StrokeSeg[]) => {
-                  this.handleLocalSegments(segs);
+                  return this.handleLocalSegments(segs);
                 }
               })
             }

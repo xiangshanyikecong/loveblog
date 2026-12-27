@@ -72,6 +72,8 @@ struct PeriodPage {
   @State formError: string = '';
   @State saving: boolean = false;
 
+  private draftSession: number = 0;
+
   aboutToAppear(): void {
     const profile = AppEnv.getInstance().session.profile;
     this.selfUid = profile !== null ? profile.uid : '';
@@ -99,7 +101,9 @@ struct PeriodPage {
   }
 
   private openEditor(period: Period | null): void {
+    this.draftSession += 1;
     this.formError = '';
+    this.saving = false;
     if (period === null) {
       this.editingId = '';
       this.startDate = ymdToDate(Format.todayString());
@@ -136,23 +140,30 @@ struct PeriodPage {
       end_date: endYmd,
       note: optionalTrim(this.noteDraft)
     };
+    const editingId = this.editingId;
+    const session = this.draftSession;
     this.saving = true;
     this.formError = '';
     try {
-      if (this.editingId.length > 0) {
-        await AppEnv.getInstance().api.patch<Period>(`/cottage/period/${this.editingId}`, body);
-        this.message = '记录已更新';
+      if (editingId.length > 0) {
+        await AppEnv.getInstance().api.patch<Period>(`/cottage/period/${editingId}`, body);
       } else {
         await AppEnv.getInstance().api.post<Period>('/cottage/period', body);
-        this.message = '记录已添加';
       }
-      this.showEditor = false;
+      if (session === this.draftSession) {
+        this.message = editingId.length > 0 ? '记录已更新' : '记录已添加';
+        this.showEditor = false;
+      }
       await this.refresh();
       DataEvents.emit('period');
     } catch (saveError) {
-      this.formError = ApiError.describe(saveError as Object);
+      if (session === this.draftSession) {
+        this.formError = ApiError.describe(saveError as Object);
+      }
     } finally {
-      this.saving = false;
+      if (session === this.draftSession) {
+        this.saving = false;
+      }
     }
   }
 
@@ -296,6 +307,10 @@ struct PeriodPage {
       title: this.editingId.length > 0 ? '编辑记录' : '新增记录',
       sheetHeight: '90%',
       onClose: () => {
+        if (this.saving) {
+          return;
+        }
+        this.draftSession += 1;
         this.showEditor = false;
       }
     }) {

@@ -62,24 +62,35 @@ struct QuestionsPage {
   @State aiError: string = '';
   @State showAiSheet: boolean = false;
 
+  private refreshSeq: number = 0;
+
   aboutToAppear(): void {
     this.refresh();
     this.loadAiStatus();
   }
 
   async refresh(): Promise<void> {
+    const seq = ++this.refreshSeq;
     if (this.question === null) {
       this.loading = true;
     }
     try {
       const today = await AppEnv.getInstance().api.get<TodayQuestion>('/cottage/questions/today');
+      if (seq !== this.refreshSeq) {
+        return;
+      }
       this.question = today.item !== undefined ? today.item : null;
       this.error = '';
     } catch (loadError) {
+      if (seq !== this.refreshSeq) {
+        return;
+      }
       this.error = ApiError.describe(loadError as Object);
     } finally {
-      this.loading = false;
-      this.refreshing = false;
+      if (seq === this.refreshSeq) {
+        this.loading = false;
+        this.refreshing = false;
+      }
     }
   }
 

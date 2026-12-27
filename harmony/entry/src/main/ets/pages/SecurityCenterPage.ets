@@ -79,6 +79,7 @@ struct SecurityCenterPage {
   @State disableError: string = '';
 
   private selfUid: string = '';
+  private totpSetupPending: boolean = false;
 
   aboutToAppear(): void {
     const profile = AppEnv.getInstance().session.profile;
@@ -178,6 +179,9 @@ struct SecurityCenterPage {
   }
 
   private openTotpSetup(): void {
+    if (this.totpSetupPending) {
+      return;
+    }
     this.showTotpSetup = true;
     this.totpStage = 0;
     this.totpSetup = null;
@@ -188,6 +192,10 @@ struct SecurityCenterPage {
   }
 
   private async beginTotpSetup(): Promise<void> {
+    if (this.totpSetupPending) {
+      return;
+    }
+    this.totpSetupPending = true;
     this.totpStage = 0;
     this.totpError = '';
     try {
@@ -198,6 +206,8 @@ struct SecurityCenterPage {
       this.totpSetup = null;
       this.totpStage = 1;
       this.totpError = ApiError.describe(error as Object);
+    } finally {
+      this.totpSetupPending = false;
     }
   }
 
@@ -343,7 +353,7 @@ struct SecurityCenterPage {
       title: '启用两步验证',
       sheetHeight: '86%',
       onClose: () => {
-        if (this.totpConfirming) {
+        if (this.totpConfirming || this.totpSetupPending) {
           return;
         }
         this.showTotpSetup = false;

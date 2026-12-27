@@ -56,6 +56,8 @@ struct CapsulesPage {
   @State formError: string = '';
   @State saving: boolean = false;
 
+  private editorSession: number = 0;
+
   aboutToAppear(): void {
     this.refresh();
   }
@@ -76,6 +78,7 @@ struct CapsulesPage {
   }
 
   private openEditor(): void {
+    this.editorSession += 1;
     const target = new Date(Date.now() + 30 * 86400 * 1000);
     this.contentDraft = '';
     this.openDate = target;
@@ -86,6 +89,9 @@ struct CapsulesPage {
   }
 
   private async createCapsule(): Promise<void> {
+    if (this.saving) {
+      return;
+    }
     const content = this.contentDraft.trim();
     if (content.length === 0) {
       this.formError = '请写下想对未来说的话';
@@ -100,16 +106,21 @@ struct CapsulesPage {
       content: content,
       open_at: openAt.toISOString()
     };
+    const session = this.editorSession;
     this.saving = true;
     this.formError = '';
     try {
       await AppEnv.getInstance().api.post<Capsule>('/capsules', body);
+      if (session === this.editorSession) {
+        this.showEditor = false;
+      }
       this.message = '时间胶囊已封存';
-      this.showEditor = false;
       await this.refresh();
       DataEvents.emit('capsules');
     } catch (saveError) {
-      this.formError = ApiError.describe(saveError as Object);
+      if (session === this.editorSession) {
+        this.formError = ApiError.describe(saveError as Object);
+      }
     } finally {
       this.saving = false;
     }
@@ -137,6 +148,10 @@ struct CapsulesPage {
     ModalSheet({
       title: '新建时间胶囊',
       onClose: () => {
+        if (this.saving) {
+          return;
+        }
+        this.editorSession += 1;
         this.showEditor = false;
       }
     }) {
@@ -144,10 +159,14 @@ struct CapsulesPage {
         LoveTextField({
           label: '写给未来的话',
           value: this.contentDraft,
+          usable: !this.saving,
           placeholder: '到期前内容会被封存，只有到开启时间后才能读取。',
           multiline: true,
           minHeight: 110,
           onChange: (value: string) => {
+            if (this.saving) {
+              return;
+            }
             this.contentDraft = value;
           }
         })
@@ -161,7 +180,11 @@ struct CapsulesPage {
           end: new Date(2100, 11, 31),
           selected: this.openDate
         })
+          .enabled(!this.saving)
           .onDateChange((value: Date) => {
+            if (this.saving) {
+              return;
+            }
             this.openDate = value;
           })
         Text('开启时间（24 小时制）')
@@ -171,7 +194,11 @@ struct CapsulesPage {
           .width('100%')
         TimePicker({ selected: this.timeSelected() })
           .useMilitaryTime(true)
+          .enabled(!this.saving)
           .onChange((value: TimePickerResult) => {
+            if (this.saving) {
+              return;
+            }
             this.openHour = value.hour ?? 0;
             this.openMinute = value.minute ?? 0;
           })
@@ -179,7 +206,11 @@ struct CapsulesPage {
         LovePrimaryButton({
           title: '封存',
           loading: this.saving,
+          usable: !this.saving,
           onTap: () => {
+            if (this.saving) {
+              return;
+            }
             this.createCapsule();
           }
         })

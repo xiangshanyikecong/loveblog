@@ -175,6 +175,7 @@ def get_dashboard(
             .scalar()
         )
         response.love_clock = _build_love_clock(love_start_date)
+        response.love_clock_active = love_start_date is not None
         return response
 
     response = _build_dashboard(db, current_user, is_partner)
@@ -186,7 +187,8 @@ def _build_dashboard(
     db: Session, current_user: User | None, is_partner: bool
 ) -> DashboardResponse:
     setting = db.query(SiteSetting).filter(SiteSetting.id == 1).first()
-    love_clock = _build_love_clock(setting.love_start_date if setting else None)
+    love_start_date = setting.love_start_date if setting else None
+    love_clock = _build_love_clock(love_start_date)
     couple = _build_couple_info(db, setting)
 
     article_count_query = db.query(func.count(Article.id)).filter(
@@ -330,6 +332,7 @@ def _build_dashboard(
 
     return DashboardResponse(
         love_clock=love_clock,
+        love_clock_active=love_start_date is not None,
         stats=DashboardStats(
             article_count=article_count,
             album_count=album_count,

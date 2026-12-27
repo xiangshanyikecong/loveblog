@@ -64,6 +64,7 @@ struct CheckInPage {
 
   private outboxSub: number = -1;
   private draftGeneration: number = 0;
+  private listGeneration: number = 0;
 
   aboutToAppear(): void {
     this.refresh();
@@ -89,20 +90,30 @@ struct CheckInPage {
   }
 
   async refresh(): Promise<void> {
+    const generation = ++this.listGeneration;
     if (this.items.length === 0) {
       this.loading = true;
     }
     try {
       const list = await this.fetchPage(1);
+      if (generation !== this.listGeneration) {
+        return;
+      }
       this.items = list.items;
       this.page = list.page;
       this.hasNext = list.has_next;
       this.error = '';
     } catch (loadError) {
+      if (generation !== this.listGeneration) {
+        return;
+      }
       this.error = ApiError.describe(loadError as Object);
     } finally {
-      this.loading = false;
-      this.refreshing = false;
+      if (generation === this.listGeneration) {
+        this.loading = false;
+        this.refreshing = false;
+        this.loadingMore = false;
+      }
     }
   }
 
@@ -110,9 +121,13 @@ struct CheckInPage {
     if (this.loadingMore || !this.hasNext) {
       return;
     }
+    const generation = this.listGeneration;
     this.loadingMore = true;
     try {
       const list = await this.fetchPage(this.page + 1);
+      if (generation !== this.listGeneration) {
+        return;
+      }
       const next = this.items.slice();
       for (const item of list.items) {
         if (!next.some((known: CheckIn): boolean => known.cid === item.cid)) {
@@ -123,9 +138,14 @@ struct CheckInPage {
       this.page = list.page;
       this.hasNext = list.has_next;
     } catch (loadError) {
+      if (generation !== this.listGeneration) {
+        return;
+      }
       this.message = ApiError.describe(loadError as Object);
     } finally {
-      this.loadingMore = false;
+      if (generation === this.listGeneration) {
+        this.loadingMore = false;
+      }
     }
   }
 
@@ -205,6 +225,7 @@ struct CheckInPage {
       media_urls: this.draftMedia.slice()
     };
     const key = Ids.next();
+    const scope = AppEnv.getInstance().outbox.captureScope();
     this.submitting = true;
     this.formError = '';
     try {
@@ -216,7 +237,7 @@ struct CheckInPage {
       await this.refresh();
     } catch (submitError) {
       if (submitError instanceof ApiError && submitError.isTransport) {
-        if (await AppEnv.getInstance().outbox.enqueue(ACTION_CHECKIN_CREATE, JSON.stringify(body), key)) {
+        if (await AppEnv.getInstance().outbox.enqueue(ACTION_CHECKIN_CREATE, JSON.stringify(body), key, scope)) {
           this.message = '已离线暂存，将在恢复网络后自动发送';
           if (generation === this.draftGeneration) {
             this.closeEditor();

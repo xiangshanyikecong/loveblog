@@ -79,6 +79,7 @@ struct LedgerPage {
 
   private refreshRequestId: number = 0;
   private loadMoreRequestId: number = 0;
+  private draftSession: number = 0;
   private originalCategory: string | null = null;
   private categoryModified: boolean = false;
 
@@ -186,7 +187,9 @@ struct LedgerPage {
   }
 
   private openEditor(entry: LedgerEntry | null): void {
+    this.draftSession += 1;
     this.formError = '';
+    this.saving = false;
     this.categoryModified = false;
     if (entry === null) {
       this.editingId = '';
@@ -253,23 +256,30 @@ struct LedgerPage {
       split_type: this.splitIndex === 1 ? 'treat' : (this.splitIndex === 2 ? 'owed_full' : 'aa'),
       spent_on: dateToYmd(this.spentDate)
     };
+    const editingId = this.editingId;
+    const session = this.draftSession;
     this.saving = true;
     this.formError = '';
     try {
-      if (this.editingId.length > 0) {
-        await AppEnv.getInstance().api.patch<LedgerEntry>(`/cottage/ledger/${this.editingId}`, body);
-        this.message = '账目已更新';
+      if (editingId.length > 0) {
+        await AppEnv.getInstance().api.patch<LedgerEntry>(`/cottage/ledger/${editingId}`, body);
       } else {
         await AppEnv.getInstance().api.post<LedgerEntry>('/cottage/ledger', body);
-        this.message = '账目已添加';
       }
-      this.showEditor = false;
+      if (session === this.draftSession) {
+        this.message = editingId.length > 0 ? '账目已更新' : '账目已添加';
+        this.showEditor = false;
+      }
       await this.refresh();
       DataEvents.emit('ledger');
     } catch (saveError) {
-      this.formError = ApiError.describe(saveError as Object);
+      if (session === this.draftSession) {
+        this.formError = ApiError.describe(saveError as Object);
+      }
     } finally {
-      this.saving = false;
+      if (session === this.draftSession) {
+        this.saving = false;
+      }
     }
   }
 
@@ -299,6 +309,10 @@ struct LedgerPage {
       title: this.editingId.length > 0 ? '编辑账目' : '记一笔',
       sheetHeight: '92%',
       onClose: () => {
+        if (this.saving) {
+          return;
+        }
+        this.draftSession += 1;
         this.showEditor = false;
       }
     }) {

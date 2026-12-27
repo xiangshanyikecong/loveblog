@@ -50,6 +50,7 @@ class CoupleInfo(BaseModel):
 
 class DashboardResponse(BaseModel):
     love_clock: LoveClock
+    love_clock_active: bool = False
     stats: DashboardStats
     couple: CoupleInfo
     recent_events: list[EventResponse]

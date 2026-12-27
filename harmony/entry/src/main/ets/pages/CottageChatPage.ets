@@ -204,6 +204,7 @@ struct CottageChatPage {
   }
 
   private async refreshAfterReconnect(): Promise<void> {
+    await this.loadKeyMeta();
     await this.refreshChatState();
     await this.loadHistory();
     await this.markChatRead();
@@ -592,6 +593,7 @@ struct CottageChatPage {
         }
       }
       const idempotencyKey = Ids.next();
+      const scope = AppEnv.getInstance().outbox.captureScope();
       try {
         const message = await AppEnv.getInstance().api.post<ChatMessage>('/cottage/chat/messages', body, idempotencyKey);
         if (message.is_encrypted && key !== null && this.chatKey === key &&
@@ -603,12 +605,18 @@ struct CottageChatPage {
         this.scrollToBottom();
       } catch (sendError) {
         if (sendError instanceof ApiError && sendError.isTransport) {
-          const queued = await AppEnv.getInstance().outbox.enqueue(ACTION_CHAT_SEND, JSON.stringify(body), idempotencyKey);
-          if (queued) {
-            this.clearComposerIfUnchanged(draftAtSend, futureAtAtSend, futureLabelAtSend);
-            toast('已离线暂存，将在恢复网络后自动发送');
+          if (!body.is_encrypted) {
+            toast('网络异常，未加密消息不会离线保存，请恢复网络后重试');
           } else {
-            toast('离线暂存失败，消息未保存，请稍后重试');
+            const queued = await AppEnv.getInstance().outbox.enqueue(
+              ACTION_CHAT_SEND, JSON.stringify(body), idempotencyKey, scope
+            );
+            if (queued) {
+              this.clearComposerIfUnchanged(draftAtSend, futureAtAtSend, futureLabelAtSend);
+              toast('已离线暂存，将在恢复网络后自动发送');
+            } else {
+              toast('离线暂存失败，消息未保存，请稍后重试');
+            }
           }
         } else {
           toast(ApiError.describe(sendError as Object));

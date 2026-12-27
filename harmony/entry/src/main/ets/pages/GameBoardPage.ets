@@ -95,6 +95,8 @@ struct GameBoardPage {
   private selfUid: string = '';
   private socket: CottageSocket | null = null;
   private pendingOnline: string[] = [];
+  private hasPendingOnline: boolean = false;
+  private pendingOnlineEvents: Map<string, boolean> = new Map<string, boolean>();
   private canvasReady: boolean = false;
   private emoteTimer: number = -1;
   private bannerTimer: number = -1;
@@ -193,11 +195,21 @@ struct GameBoardPage {
       };
       next.push(copy);
     }
-    if (this.pendingOnline.length > 0) {
+    if (this.hasPendingOnline) {
       for (const player of next) {
         player.online = this.pendingOnline.includes(player.uid);
       }
       this.pendingOnline = [];
+      this.hasPendingOnline = false;
+    }
+    if (this.pendingOnlineEvents.size > 0) {
+      for (const player of next) {
+        const pending = this.pendingOnlineEvents.get(player.uid);
+        if (pending !== undefined) {
+          player.online = pending;
+        }
+      }
+      this.pendingOnlineEvents.clear();
     }
     this.players = next;
   }
@@ -242,8 +254,16 @@ struct GameBoardPage {
   }
 
   private updatePlayerOnline(uid: string, online: boolean): void {
+    if (this.players.length === 0) {
+      this.pendingOnlineEvents.set(uid, online);
+      return;
+    }
+    let matched = false;
     const next: GamePlayer[] = [];
     for (const player of this.players) {
+      if (player.uid === uid) {
+        matched = true;
+      }
       const copy: GamePlayer = {
         uid: player.uid,
         nickname: player.nickname,
@@ -252,12 +272,17 @@ struct GameBoardPage {
       };
       next.push(copy);
     }
+    if (!matched) {
+      this.pendingOnlineEvents.set(uid, online);
+      return;
+    }
     this.players = next;
   }
 
   private applyPresenceSnapshot(online: string[]): void {
     if (this.players.length === 0) {
-      this.pendingOnline = online;
+      this.pendingOnline = online.slice();
+      this.hasPendingOnline = true;
       return;
     }
     const next: GamePlayer[] = [];

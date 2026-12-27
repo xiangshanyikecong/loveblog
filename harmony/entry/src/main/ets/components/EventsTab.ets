@@ -57,6 +57,7 @@ export struct EventsTab {
 
   private dataSub: number = -1;
   private requestSeq: number = 0;
+  private editorGeneration: number = 0;
   private visibilityDraft: string = 'PartnersOnly';
   private tagsDraft: string[] = [];
 
@@ -101,7 +102,11 @@ export struct EventsTab {
   }
 
   private openEditor(event: Event | null): void {
+    if (this.saving || this.loading) {
+      return;
+    }
     this.formError = '';
+    this.editorGeneration += 1;
     if (event === null) {
       this.editingId = '';
       this.titleDraft = '';
@@ -125,6 +130,9 @@ export struct EventsTab {
   }
 
   private async save(): Promise<void> {
+    if (this.saving) {
+      return;
+    }
     const trimmedTitle = this.titleDraft.trim();
     if (trimmedTitle.length === 0) {
       this.formError = '请输入标题';
@@ -139,6 +147,7 @@ export struct EventsTab {
       visibility: this.visibilityDraft,
       tags: this.tagsDraft.slice()
     };
+    const generation = this.editorGeneration;
     this.saving = true;
     this.formError = '';
     try {
@@ -149,11 +158,15 @@ export struct EventsTab {
         await AppEnv.getInstance().api.post<Event>('/events', body);
         toast('已添加');
       }
-      this.showEditor = false;
+      if (generation === this.editorGeneration) {
+        this.showEditor = false;
+      }
       DataEvents.emit('events');
       await this.refresh();
     } catch (saveError) {
-      this.formError = ApiError.describe(saveError as Object);
+      if (generation === this.editorGeneration) {
+        this.formError = ApiError.describe(saveError as Object);
+      }
     } finally {
       this.saving = false;
     }
@@ -177,6 +190,10 @@ export struct EventsTab {
     ModalSheet({
       title: this.editingId.length > 0 ? '编辑纪念日' : '添加纪念日',
       onClose: () => {
+        if (this.saving || this.loading) {
+          return;
+        }
+        this.editorGeneration += 1;
         this.showEditor = false;
       }
     }) {

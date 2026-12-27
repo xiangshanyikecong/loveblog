@@ -1045,6 +1045,7 @@ export interface CoupleInfo {
 
 export interface Dashboard {
   love_clock: LoveClock;
+  love_clock_active?: boolean;
   stats: DashboardStats;
   couple: CoupleInfo;
   recent_events: Event[];
@@ -2974,7 +2975,7 @@ export class OutboxStore {
     classifier?: OutboxErrorClassifier,
     isOwnerValid?: OutboxOwnerValidator
   ): Promise<OutboxDrainResult> {
-    const now = nowMs !== undefined ? nowMs : Date.now();
+    const fixedNow = nowMs !== undefined ? nowMs : null;
     const flushed: string[] = [];
     if (this.draining) {
       return { flushedActions: flushed, remainingCount: this.pendingCount() };
@@ -2987,7 +2988,8 @@ export class OutboxStore {
     this.draining = true;
     try {
       while (ownerValid()) {
-        const due = this.dueItems(now, skipped);
+        const loopNow = fixedNow !== null ? fixedNow : Date.now();
+        const due = this.dueItems(loopNow, skipped);
         if (due.length === 0) {
           break;
         }
@@ -3016,7 +3018,8 @@ export class OutboxStore {
             if (!ownerValid()) {
               return { flushedActions: flushed, remainingCount: this.pendingCount() };
             }
-            this.handleFailure(item, error as RetryableErrorLike, now, classifier);
+            const failureNow = fixedNow !== null ? fixedNow : Date.now();
+            this.handleFailure(item, error as RetryableErrorLike, failureNow, classifier);
             progressed = true;
           }
         }
