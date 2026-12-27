@@ -21,7 +21,7 @@ import {
   Achievements,
   BadgeProgress,
   CoupleLevel
-} from '../core/Models';
+} from '../core/Format';
 import {
   LoveErrorView,
   LoveLoadingView,

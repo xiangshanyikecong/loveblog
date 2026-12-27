@@ -26,7 +26,7 @@ import {
   SiteSettings,
   UploadResult,
   UserProfile
-} from '../core/Models';
+} from '../core/Format';
 import { dateToYmd, validPassword, ymdToDate } from '../core/Format';
 import {
   LoveErrorBanner,

@@ -16,7 +16,7 @@
  */
 
 import { AppEnv } from '../app/AppEnv';
-import { DataEvents } from '../app/OutboxSyncer';
+import { DataEvents } from '../app/AppEnv';
 import { AppNav } from '../app/SessionStore';
 import { ApiError } from '../core/Format';
 import {
@@ -27,8 +27,8 @@ import {
   ArticleUpsert,
   PolishRequest,
   PolishResponse
-} from '../core/Models';
-import { ArticleEditorParam } from '../core/Models';
+} from '../core/Format';
+import { ArticleEditorParam } from '../core/Format';
 import { parseTags } from '../core/Format';
 import {
   LoveErrorBanner,

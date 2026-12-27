@@ -37,7 +37,7 @@ import {
   SongUrl,
   ToplistItem,
   ToplistList
-} from '../core/Models';
+} from '../core/Format';
 import {
   LoveEmptyState,
   LoveErrorBanner,

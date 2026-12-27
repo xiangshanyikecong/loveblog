@@ -16,13 +16,13 @@
  */
 
 import { AppEnv } from '../app/AppEnv';
-import { DataEvents } from '../app/OutboxSyncer';
-import { ACTION_MESSAGE_CREATE, OutboxEvents } from '../app/OutboxSyncer';
+import { DataEvents } from '../app/AppEnv';
+import { ACTION_MESSAGE_CREATE, OutboxEvents } from '../app/AppEnv';
 import { ApiError } from '../core/Format';
 import { QueryParam } from '../net/ApiClient';
 import { Ids } from '../core/ChatCrypto';
-import { Page } from '../core/Models';
-import { Message, MessageCreate, MessagePatch } from '../core/Models';
+import { Page } from '../core/Format';
+import { Message, MessageCreate, MessagePatch } from '../core/Format';
 import { Format } from '../core/Format';
 import {
   LoveEmptyState,

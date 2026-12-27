@@ -16,7 +16,7 @@
  */
 
 import { AppEnv } from '../app/AppEnv';
-import { DataEvents } from '../app/OutboxSyncer';
+import { DataEvents } from '../app/AppEnv';
 import { ApiError } from '../core/Format';
 import {
   AIStatus,
@@ -27,7 +27,7 @@ import {
   QuestionsRequest,
   QuestionsResponse,
   TodayQuestion
-} from '../core/Models';
+} from '../core/Format';
 import {
   LoveErrorBanner,
   LoveErrorView,

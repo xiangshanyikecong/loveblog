@@ -16,11 +16,11 @@
  */
 
 import { AppEnv } from '../app/AppEnv';
-import { DataEvents } from '../app/OutboxSyncer';
+import { DataEvents } from '../app/AppEnv';
 import { AppNav } from '../app/SessionStore';
 import { ApiError } from '../core/Format';
-import { ArticleDetail, ContentVersion, ContentVersionList } from '../core/Models';
-import { ArticleVersionsParam } from '../core/Models';
+import { ArticleDetail, ContentVersion, ContentVersionList } from '../core/Format';
+import { ArticleVersionsParam } from '../core/Format';
 import { Format } from '../core/Format';
 import {
   LoveEmptyState,

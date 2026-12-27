@@ -25,7 +25,7 @@ import {
   DrawState,
   Stroke,
   StrokeSeg
-} from '../core/Models';
+} from '../core/Format';
 import {
   LoveErrorView,
   LoveLoadingView,
@@ -477,9 +477,18 @@ struct DrawGamePage {
       this.remainingSec = remaining;
     }
     if (remaining <= 0 && !this.timeoutSent && this.connected) {
-      this.timeoutSent = true;
-      if (this.socket !== null) {
-        this.socket.sendFrame('ROUND_TIMEOUT', null);
+      const socket = this.socket;
+      if (socket !== null) {
+        this.timeoutSent = true;
+        socket.sendFrame('ROUND_TIMEOUT', null).then((sent: boolean) => {
+          if (!sent && this.socket === socket) {
+            this.timeoutSent = false;
+          }
+        }).catch(() => {
+          if (this.socket === socket) {
+            this.timeoutSent = false;
+          }
+        });
       }
     }
   }

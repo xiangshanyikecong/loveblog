@@ -27,7 +27,7 @@ import {
   PasswordRecoveryRequest,
   TokenResponse,
   UserProfile
-} from '../core/Models';
+} from '../core/Format';
 import {
   LoveErrorBanner,
   LovePrimaryButton,

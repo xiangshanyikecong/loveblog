@@ -30,7 +30,7 @@ import {
   Stroke,
   StrokeDocument,
   StrokeSeg
-} from '../core/Models';
+} from '../core/Format';
 import {
   StrokeBoard,
   StrokeBoardBridge

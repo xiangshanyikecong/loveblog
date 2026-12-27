@@ -16,7 +16,7 @@
  */
 
 import { AppEnv } from '../app/AppEnv';
-import { DataEvents } from '../app/OutboxSyncer';
+import { DataEvents } from '../app/AppEnv';
 import { AppNav } from '../app/SessionStore';
 import { ApiError } from '../core/Format';
 import { MediaService, PickedImage } from '../net/MediaService';
@@ -26,8 +26,8 @@ import {
   AlbumMediaInput,
   AlbumUpsert,
   UploadResult
-} from '../core/Models';
-import { AlbumEditorParam } from '../core/Models';
+} from '../core/Format';
+import { AlbumEditorParam } from '../core/Format';
 import { optionalTrim, parseTags } from '../core/Format';
 import {
   LoveErrorBanner,

@@ -33,7 +33,7 @@ import {
   WatchSourceList,
   WatchSourcePatch,
   WatchState
-} from '../core/Models';
+} from '../core/Format';
 import {
   LoveErrorBanner,
   LoveErrorView,
@@ -93,6 +93,7 @@ struct WatchPage {
   @State sliderValue: number = 0;
   @State bookmarks: BookmarkChipView[] = [];
   @State bookmarkReady: boolean = false;
+  @State bookmarkBusy: boolean = false;
   @State sources: WatchSource[] = [];
   @State uploading: boolean = false;
 
@@ -975,6 +976,10 @@ struct WatchPage {
   }
 
   private async addBookmark(): Promise<void> {
+    if (this.bookmarkBusy) {
+      toast('书签正在同步，请稍后重试');
+      return;
+    }
     if (this.currentWsid.length === 0 || this.bookmarks.length >= 200) {
       toast('书签数量已达上限');
       return;
@@ -1002,6 +1007,7 @@ struct WatchPage {
     optimistic.sort((a: BookmarkChipView, b: BookmarkChipView): number => a.positionMs - b.positionMs);
     this.bookmarks = optimistic;
     this.showBookmarkSheet = false;
+    this.bookmarkBusy = true;
     try {
       await AppEnv.getInstance().api.patch<WatchSource>(`/cottage/watch/sources/${wsid}`, patch);
       await this.loadSources();
@@ -1009,10 +1015,16 @@ struct WatchPage {
     } catch (error) {
       toast(ApiError.describe(error as Object));
       await this.loadSources();
+    } finally {
+      this.bookmarkBusy = false;
     }
   }
 
-  private deleteBookmark(chip: BookmarkChipView): void {
+  private async deleteBookmark(chip: BookmarkChipView): Promise<void> {
+    if (this.bookmarkBusy) {
+      toast('书签正在同步，请稍后重试');
+      return;
+    }
     if (this.currentWsid.length === 0) {
       return;
     }
@@ -1034,12 +1046,16 @@ struct WatchPage {
     }
     const wsid = this.currentWsid;
     const patch: WatchSourcePatch = { bookmarks: remaining };
-    AppEnv.getInstance().api.patch<WatchSource>(`/cottage/watch/sources/${wsid}`, patch).then(async () => {
+    this.bookmarkBusy = true;
+    try {
+      await AppEnv.getInstance().api.patch<WatchSource>(`/cottage/watch/sources/${wsid}`, patch);
       await this.loadSources();
-    }).catch(async (error: Object) => {
-      toast(ApiError.describe(error));
+    } catch (error) {
+      toast(ApiError.describe(error as Object));
       await this.loadSources();
-    });
+    } finally {
+      this.bookmarkBusy = false;
+    }
   }
 
   @Builder
@@ -1113,6 +1129,7 @@ struct WatchPage {
         })
         LovePrimaryButton({
           title: '保存书签',
+          loading: this.bookmarkBusy,
           onTap: () => {
             this.addBookmark();
           }
@@ -1264,7 +1281,7 @@ struct WatchPage {
           .fontColor($r('app.color.love_primary'))
           .height(32)
           .backgroundColor('#1FB44A6F')
-          .enabled(this.hasCurrent && this.bookmarkReady)
+          .enabled(this.hasCurrent && this.bookmarkReady && !this.bookmarkBusy)
           .onClick(() => {
             this.openBookmarkSheet();
           })
@@ -1284,6 +1301,7 @@ struct WatchPage {
                 .fontSize(10)
                 .fontColor($r('app.color.love_secondary'))
                 .padding(4)
+                .enabled(!this.bookmarkBusy)
                 .onClick(() => {
                   this.deleteBookmark(chip);
                 })

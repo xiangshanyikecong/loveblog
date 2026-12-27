@@ -21,7 +21,7 @@ import {
   FootprintCity,
   FootprintRecent,
   Footprints
-} from '../core/Models';
+} from '../core/Format';
 import { Format } from '../core/Format';
 import {
   LoveEmptyState,

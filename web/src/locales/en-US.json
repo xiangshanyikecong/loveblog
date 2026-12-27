@@ -421,6 +421,10 @@
     "errNewPassMismatch": "The two new passphrases don't match.",
     "errUndecryptable": "Some entries can't be decrypted - please resolve them before changing the passphrase.",
     "passphraseUpdated": "Passphrase updated",
+    "keyUpdatedUnlockDraft": "The vault key changed. Re-unlock to restore and save your draft.",
+    "keyUpdatedMetaRetry": "The vault key changed, but refreshing metadata failed. Please retry.",
+    "draftRestoredConfirm": "Vault re-unlocked and draft restored. Check the latest entry below before saving.",
+    "retry": "Retry",
     "confirmReset": "Resetting will permanently delete everything in the vault and cannot be undone. Are you sure?",
     "vaultReset": "Vault has been reset"
   },

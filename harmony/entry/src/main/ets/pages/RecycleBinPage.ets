@@ -16,10 +16,10 @@
  */
 
 import { AppEnv } from '../app/AppEnv';
-import { DataEvents } from '../app/OutboxSyncer';
+import { DataEvents } from '../app/AppEnv';
 import { ApiError } from '../core/Format';
 import { QueryParam } from '../net/ApiClient';
-import { RecycleItem, RecycleList } from '../core/Models';
+import { RecycleItem, RecycleList } from '../core/Format';
 import { Format } from '../core/Format';
 import {
   LoveEmptyState,

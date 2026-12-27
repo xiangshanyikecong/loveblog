@@ -16,15 +16,15 @@
  */
 
 import { AppEnv } from '../app/AppEnv';
-import { DataEvents } from '../app/OutboxSyncer';
-import { ACTION_WISH_CREATE, OutboxEvents } from '../app/OutboxSyncer';
+import { DataEvents } from '../app/AppEnv';
+import { ACTION_WISH_CREATE, OutboxEvents } from '../app/AppEnv';
 import { ApiError } from '../core/Format';
 import { Ids } from '../core/ChatCrypto';
 import {
   Wish,
   WishCreate,
   WishList
-} from '../core/Models';
+} from '../core/Format';
 import { optionalTrim } from '../core/Format';
 import {
   LoveEmptyState,

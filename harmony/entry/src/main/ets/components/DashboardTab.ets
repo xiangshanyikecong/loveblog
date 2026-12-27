@@ -16,8 +16,8 @@
  */
 
 import { AppEnv } from '../app/AppEnv';
-import { ACTION_MESSAGE_CREATE, DataEvents, OutboxEvents } from '../app/OutboxSyncer';
-import { Dashboard, Event, OnThisDay, OnThisDayYear } from '../core/Models';
+import { ACTION_MESSAGE_CREATE, DataEvents, OutboxEvents } from '../app/AppEnv';
+import { Dashboard, Event, OnThisDay, OnThisDayYear } from '../core/Format';
 import { Format } from '../core/Format';
 import { LoveErrorView, LoveLoadingView, LovePill, LoveSectionTitle, LoveSoftCard, TopBar } from '../design/Components';
 

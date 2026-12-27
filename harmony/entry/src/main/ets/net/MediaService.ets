@@ -23,7 +23,7 @@ import { fileIo } from '@kit.CoreFileKit';
 import { AppEnv } from '../app/AppEnv';
 import { ServerSettings } from '../app/ServerSettings';
 import { Base64 } from '../core/Format';
-import { UploadResult } from '../core/Models';
+import { UploadResult } from '../core/Format';
 
 const MAX_IMAGE_DIMENSION = 1600;
 const MAX_IMAGE_BYTES = 40 * 1024 * 1024;

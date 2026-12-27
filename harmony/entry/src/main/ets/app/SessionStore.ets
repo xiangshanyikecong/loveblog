@@ -17,7 +17,7 @@
 
 import { ApiClient } from '../net/ApiClient';
 import { ApiError } from '../core/Format';
-import { UserProfile } from '../core/Models';
+import { UserProfile } from '../core/Format';
 import { ServerSettings } from './ServerSettings';
 import { CookieJar } from './CookieJar';
 import { router } from '@kit.ArkUI';

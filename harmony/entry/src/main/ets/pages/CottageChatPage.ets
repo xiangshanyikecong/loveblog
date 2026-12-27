@@ -18,7 +18,7 @@
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { AppEnv } from '../app/AppEnv';
 import { ServerSettings } from '../app/ServerSettings';
-import { ACTION_CHAT_SEND, OutboxEvents } from '../app/OutboxSyncer';
+import { ACTION_CHAT_SEND, OutboxEvents } from '../app/AppEnv';
 import { ApiError } from '../core/Format';
 import { QueryParam } from '../net/ApiClient';
 import { CottageSocket, SocketFrame } from '../app/AppEnv';
@@ -32,7 +32,7 @@ import {
   ChatSend,
   ChatState,
   PinnedQuote
-} from '../core/Models';
+} from '../core/Format';
 import { Format } from '../core/Format';
 import { isoFromLocalDateTime, timeString } from '../core/Format';
 import {

@@ -16,7 +16,7 @@
  */
 
 import { Ids } from '../core/ChatCrypto';
-import { StrokeSeg } from '../core/Models';
+import { StrokeSeg } from '../core/Format';
 
 export const STROKE_BOARD_WIDTH: number = 320;
 export const STROKE_BOARD_HEIGHT: number = 200;

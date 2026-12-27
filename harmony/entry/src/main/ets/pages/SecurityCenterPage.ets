@@ -28,7 +28,7 @@ import {
   TotpEnabled,
   TotpSetup,
   TotpStatus
-} from '../core/Models';
+} from '../core/Format';
 import { validPassword } from '../core/Format';
 import { Format } from '../core/Format';
 import {

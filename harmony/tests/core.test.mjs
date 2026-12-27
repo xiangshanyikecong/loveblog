@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { Base64, CookieParser, Format, ServerAddress } from '../entry/src/main/ets/core/Format.ts';
-import { OutboxRetryPolicy, OutboxStore } from '../entry/src/main/ets/core/OutboxStore.ts';
+import { Base64, CookieParser, Format, OutboxRetryPolicy, OutboxStore, ServerAddress } from '../entry/src/main/ets/core/Format.ts';
 
 
 test('base64 round trips arbitrary bytes', () => {

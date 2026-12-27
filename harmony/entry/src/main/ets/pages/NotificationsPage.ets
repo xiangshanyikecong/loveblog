@@ -18,7 +18,7 @@
 import { AppEnv } from '../app/AppEnv';
 import { ApiError } from '../core/Format';
 import { QueryParam } from '../net/ApiClient';
-import { AppNotification, NotificationList, ReadAllResult } from '../core/Models';
+import { AppNotification, NotificationList, ReadAllResult } from '../core/Format';
 import { Format } from '../core/Format';
 import {
   LoveEmptyState,

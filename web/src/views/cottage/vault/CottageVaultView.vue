@@ -55,8 +55,14 @@
         <button class="btn-primary" :disabled="busy">{{ busy ? t('cottageVault.resetting') : t('cottageVault.confirmChange') }}</button>
       </form>
 
-      <!-- Loading -->
-      <p v-if="mode === 'loading'" class="state-text">{{ t('cottageVault.loading') }}</p>
+      <!-- Loading / metadata retry -->
+      <div v-if="mode === 'loading'">
+        <p class="state-text">{{ t('cottageVault.loading') }}</p>
+        <p v-if="formError" class="notice error">{{ formError }}</p>
+        <button v-if="metaRetryPending" type="button" class="btn-primary" :disabled="busy" @click="retryMetaForDraft">
+          {{ busy ? t('cottageVault.loading') : t('cottageVault.retry') }}
+        </button>
+      </div>
 
       <!-- WebCrypto unavailable -->
       <div v-else-if="mode === 'unavailable'" class="notice error">
@@ -191,6 +197,7 @@ const changing = ref(false);
 const newPass1 = ref("");
 const newPass2 = ref("");
 const changeError = ref("");
+const metaRetryPending = ref(false);
 
 // Auto-lock the vault after a few minutes of inactivity so an unlocked screen
 // left unattended doesn't expose decrypted content.
@@ -325,11 +332,17 @@ async function doUnlock() {
     resetForm();
     mode.value = "unlocked";
     bumpIdle();
+    metaRetryPending.value = false;
     if (pendingDraft) {
-      editing.value = pendingDraft;
+      const draft = pendingDraft;
       pendingDraft = null;
-      formError.value = "";
-      resumeDraft = true;
+      editing.value = draft;
+      if (!draft.vid) {
+        formError.value = "";
+        resumeDraft = true;
+      } else {
+        formError.value = t('cottageVault.draftRestoredConfirm');
+      }
     }
   } catch (error) {
     formError.value = parseError(error);
@@ -383,21 +396,42 @@ async function saveEntry() {
     if (error?.response?.status === 409) {
       pendingDraft = { ...editing.value };
       vaultKey = null;
+      clearIdle();
+      metaRetryPending.value = false;
       entries.value = [];
       editing.value = null;
       formError.value = "";
+      mode.value = "loading";
       try {
         meta.value = await fetchVaultMeta();
+        metaRetryPending.value = false;
         mode.value = meta.value.initialized ? "locked" : "setup";
-        formError.value = "保险箱密钥已更新，请重新解锁以恢复并保存草稿";
+        formError.value = t('cottageVault.keyUpdatedUnlockDraft');
       } catch {
         meta.value = null;
-        mode.value = "loading";
-        showMessage("保险箱密钥已更新，但刷新元数据失败，请刷新页面后重试");
+        metaRetryPending.value = true;
+        formError.value = t('cottageVault.keyUpdatedMetaRetry');
       }
     } else {
       formError.value = parseError(error);
     }
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function retryMetaForDraft() {
+  if (busy.value) return;
+  busy.value = true;
+  formError.value = "";
+  try {
+    meta.value = await fetchVaultMeta();
+    metaRetryPending.value = false;
+    mode.value = meta.value.initialized ? "locked" : "setup";
+    formError.value = t('cottageVault.keyUpdatedUnlockDraft');
+  } catch {
+    metaRetryPending.value = true;
+    formError.value = t('cottageVault.keyUpdatedMetaRetry');
   } finally {
     busy.value = false;
   }
@@ -417,6 +451,7 @@ async function removeEntry(entry) {
 function lock() {
   vaultKey = null;
   pendingDraft = null;
+  metaRetryPending.value = false;
   entries.value = [];
   editing.value = null;
   changing.value = false;

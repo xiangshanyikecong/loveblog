@@ -20,11 +20,11 @@ import { AppNav } from '../app/SessionStore';
 import { ServerSettings } from '../app/ServerSettings';
 import { ApiError } from '../core/Format';
 import { CottageSocket, SocketFrame } from '../app/AppEnv';
-import { GameBoardParam } from '../core/Models';
+import { GameBoardParam } from '../core/Format';
 import {
   GamePlayer,
   GameState
-} from '../core/Models';
+} from '../core/Format';
 import {
   LoveErrorView,
   LoveLoadingView,
@@ -236,6 +236,8 @@ struct GameBoardPage {
     } else {
       this.refreshPlayerColors();
     }
+    const undoRequester = state.undo_request_by ?? '';
+    this.incomingUndo = undoRequester.length > 0 && undoRequester !== this.selfUid;
     this.drawBoard();
   }
 

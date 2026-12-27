@@ -23,7 +23,7 @@ import { CookieJar } from '../app/CookieJar';
 import { Ids } from '../core/ChatCrypto';
 import { ApiError } from '../core/Format';
 import type { BusinessErrorLike } from '../core/Format';
-import { UploadResult } from '../core/Models';
+import { UploadResult } from '../core/Format';
 
 const USER_AGENT = 'LoveJournal-HarmonyOS/0.1.0';
 

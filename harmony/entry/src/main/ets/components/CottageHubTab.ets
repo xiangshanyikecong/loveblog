@@ -19,7 +19,7 @@ import { AppEnv } from '../app/AppEnv';
 import { AppNav } from '../app/SessionStore';
 import { ApiError } from '../core/Format';
 import { QueryParam } from '../net/ApiClient';
-import { Tap, TapCreate, TapList } from '../core/Models';
+import { Tap, TapCreate, TapList } from '../core/Format';
 import { Format } from '../core/Format';
 import {
   LoveErrorBanner,

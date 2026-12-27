@@ -23,7 +23,7 @@ import {
   PrivacyEncryption,
   PrivacyModule,
   PrivacySummary
-} from '../core/Models';
+} from '../core/Format';
 import { Format } from '../core/Format';
 import {
   LoveErrorBanner,

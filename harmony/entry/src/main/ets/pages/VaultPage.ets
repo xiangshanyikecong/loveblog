@@ -27,7 +27,7 @@ import {
   VaultRekey,
   VaultRekeyEntry,
   VaultSetup
-} from '../core/Models';
+} from '../core/Format';
 import { Format } from '../core/Format';
 import {
   LoveEmptyState,
@@ -319,8 +319,10 @@ struct VaultPage {
       this.vaultKey = key;
       this.phase = 'unlocked';
       this.showKeySheet = false;
+      const resumeEditGeneration = this.editGeneration;
       await this.loadEntries();
-      if (this.hasPendingDraft && this.vaultKey === key && this.phase === 'unlocked') {
+      if (this.hasPendingDraft && resumeEditGeneration === this.editGeneration &&
+        this.vaultKey === key && this.phase === 'unlocked') {
         this.editingVid = this.pendingDraftVid;
         this.entryTitle = this.pendingDraftTitle;
         this.entryBody = this.pendingDraftBody;
