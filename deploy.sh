@@ -152,8 +152,12 @@ if [ "$AUTO_UPDATE" = true ]; then
         if [ -n "$UPDATE_TAG" ]; then
             # 定版升级：切到该版本的 tag（detached HEAD）。仓库里本地改动仅限
             # 被 gitignore 的用户数据，切换不会覆盖它们。
+            # 必须写全 refs/tags/ 并显式 --detach：本地恰好存在同名分支（比如有人
+            # 建了个叫 v1.0.5 的分支）时，`git checkout v1.0.5` 会检出**分支**而不是
+            # 标签——命令照样成功，源码却是分支内容，而脚本随后仍把 IMAGE_TAG 定成
+            # 1.0.5，等于源码与镜像对不上。
             git fetch --tags --force
-            if ! git checkout "v$UPDATE_TAG"; then
+            if ! git checkout --detach "refs/tags/v$UPDATE_TAG"; then
                 echo -e "${RED}❌ 错误：找不到标签 v$UPDATE_TAG，无法定版更新${NC}"
                 echo "   可用 ./deploy.sh --update 不带 --tag 更新到主干最新版本"
                 exit 1
