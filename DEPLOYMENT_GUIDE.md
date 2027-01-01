@@ -401,11 +401,16 @@ updater 容器执行：
 ./deploy.sh
 
 # 其余常用命令
-./tools/updater/run.sh status   # 状态与自身日志
-./tools/updater/run.sh logs     # 跟踪 updater 日志
+./tools/updater/run.sh status   # sidecar 自身状态与日志
+./tools/updater/run.sh logs     # 持续跟踪 sidecar 自身日志
+./tools/updater/run.sh tasklog <task_id>   # 某次部署的真实输出（deploy.sh 的 stdout）
 ./tools/updater/run.sh token    # 查看当前令牌（仅本机排障）
 ./tools/updater/run.sh down     # 停用（状态卷保留）
 ```
+
+注意 `status` / `logs` 看的是 updater 容器自己的日志（收请求、起进程、写状态），
+`deploy.sh` 的输出被重定向进状态卷里的 `/state/<task_id>.log`，要用 `tasklog` 或后台
+「系统更新」页的任务面板看部署进度——只看容器日志会误以为"什么都没发生"。
 
 之后在「系统更新」页点「立即升级」，需要再验证一次身份：已启用两步验证就填动态码或恢复码，
 否则填账号口令。升级期间页面会持续轮询（后端必然会被重启），完成后给出提示与日志尾部。
@@ -421,8 +426,13 @@ updater 容器执行：
   拼接；目标版本必须等于服务端自己从 GitHub 取到的那个版本，且匹配
   `^[0-9][0-9A-Za-z.-]{0,39}$`（不含 `+`：Docker 镜像标签不接受 semver build 元数据，
   `1.0.5+build.9` 这类版本号一律当非法处理），客户端传什么都不可能被当命令执行。
-- 同一时刻只允许一个升级任务（Redis 单飞锁，2 小时自动过期）；每次请求都写审计日志
-  `system.update.apply`，失败也写。
+- 同一时刻只允许一个升级任务（Redis 单飞锁，2 小时自动过期）。审计日志 `system.update.apply`
+  记的是**请求侧**：谁在什么时候请求了哪个版本、二次验证是否通过、请求被接受还是被拒（含被拒
+  原因），失败也写；部署本身的成功/失败不另写审计记录，它的唯一权威记录是 updater 状态文件与
+  `tasklog` 里那份 `deploy.sh` 输出（后端在升级过程中会被重启，无法保证自己有机会写终态）。
+- 任务状态优先存 Redis；Redis 不可用时回退到后端进程内存，那份回退记录**撑不过后端重启**，
+  而一键升级必然重启后端——所以站点没起 Redis 时，升级期间刷新页面可能显示"任务记录已丢失"
+  而不是进度，此时用 `run.sh tasklog <task_id>` 看真实进度，别以为任务被中断了。
 - 想停用：`./tools/updater/run.sh down`，或把 `UPDATER_BASE_URL` 清空后再 `./deploy.sh`，
   页面会退回「只显示手动命令」的形态。
 
@@ -432,7 +442,7 @@ updater 容器执行：
 | --- | --- |
 | 页面提示未配置升级器 | `UPDATER_BASE_URL` 为空，或改完配置没重跑 `./deploy.sh`（后端读的是启动时的环境） |
 | 提示无法连接升级器 | `./tools/updater/run.sh status`；run.sh 默认实测主栈网络名（`docker network ls --filter name=love-network`）与主栈 compose 项目名（读 `love-backend-prod` 的 `com.docker.compose.project` 标签，容器不在时退化为网络名去后缀 / 仓库目录名）。主栈跑在别的目录或项目名下时显式覆盖：`LOVE_NETWORK=<网络名> MAIN_COMPOSE_PROJECT=<项目名> ./tools/updater/run.sh up`；网络不存在时先 `./deploy.sh` 拉起主栈，再 `./tools/updater/run.sh up` |
-| 任务长时间停在 running | 超过 30 分钟无更新会被标为已中断；用 `./tools/updater/run.sh status`（最近 20 行）或 `./tools/updater/run.sh logs`（持续跟踪）看真实进度。手写 compose 命令必须在仓库目录带上 updater 自己的文件，否则会读到主栈：`docker compose -p love-updater --env-file .env.production -f docker-compose.updater.yml logs --tail 100 updater` |
+| 任务长时间停在 running | 超过 30 分钟无更新会被标为已中断。先看后台任务面板的日志尾部与 `task_id`，再用 `./tools/updater/run.sh tasklog <task_id>` 读那次部署的真实输出（`deploy.sh` 的 stdout 在状态卷 `/state/<task_id>.log` 里，不在容器日志里）；`status`（最近 20 行）与 `logs`（持续跟踪）只反映 sidecar 自己有没有在收请求、起进程、写状态。手写 compose 命令必须在仓库目录带上 updater 自己的文件，否则会读到主栈：`docker compose -p love-updater --env-file .env.production -f docker-compose.updater.yml exec updater cat /state/<task_id>.log` |
 | 升级失败（退出码非 0） | 页面日志尾部就是 `deploy.sh` 的输出；定版部署前会备份 `.env.production.bak.<时间戳>`，把 `IMAGE_TAG` 改回旧值后 `./deploy.sh --no-pull` 即可回到旧镜像 |
 
 ---

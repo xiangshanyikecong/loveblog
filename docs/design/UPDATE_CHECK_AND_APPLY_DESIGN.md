@@ -139,11 +139,11 @@ body `{ "action": "apply" | "redeploy", "target_version": "1.0.5", "password?": 
 2. 二次因子：账号已开启 TOTP → 必须给 `totp`（含恢复码，复用 `app.api.v1.totp._verify_second_factor`）；未开启 → 必须给 `password`。与 GitHub/宝塔等"敏感操作重新验证"同构。
 3. 目标版本由服务端校验：只接受"缓存里真实存在的 release 版本"或 `redeploy`，请求里的任意字符串**永不**进入 argv。
 4. 单飞：Redis `SET NX` 锁 + updater 自身锁文件，两层拒并发。
-5. 审计：谁、何时、升到哪个版本、结果如何，进 `audit_logs`（后台安全日志页可见）。
+5. 审计：谁、何时、请求升到哪个版本、请求侧结果如何（二次验证是否通过、被接受还是被拒及原因），进 `audit_logs`（后台安全日志页可见）。**部署的终态不写审计**：后端在这次升级里必然会被重启，不能指望自己有机会补一条成功/失败记录；终态的唯一权威来源是 updater 状态文件与 `run.sh tasklog` 里那份 `deploy.sh` 输出。
 
 ## 6. updater 容器（`tools/updater/`）
 
-- 纯标准库 HTTP 服务（`ThreadingHTTPServer`），无第三方依赖 → 无新增供应链面；镜像 = `alpine` + `docker-cli` + `docker-compose-plugin` + `git` + `curl` + `rsync` + `bash`。
+- 纯标准库 HTTP 服务（`ThreadingHTTPServer`），无第三方依赖 → 无新增供应链面；镜像 = `alpine` + `docker-cli` + `docker-compose-plugin` + `git` + `curl` + `rsync` + `tar` + `openssl` + `bash` + `python3`。`openssl` 是隐式依赖而非可选便利：`deploy.sh` 用 `command -v openssl` 判断能否核对证书有效期，缺它会对「还剩 30 天以上」的手动证书直接跳过检查进入 certbot 续期。镜像在构建期用 `command -v` 逐个断言这些工具存在，缺任何一个都在出镜像时失败。
 - **不发布任何宿主端口**，只挂在 `loveblog_love-network` 内网；每个请求校验 `Authorization: Bearer $UPDATER_TOKEN`（`hmac.compare_digest` 常量时间比较），未配置令牌则拒绝启动。
 - 只接受两个动作，构造**固定 argv 列表**（`subprocess.Popen(list, cwd=REPO, start_new_session=True)`，绝不用 `shell=True`、绝不拼接字符串）：
   - `apply` → `["bash", "./deploy.sh", "--update", "--tag", <校验过的版本>]`
@@ -184,9 +184,9 @@ body `{ "action": "apply" | "redeploy", "target_version": "1.0.5", "password?": 
 
 已跑通：
 
-- 后端 `server/tests/test_system_update_api.py`（24 项，全部通过）：版本解析与预发布序、tag 字符集守卫、state 契约、visitor 403/未登录 401、节流 429、stale-on-error 保留已知版本、二次因子缺失/口令错误 403、目标版本与服务端缓存不一致 400、无 release 信息 400、updater 未配置 409 且**失败路径必须释放单飞锁**、并发 409、成功 202 + 审计日志、`redeploy` 不要求目标版本、请求体多余字段 422；另有任务存储侧的单飞锁、遗留 running 判 aborted、成功后释放锁并使版本缓存失效。（TestClient + StaticPool 内存 sqlite + `dependency_overrides`；本机若有常驻 Redis，夹具会显式清掉锁与缓存键，否则用例之间互相污染。）
-- updater `tools/updater/selfcheck.py`（38 项，本机全部通过）：argv 白名单与非法动作/非法版本（含 `; && $() `` ` 与前导 v）拒绝、`/healthz` 免鉴权但字段只有 `ok`、缺/错令牌的 GET+POST 全 401 且不落任何任务状态、非法任务 id 400、未知任务 404、单飞 409、遗留 running 改判 aborted、令牌过短与缺 `deploy.sh` 时拒绝启动。
-- 后端全量回归：`pytest -q` → 419 passed / 5 skipped（新增功能未破坏任何既有用例）。
+- 后端 `server/tests/test_system_update_api.py`（32 项，全部通过）：版本解析与预发布序、tag 字符集守卫、state 契约、visitor 403/未登录 401、节流 429、stale-on-error 保留已知版本、**成功但确实无发布时清除长期副本且不再推荐升级**（同时确认失败条目仍回落到最后已知发布）、二次因子缺失/口令错误 403、目标版本与服务端缓存不一致 400、无 release 信息 400、updater 未配置 409 且**失败路径必须释放单飞锁**、并发 409、成功 202 + 审计日志、`redeploy` 不要求目标版本、请求体多余字段 422；另有任务存储侧的单飞锁、遗留 running 判 aborted、成功后释放锁并使版本缓存失效。（TestClient + StaticPool 内存 sqlite + `dependency_overrides`；本机若有常驻 Redis，夹具会显式清掉锁与缓存键，否则用例之间互相污染。）
+- updater `tools/updater/selfcheck.py`（54 项，本机全部通过）：argv 白名单与非法动作/非法版本（含 `; && $() `` ` 与前导 v）拒绝、`/healthz` 免鉴权但字段只有 `ok`、缺/错令牌的 GET+POST 全 401 且不落任何任务状态、非法任务 id 400、未知任务 404、单飞 409、遗留 running 改判 aborted、令牌过短与缺 `deploy.sh` 时拒绝启动、**连续两次写状态失败后监控线程仍走到终态并释放单飞位**。
+- 后端全量回归：`pytest -q` → 427 passed / 5 skipped（新增功能未破坏任何既有用例）。
 - 前端：`npx vitest run`（20 files / 266 tests 通过，含 `locales/parity.test.js` 三语键一致）、`eslint`、`stylelint`、`vite build` 均通过。
 - `deploy.sh`：`bash -n` 通过；`--help`、`--tag`（缺值 / 非法值）、未知参数四条分支实测；`IMAGE_TAG` 回写在"已存在该键 / 缺该键且文件无尾换行 / 有注释行与重复行"三种情形下逐一验证（仅目标行变化）；源码地址选择在"默认 main+master / `BRANCH` 覆盖 / `--tag` 只取 tag"三种输入下逐一实测。自更新覆盖脚本一项做了对照实跑（临时目录 + 真实下载上游源码包 + 无 rsync 走 `cp -a`）：跳过副本时脚本在 line 723 报 `syntax error near unexpected token '('`（本地 976 行被上游 857 行覆盖后错位），启用副本后同一场景正常走到 `.env` 检查。
 - 工作流：`release.yml`、`docker-publish.yml` 均通过 YAML 解析；标签→版本推导（`refs/tags/v1.0.5` → `1.0.5`，其余 → `unknown`）与 CHANGELOG 小节抽取（现有版本抽到内容、缺失版本返回空）本地实跑确认。
