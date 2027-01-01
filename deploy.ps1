@@ -109,6 +109,27 @@ function Test-DockerImage {
     }
 }
 
+# 构建版本号取源码 VERSION，不能靠 IMAGE_TAG 兜底：compose 里写的是
+# ${APP_VERSION_BUILD:-${IMAGE_TAG:-unknown}}，而 IMAGE_TAG 描述的是"镜像叫什么"，
+# 不是"镜像里装的是哪版代码"。配置里残留 IMAGE_TAG=1.0.4 时，本地构建出的
+# 1.0.5 镜像会被烤进 APP_VERSION=1.0.4，后台「系统更新」据此比较，永远说
+# 你已是最新（resolve_version() 优先返回注入值）。与 deploy.sh 同源同逻辑。
+# 必须放在两个本地构建入口之前：除了显式 -Build，默认路径在"拉取失败且本地缺镜像"
+# 时也会自动回退到本机构建，漏掉那一条就等于回退路径继续用错的版本号烤镜像。
+function Set-BuildVersionFromSource {
+    if (-not (Test-Path -LiteralPath "VERSION")) {
+        Write-Host "⚠️  未找到 VERSION 文件，本地构建的镜像不会带可靠版本号" -ForegroundColor Yellow
+        return
+    }
+    $appVersionBuild = ((Get-Content -LiteralPath "VERSION" -TotalCount 1) -join "").Trim()
+    if ($appVersionBuild) {
+        $env:APP_VERSION_BUILD = $appVersionBuild
+        Write-Host "   构建版本号 APP_VERSION_BUILD=$appVersionBuild（取自 VERSION）"
+    } else {
+        Write-Host "⚠️  VERSION 文件为空，镜像版本将由 IMAGE_TAG 兜底（可能显示 unknown）" -ForegroundColor Yellow
+    }
+}
+
 # -------------------- 加载环境变量 --------------------
 # 与 deploy.sh 的逐行解析等价：写入当前进程环境，供 docker compose 的 ${VAR} 插值使用。
 # 兼容 Windows 记事本保存的 UTF-8 BOM 与 CRLF。
@@ -262,22 +283,7 @@ if ($Build) {
     }
 
     Write-Host "🔨 在本机构建应用镜像..."
-    # 构建版本号取源码 VERSION，不能靠 IMAGE_TAG 兜底：compose 里写的是
-    # ${APP_VERSION_BUILD:-${IMAGE_TAG:-unknown}}，而 IMAGE_TAG 描述的是"镜像叫什么"，
-    # 不是"镜像里装的是哪版代码"。配置里残留 IMAGE_TAG=1.0.4 时，本地构建出的
-    # 1.0.5 镜像会被烤进 APP_VERSION=1.0.4，后台「系统更新」据此比较，永远说
-    # 你已是最新（resolve_version() 优先返回注入值）。与 deploy.sh 同源同逻辑。
-    if (Test-Path -LiteralPath "VERSION") {
-        $appVersionBuild = ((Get-Content -LiteralPath "VERSION" -TotalCount 1) -join "").Trim()
-        if ($appVersionBuild) {
-            $env:APP_VERSION_BUILD = $appVersionBuild
-            Write-Host "   构建版本号 APP_VERSION_BUILD=$appVersionBuild（取自 VERSION）"
-        } else {
-            Write-Host "⚠️  VERSION 文件为空，镜像版本将由 IMAGE_TAG 兜底（可能显示 unknown）" -ForegroundColor Yellow
-        }
-    } else {
-        Write-Host "⚠️  未找到 VERSION 文件，本地构建的镜像不会带可靠版本号" -ForegroundColor Yellow
-    }
+    Set-BuildVersionFromSource
     Invoke-Compose build --no-cache
 } else {
     # 默认：拉取 GitHub Actions 预构建镜像（公开包，无需登录），避免在
@@ -294,6 +300,9 @@ if ($Build) {
         }
         if ($missingServices.Count -gt 0) {
             Write-Host "   本地缺少应用镜像（$($missingServices -join ', ')），改为在本机构建（等同 -Build）..." -ForegroundColor Yellow
+            # 回退构建同样是"用当前源码烤镜像"，版本号也得取自 VERSION；
+            # 只在 -Build 分支设置会让这条路径继续把 IMAGE_TAG 的残留值当成程序版本。
+            Set-BuildVersionFromSource
             try {
                 Invoke-Compose build @missingServices
             } catch {
