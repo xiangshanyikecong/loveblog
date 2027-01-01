@@ -23,7 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   的原因；部署终态不进审计，权威记录是 updater 状态文件与 `run.sh tasklog` 那份部署输出）；
   任务 fork 后立即返回 202，状态优先存 Redis 以扛住后端自身被重启（Redis 不可用时回退
   后端进程内存，那种回退记录撑不过后端重启，此时用 `tasklog` 看进度），重启遗留的
-  running 记录会被改判 aborted。`tools/updater/run.sh` 实测主栈的 compose 项目名与
+  running 记录会被改判 aborted（注意它不是超时判定：sidecar 仍回答 running 时任务会一直是
+  running，部署进程也不会被自动终止）；sidecar 若把终态写不进状态卷，会按 `task_id` 在进程内
+  保留该终态并自动重试补写，页面不会永久卡在「进行中」而必须重启容器。`tools/updater/run.sh` 实测主栈的 compose 项目名与
   宿主机仓库路径并注入容器（项目名错了会让 compose 把主栈判成孤儿栈，挂载路径不同则
   会让主栈挂到宿主机不存在的目录）
 - `deploy.sh --update --tag <版本>`：源码切到 `v<版本>` 标签，并把 `IMAGE_TAG` 固定为
@@ -33,9 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `CHANGELOG.md` 对应小节创建 GitHub Release（含 `-` 的预发布标签自动 `--prerelease`）；
   `docker-publish.yml` 通过构建参数 `APP_VERSION` 把版本号注入镜像
 - 回归门槛：后端新增 32 项用例覆盖鉴权、限频、目标版本比对、上游「确实没有发布」时
-  不再残留过期推荐、任务状态一致性；`tools/updater/selfcheck.py` 54 项自检无需 docker
+  不再残留过期推荐、任务状态一致性；`tools/updater/selfcheck.py` 59 项自检无需 docker
   即可运行（argv 白名单、越权请求 401 且不留下任务记录、并发 409、启动守卫、启动失败
-  释放单飞位、状态卷写失败不弄死监控线程、未捕获异常只回 JSON 500）
+  释放单飞位、状态卷写失败不弄死监控线程、终态写失败仍可查询并在卷恢复后自动补写、
+  未捕获异常只回 JSON 500）
 - `install-docker.sh` 一并分发 `tools/updater/` 与 `docker-compose.updater.yml`
   （旧分支源码包里没有这些文件时只提示跳过，不阻断主栈安装）
 - 部署文档新增「版本升级（检查更新与一键升级）」章节，含手动升级路径、sidecar 启用

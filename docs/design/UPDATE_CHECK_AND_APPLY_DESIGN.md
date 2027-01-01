@@ -153,7 +153,8 @@ body `{ "action": "apply" | "redeploy", "target_version": "1.0.5", "password?": 
     与其让升级跑到一半崩，不如在入口就判非法。
 - 收到请求即 fork 子进程 + 立刻 202：响应先落网络，随后后端被重启也不影响任务与状态可读。
 - 状态文件写在自己的卷上（原子 tmp+rename）。进程重启后若发现 `running` 残留 → 判 `aborted`（deploy.sh 自身的镜像回滚负责恢复服务）。
-- 任务超时（默认 30 分钟无输出）由后端判定为 `aborted`，updater 侧不做 kill（避免半路砍掉 compose）。
+- 状态卷写不进去（只读、磁盘满、被别的过程占住）不能让 sidecar 变得「说不出话」：监控线程吞掉周期性写入的 `OSError` 继续跑（它是唯一归还单飞位的线程），终态写失败则按 `task_id` 在进程内留一份可查的终态、后台按 id 读到的就是它，同时起一条有界退避的重试线程补写，管理员每次刷新页面也会顺带再试一次。否则磁盘上那条记录会永远停在 `running`，只能重启容器让启动对账把它改判 `aborted` 才能继续操作。
+- 「已中断」(`aborted`) 由后端判定，条件很窄：updater 已经不再返回该任务记录（说明 sidecar 中途重启过）**且**距 `started_at` 超过 `TASK_ABANDON_AFTER_SECONDS`（默认 30 分钟）。它看的不是最后一次输出时间——只要 updater 仍回答 `running`，任务就一直是 `running`；updater 侧也不做 kill（避免半路砍掉 compose），因此卡住的部署不会被自动终止，只能从 `tasklog` 里看出来。
 
 ## 7. 上游版本源
 
@@ -185,7 +186,7 @@ body `{ "action": "apply" | "redeploy", "target_version": "1.0.5", "password?": 
 已跑通：
 
 - 后端 `server/tests/test_system_update_api.py`（32 项，全部通过）：版本解析与预发布序、tag 字符集守卫、state 契约、visitor 403/未登录 401、节流 429、stale-on-error 保留已知版本、**成功但确实无发布时清除长期副本且不再推荐升级**（同时确认失败条目仍回落到最后已知发布）、二次因子缺失/口令错误 403、目标版本与服务端缓存不一致 400、无 release 信息 400、updater 未配置 409 且**失败路径必须释放单飞锁**、并发 409、成功 202 + 审计日志、`redeploy` 不要求目标版本、请求体多余字段 422；另有任务存储侧的单飞锁、遗留 running 判 aborted、成功后释放锁并使版本缓存失效。（TestClient + StaticPool 内存 sqlite + `dependency_overrides`；本机若有常驻 Redis，夹具会显式清掉锁与缓存键，否则用例之间互相污染。）
-- updater `tools/updater/selfcheck.py`（54 项，本机全部通过）：argv 白名单与非法动作/非法版本（含 `; && $() `` ` 与前导 v）拒绝、`/healthz` 免鉴权但字段只有 `ok`、缺/错令牌的 GET+POST 全 401 且不落任何任务状态、非法任务 id 400、未知任务 404、单飞 409、遗留 running 改判 aborted、令牌过短与缺 `deploy.sh` 时拒绝启动、**连续两次写状态失败后监控线程仍走到终态并释放单飞位**。
+- updater `tools/updater/selfcheck.py`（59 项，本机全部通过）：argv 白名单与非法动作/非法版本（含 `; && $() `` ` 与前导 v）拒绝、`/healthz` 免鉴权但字段只有 `ok`、缺/错令牌的 GET+POST 全 401 且不落任何任务状态、非法任务 id 400、未知任务 404、单飞 409、遗留 running 改判 aborted、令牌过短与缺 `deploy.sh` 时拒绝启动、**连续两次写状态失败后监控线程仍走到终态并释放单飞位**、**终态写不进盘时按 task_id 仍读到终态且状态卷恢复后自动补写**。
 - 后端全量回归：`pytest -q` → 427 passed / 5 skipped（新增功能未破坏任何既有用例）。
 - 前端：`npx vitest run`（20 files / 266 tests 通过，含 `locales/parity.test.js` 三语键一致）、`eslint`、`stylelint`、`vite build` 均通过。
 - `deploy.sh`：`bash -n` 通过；`--help`、`--tag`（缺值 / 非法值）、未知参数四条分支实测；`IMAGE_TAG` 回写在"已存在该键 / 缺该键且文件无尾换行 / 有注释行与重复行"三种情形下逐一验证（仅目标行变化）；源码地址选择在"默认 main+master / `BRANCH` 覆盖 / `--tag` 只取 tag"三种输入下逐一实测。自更新覆盖脚本一项做了对照实跑（临时目录 + 真实下载上游源码包 + 无 rsync 走 `cp -a`）：跳过副本时脚本在 line 723 报 `syntax error near unexpected token '('`（本地 976 行被上游 857 行覆盖后错位），启用副本后同一场景正常走到 `.env` 检查。
