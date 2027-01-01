@@ -7,6 +7,7 @@
 #   ./tools/updater/run.sh down      # 停止（不删卷）
 #   ./tools/updater/run.sh status    # 状态与健康检查日志
 #   ./tools/updater/run.sh logs      # 跟踪 updater 自身日志
+#   ./tools/updater/run.sh tasklog <task_id>   # 看某次部署的真实输出（状态卷里的日志）
 #   ./tools/updater/run.sh token     # 打印当前令牌（仅本机排障用）
 #
 # 为什么单独一个脚本：updater 挂 docker.sock，等价于宿主机 root，属主必须清楚它
@@ -228,7 +229,21 @@ case "$CMD" in
     logs)
         run_compose logs -f updater
         ;;
+    tasklog)
+        # 部署过程的输出不在 updater 容器日志里：updater.py 把 deploy.sh 的
+        # stdout/stderr 重定向到状态卷的 /state/<task_id>.log。status/logs 只能看到
+        # sidecar 自己的动静，"任务卡在 running"要读的是这份文件。
+        task_id="${2:-}"
+        case "$task_id" in
+            "") die "用法：./tools/updater/run.sh tasklog <task_id>（task_id 见后台「系统更新」页的任务卡片）" ;;
+        esac
+        # 只允许安全字符再拼进容器内路径：task_id 来自用户输入，不能带 / 或 ..
+        case "$task_id" in
+            *[!A-Za-z0-9_-]*) die "task_id 只允许字母/数字/下划线/短横线" ;;
+        esac
+        run_compose exec -T updater cat "/state/$task_id.log"
+        ;;
     *)
-        die "未知命令: $CMD（可用 install/up/down/status/logs/token）"
+        die "未知命令: $CMD（可用 install/up/down/status/logs/tasklog/token）"
         ;;
 esac
