@@ -207,7 +207,8 @@ def apply_update(
             started_by=current_user.nickname or current_user.username,
         )
     except update_agent.UpdaterError as exc:
-        update_agent.release_lock()
+        # Only drop *our* hold: another task may have taken the slot meanwhile.
+        update_agent.release_lock(task_id)
         write_audit_log(
             db,
             action="system.update.apply",

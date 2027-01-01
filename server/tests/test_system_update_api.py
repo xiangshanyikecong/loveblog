@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -63,6 +63,7 @@ def _purge_state() -> None:
             agent.TASK_LOCK_KEY,
             agent.TASK_RECORD_KEY,
             checker.RELEASE_CACHE_KEY,
+            checker.RELEASE_GOOD_KEY,
             checker.LAST_CHECK_KEY,
         )
     except Exception:
@@ -167,7 +168,18 @@ class UpdateApiTests(unittest.TestCase):
     def test_tag_guard_rejects_shell_unsafe_versions(self) -> None:
         self.assertTrue(checker.is_safe_tag("1.0.5"))
         self.assertTrue(checker.is_safe_tag("1.0.4-beta.5"))
-        for bad in ("", "1.0; rm -rf /", "../etc", "v1.0 && ls", "1.0\nrm", "a1.0", "1" * 60):
+        # "+" is legal semver build metadata but illegal in a Docker tag, and the
+        # version doubles as an image tag — reject it rather than fail mid-upgrade.
+        for bad in (
+            "",
+            "1.0; rm -rf /",
+            "../etc",
+            "v1.0 && ls",
+            "1.0\nrm",
+            "a1.0",
+            "1.0.5+build.9",
+            "1" * 60,
+        ):
             self.assertFalse(checker.is_safe_tag(bad), msg=bad)
 
     def test_update_available_compares_prerelease_ordering(self) -> None:
@@ -192,6 +204,45 @@ class UpdateApiTests(unittest.TestCase):
             checker.normalize_repo_slug("https://github.com/foo/bar.git"), "foo/bar"
         )
         self.assertIsNone(checker.normalize_repo_slug("not-a-slug"))
+
+    def test_failed_check_keeps_the_last_known_good_release(self) -> None:
+        """A flaky network must not erase the fact that a newer release exists.
+
+        Failure entries deliberately expire soon so the next poll retries; the last
+        release seen on a *successful* check therefore lives under its own key and
+        is carried into both the short-lived failure entry and the status snapshot.
+        """
+        good = {"tag": "v1.0.5", "version": "1.0.5", "prerelease": False}
+        checker._write_cache(
+            latest=good, check_status=checker.STATUS_OK, check_error=None, checked_at=time.time()
+        )
+        failure = checker._write_cache(
+            latest=None,
+            check_status=checker.STATUS_UNREACHABLE,
+            check_error="boom",
+            checked_at=time.time(),
+        )
+        self.assertEqual(failure["check_status"], checker.STATUS_UNREACHABLE)
+        self.assertEqual((failure["latest"] or {}).get("version"), "1.0.5")
+        # Once the short-lived failure entry itself ages out, the panel must still
+        # report what we know instead of "never checked, nothing known".
+        with patch("app.services.update_check.read_cache", return_value={}):
+            snapshot = checker.build_status("1.0.4")
+        self.assertEqual((snapshot["latest"] or {}).get("version"), "1.0.5")
+        self.assertIsNotNone(snapshot["last_checked_at"])
+        self.assertTrue(snapshot["update_available"])
+
+    def test_invalidate_cache_drops_the_good_copy_too(self) -> None:
+        checker._write_cache(
+            latest={"tag": "v1.0.5", "version": "1.0.5"},
+            check_status=checker.STATUS_OK,
+            check_error=None,
+            checked_at=time.time(),
+        )
+        checker.invalidate_cache()
+        self.assertIsNone(checker._store_get(checker.RELEASE_GOOD_KEY))
+        with patch("app.services.update_check.read_cache", return_value={}):
+            self.assertIsNone(checker.build_status("1.0.5")["latest"])
 
     # ── State endpoint ──────────────────────────────────────────────────────
     def test_state_requires_authentication(self) -> None:
@@ -296,8 +347,17 @@ class UpdateApiTests(unittest.TestCase):
 
     def test_apply_without_updater_conflicts(self) -> None:
         # Right password, valid target, but no privileged updater configured:
-        # must be a loud refusal rather than a silent no-op.
-        with patch("app.api.v1.system_update.update_check.read_cache", return_value=CACHED_RELEASE):
+        # must be a loud refusal rather than a silent no-op. The settings are
+        # patched explicitly — inheriting them from the environment would make this
+        # depend on the machine and could dial a real updater.
+        with patch(
+            "app.api.v1.system_update.update_check.read_cache", return_value=CACHED_RELEASE
+        ), patch("app.services.update_agent.settings.updater_base_url", ""), patch(
+            "app.services.update_agent.settings.updater_token", ""
+        ), patch(
+            "app.services.update_agent._client",
+            side_effect=AssertionError("no socket in tests"),
+        ):
             resp = self._apply(
                 {"action": "apply", "target_version": "1.0.5", "password": PASSWORD}
             )
@@ -386,6 +446,67 @@ class UpdateAgentTaskStoreTests(unittest.TestCase):
         self.assertIsNotNone(record)
         self.assertEqual(record["task_id"], "upd-x")
 
+    def test_release_lock_only_frees_its_own_holder(self) -> None:
+        """A late poll of an old task must not unlock a task that replaced it."""
+        self.assertTrue(agent.acquire_lock("upd-old"))
+        agent.release_lock("upd-other")
+        self.assertFalse(agent.acquire_lock("upd-new"), "someone else's hold was dropped")
+        agent.release_lock("upd-old")
+        self.assertTrue(agent.acquire_lock("upd-new"))
+
+    def test_save_task_if_current_refuses_another_task(self) -> None:
+        agent.save_task({"task_id": "upd-new", "state": agent.STATE_RUNNING})
+        stale = {"task_id": "upd-old", "state": agent.STATE_SUCCEEDED}
+        self.assertFalse(agent.save_task_if_current(stale))
+        self.assertEqual(agent.get_task_record()["task_id"], "upd-new")
+        # The owning task itself still writes through.
+        fresh = {"task_id": "upd-new", "state": agent.STATE_SUCCEEDED}
+        self.assertTrue(agent.save_task_if_current(fresh))
+        self.assertEqual(agent.get_task_record()["state"], agent.STATE_SUCCEEDED)
+
+    def test_dispatch_with_lost_reply_keeps_the_task_visible(self) -> None:
+        """A dropped reply is not proof that nothing started.
+
+        The sidecar may already have forked deploy.sh; the record must survive so the
+        panel can follow an upgrade that is genuinely running.
+        """
+        client = MagicMock()
+        client.__enter__.return_value.post.side_effect = ConnectionError("reset by peer")
+        with patch("app.services.update_agent.settings.updater_base_url", "http://up:1"), patch(
+            "app.services.update_agent.settings.updater_token", "t"
+        ), patch("app.services.update_agent._client", return_value=client), patch(
+            "app.services.update_agent._from_updater", return_value={"state": "running"}
+        ):
+            record = agent.start_task(
+                task_id="upd-lostreply",
+                action=agent.ACTION_APPLY,
+                target_version="1.0.5",
+                started_by="tester",
+            )
+        self.assertEqual(record["state"], agent.STATE_RUNNING)
+        stored = agent.get_task_record()
+        self.assertEqual(stored["task_id"], "upd-lostreply")
+        self.assertEqual(stored["state"], agent.STATE_RUNNING)
+
+    def test_dispatch_refused_by_a_dead_updater_marks_the_task_failed(self) -> None:
+        client = MagicMock()
+        client.__enter__.return_value.post.side_effect = ConnectionError("connection refused")
+        with patch("app.services.update_agent.settings.updater_base_url", "http://up:1"), patch(
+            "app.services.update_agent.settings.updater_token", "t"
+        ), patch("app.services.update_agent._client", return_value=client), patch(
+            "app.services.update_agent._from_updater", return_value=None
+        ):
+            with self.assertRaises(agent.UpdaterUnavailable):
+                agent.start_task(
+                    task_id="upd-refused",
+                    action=agent.ACTION_APPLY,
+                    target_version="1.0.5",
+                    started_by="tester",
+                )
+        stored = agent.get_task_record()
+        self.assertEqual(stored["state"], agent.STATE_FAILED)
+        self.assertIn("未接受任务", stored["message"])
+
     def test_resolve_task_reports_abandoned_after_sidecar_lost_it(self) -> None:
         agent.save_task(
             {
@@ -425,9 +546,40 @@ class UpdateAgentTaskStoreTests(unittest.TestCase):
         self.assertTrue(agent.acquire_lock("upd-next"))
         agent.release_lock()
 
+    def test_success_invalidates_release_cache_only_on_first_sighting(self) -> None:
+        """Repeated polls of a finished upgrade must not keep busting the cache.
+
+        Invalidating on every read would discard the fresh "you are on latest"
+        answer seconds after it was written, turning each panel refresh into a new
+        GitHub call and re-showing a stale release in the meantime.
+        """
+        agent.acquire_lock("upd-repeat")
+        agent.save_task(
+            {
+                "task_id": "upd-repeat",
+                "action": "apply",
+                "target_version": "1.0.5",
+                "state": agent.STATE_RUNNING,
+                "started_at": time.time(),
+            }
+        )
+        live = {"state": "succeeded", "exit_code": 0, "message": "done"}
+        with patch("app.services.update_agent._from_updater", return_value=live), patch(
+            "app.services.update_check.invalidate_cache"
+        ) as invalidated:
+            first = agent.resolve_task()
+            second = agent.resolve_task()
+        self.assertEqual(first["state"], agent.STATE_SUCCEEDED)
+        self.assertEqual(second["state"], agent.STATE_SUCCEEDED)
+        self.assertEqual(invalidated.call_count, 1)
+        self.assertEqual(agent.get_task_record()["state"], agent.STATE_SUCCEEDED)
+
     def test_updater_probe_reports_unconfigured_without_network(self) -> None:
         with patch("app.services.update_agent.settings.updater_base_url", ""), patch(
             "app.services.update_agent.settings.updater_token", ""
+        ), patch(
+            "app.services.update_agent._client",
+            side_effect=AssertionError("must not open a socket when unconfigured"),
         ):
             self.assertEqual(agent.probe(), (False, "not_configured"))
 

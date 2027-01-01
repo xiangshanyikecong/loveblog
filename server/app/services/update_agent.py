@@ -159,6 +159,17 @@ def _store_delete(key: str) -> None:
 
 
 # ── Single-flight lock ──────────────────────────────────────────────────────
+# Compare-and-delete: a task may only free the slot it still owns. Freeing it
+# unconditionally would let a late poll of an abandoned upgrade release the lock a
+# *newer* task just claimed — i.e. two deploys running at once.
+_LOCK_RELEASE_LUA = """
+if redis.call('get', KEYS[1]) == ARGV[1] then
+    return redis.call('del', KEYS[1])
+end
+return 0
+"""
+
+
 def acquire_lock(task_id: str) -> bool:
     """Claim the "one upgrade at a time" slot; False when one is already running."""
     try:
@@ -183,8 +194,19 @@ def acquire_lock(task_id: str) -> bool:
         return True
 
 
-def release_lock() -> None:
-    _store_delete(TASK_LOCK_KEY)
+def release_lock(task_id: str | None = None) -> None:
+    """Release the slot. With a ``task_id`` only that task's hold is dropped."""
+    if task_id is None:
+        _store_delete(TASK_LOCK_KEY)
+        return
+    try:
+        get_redis().eval(_LOCK_RELEASE_LUA, 1, TASK_LOCK_KEY, task_id)
+    except Exception:
+        logger.debug("Update lock release fell back to in-process store", exc_info=True)
+    with _mem_lock:
+        entry = _mem_store.get(TASK_LOCK_KEY)
+        if entry is not None and entry[1] == task_id:
+            _mem_store.pop(TASK_LOCK_KEY, None)
 
 
 # ── Task registry ───────────────────────────────────────────────────────────
@@ -195,6 +217,47 @@ def new_task_id() -> str:
 
 def save_task(record: dict) -> None:
     _store_set(TASK_RECORD_KEY, record, TASK_RECORD_TTL_SECONDS)
+
+
+# Same compare-before-write idea as the lock, on the record side: the record slot
+# holds only one task, and a late poll of an abandoned upgrade must not overwrite
+# the record of the task that replaced it.
+_RECORD_SAVE_LUA = """
+local current = redis.call('get', KEYS[1])
+if current then
+    local ok, obj = pcall(cjson.decode, current)
+    if ok and obj and obj['task_id'] and obj['task_id'] ~= ARGV[2] then
+        return 0
+    end
+end
+redis.call('setex', KEYS[1], ARGV[3], ARGV[1])
+return 1
+"""
+
+
+def save_task_if_current(record: dict) -> bool:
+    """Persist progress unless a newer task already owns the record slot."""
+    task_id = str(record.get("task_id") or "")
+    try:
+        saved = get_redis().eval(
+            _RECORD_SAVE_LUA,
+            1,
+            TASK_RECORD_KEY,
+            json.dumps(record, ensure_ascii=False, default=str),
+            task_id,
+            TASK_RECORD_TTL_SECONDS,
+        )
+        if saved:
+            _mem_set(TASK_RECORD_KEY, record, TASK_RECORD_TTL_SECONDS)
+            return True
+        return False  # Redis says a different task owns the slot
+    except Exception:
+        logger.debug("Update record write fell back to in-process store", exc_info=True)
+    current = _mem_get(TASK_RECORD_KEY)
+    if isinstance(current, dict) and str(current.get("task_id") or "") not in ("", task_id):
+        return False
+    save_task(record)
+    return True
 
 
 def get_task_record() -> dict | None:
@@ -242,6 +305,17 @@ def _truncate_tail(lines: Any) -> list[str]:
     return list(reversed(kept))
 
 
+def _mark_rejected(record: dict, message: str) -> None:
+    """Record a refusal so the panel shows *why* nothing is running.
+
+    Without this the queued record saved before dispatch would linger, and the
+    next poll would report a task that was never started.
+    """
+    record["state"] = STATE_FAILED
+    record["message"] = message[:500]
+    save_task_if_current(record)
+
+
 def start_task(*, task_id: str, action: str, target_version: str, started_by: str) -> dict:
     """Hand the job to the sidecar and return the local task record.
 
@@ -264,6 +338,11 @@ def start_task(*, task_id: str, action: str, target_version: str, started_by: st
         "started_at": time.time(),
         "started_by": started_by[:60],
     }
+    # Persist *before* dispatching. The upgrade restarts this very process, and a
+    # request that dies in transit (connection reset after the sidecar forked
+    # deploy.sh) would otherwise leave no trace of a deployment that is really
+    # running — the panel would show "no task" while the site goes down.
+    save_task(record)
 
     try:
         with _client() as client:
@@ -276,13 +355,36 @@ def start_task(*, task_id: str, action: str, target_version: str, started_by: st
                 },
             )
     except Exception as exc:
+        # A transport error proves nothing: the sidecar may have accepted the task
+        # and forked deploy.sh before the reply was lost. Ask it before calling
+        # this a failure — the alternative is telling the operator nothing happened
+        # while the site is being redeployed.
+        live = _from_updater(task_id)
+        if isinstance(live, dict) and not live.get("_probe_failed"):
+            record["state"] = STATE_RUNNING
+            save_task_if_current(record)
+            logger.warning(
+                "Dispatch reply lost for task %s, but the updater has the task: %s",
+                task_id,
+                exc,
+            )
+            return record
+        if live is None:
+            _mark_rejected(record, f"updater 未接受任务：{exc}")
+        # Otherwise the sidecar is unreachable and nothing more is known: the
+        # queued record saved above stays as-is so the next /state poll can
+        # reconcile it. The sidecar enforces its own single-flight slot, so
+        # releasing our lock cannot let a second deploy start behind its back.
         raise UpdaterUnavailable(f"updater unreachable: {exc}") from exc
 
     if response.status_code == 401:
+        _mark_rejected(record, "updater 拒绝了凭据（令牌不一致）")
         raise UpdaterRejected("updater_unauthorized", "updater token rejected")
     if response.status_code == 409:
+        _mark_rejected(record, "updater 正在跑另一个任务")
         raise UpdaterRejected("update_in_progress", "updater is already running a task")
     if response.status_code >= 400:
+        _mark_rejected(record, f"updater 返回 {response.status_code}")
         raise UpdaterRejected("updater_rejected", f"updater answered {response.status_code}")
 
     payload = response.json() if response.content else {}
@@ -349,10 +451,18 @@ def resolve_task() -> dict | None:
 
     if live is None:
         # The sidecar no longer knows this task — it was restarted mid-flight.
+        if merged["state"] in TERMINAL_STATES:
+            # A refusal we recorded ourselves (never accepted upstream): keep our
+            # own reason instead of inventing "lost the task record".
+            merged["message"] = str(record.get("message") or "")[:500] or None
+            release_lock(task_id)
+            return merged
         if age_seconds > TASK_ABANDON_AFTER_SECONDS:
             merged["state"] = STATE_ABORTED
             merged["message"] = "升级器已丢失该任务记录（可能已重启），请查看服务器日志"
-            release_lock()
+            release_lock(task_id)
+            record["state"] = STATE_ABORTED
+            save_task_if_current(record)
         return merged
 
     state = str(live.get("state") or merged["state"])
@@ -364,13 +474,16 @@ def resolve_task() -> dict | None:
     merged["log_tail"] = _truncate_tail(live.get("log_tail"))
 
     if state in TERMINAL_STATES:
-        release_lock()
-        if state == STATE_SUCCEEDED:
-            # Never keep a stale "update available" after a successful upgrade.
+        first_observation = str(record.get("state") or "") != state
+        release_lock(task_id)
+        if state == STATE_SUCCEEDED and first_observation:
+            # Invalidate once. Doing it on every poll would throw away the fresh
+            # "already on latest" answer seconds after the upgrade finished,
+            # making each panel refresh hit the GitHub API again.
             from app.services.update_check import invalidate_cache
 
             invalidate_cache()
         record["state"] = state
-        save_task(record)
+        save_task_if_current(record)
 
     return merged

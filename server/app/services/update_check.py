@@ -49,6 +49,12 @@ from app.db.redis import get_redis
 logger = logging.getLogger(__name__)
 
 RELEASE_CACHE_KEY = "update:release"
+# 最后一次「成功」看到的发布单独存一份，且不受失败条目的短 TTL 影响。
+# 失败条目只活 ERROR_CACHE_TTL_SECONDS（好让下一轮尽快重试），如果最后已知的
+# 发布跟着它一起过期，一次网络抖动就会把「上游有 1.0.5」这条事实抹干净，
+# 后台反而显示"从未检查过"。
+RELEASE_GOOD_KEY = "update:release:good"
+GOOD_KNOWN_TTL_SECONDS = 7 * 24 * 3600
 LAST_CHECK_KEY = "update:last_check_at"
 # An error entry expires sooner than a successful one so a transient failure is
 # retried on the next poll instead of pinning "unreachable" for six hours.
@@ -64,7 +70,7 @@ STATUS_THROTTLED = "throttled"
 NOTES_LIMIT = 4000
 
 _REPO_SLUG_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
-_TAG_SAFE_RE = re.compile(r"^v?[0-9][0-9A-Za-z.+-]{0,39}$")
+_TAG_SAFE_RE = re.compile(r"^v?[0-9][0-9A-Za-z.-]{0,39}$")
 
 _mem_lock = threading.Lock()
 _mem_cache: dict[str, tuple[float, Any]] = {}
@@ -269,17 +275,37 @@ def _write_cache(
     check_error: str | None,
     checked_at: float,
 ) -> dict:
+    if check_status == STATUS_OK:
+        if isinstance(latest, dict):
+            _store_set(
+                RELEASE_GOOD_KEY,
+                {"latest": latest, "checked_at": checked_at},
+                GOOD_KNOWN_TTL_SECONDS,
+            )
+        ttl = settings.update_check_cache_ttl_seconds
+    else:
+        # Failure entries expire soon so the next poll retries, but they must not
+        # be the reason "we know about v1.0.5" disappears: fall back to the
+        # last-known-good release rather than reporting an empty upstream.
+        if not isinstance(latest, dict):
+            good = _read_good()
+            latest = good.get("latest") if good else None
+        ttl = min(settings.update_check_cache_ttl_seconds, ERROR_CACHE_TTL_SECONDS)
     payload = {
         "latest": latest,
         "check_status": check_status,
         "check_error": check_error,
         "checked_at": checked_at,
     }
-    ttl = settings.update_check_cache_ttl_seconds
-    if check_status != STATUS_OK:
-        ttl = min(ttl, ERROR_CACHE_TTL_SECONDS)
     _store_set(RELEASE_CACHE_KEY, payload, ttl)
     return payload
+
+
+def _read_good() -> dict:
+    good = _store_get(RELEASE_GOOD_KEY)
+    if not isinstance(good, dict) or not isinstance(good.get("latest"), dict):
+        return {}
+    return good
 
 
 def refresh(force: bool = False) -> dict:
@@ -342,6 +368,7 @@ def refresh(force: bool = False) -> dict:
 def invalidate_cache() -> None:
     """Drop the cached release (used after a successful upgrade)."""
     _store_delete(RELEASE_CACHE_KEY)
+    _store_delete(RELEASE_GOOD_KEY)
 
 
 def build_status(current_version: str | None = None) -> dict:
@@ -355,6 +382,19 @@ def build_status(current_version: str | None = None) -> dict:
     cached = read_cache()
     latest = cached.get("latest") if isinstance(cached.get("latest"), dict) else None
     checked_at = float(cached.get("checked_at") or 0.0)
+    if latest is None:
+        # A failure entry expires quickly so it gets retried; once it is gone the
+        # panel must still show the release we last learned about (and when),
+        # rather than degrading to "never checked, nothing known".
+        good = _read_good()
+        if good:
+            latest = good["latest"]
+            if not checked_at:
+                try:
+                    checked_at = float(good.get("checked_at") or 0.0)
+                except (TypeError, ValueError):
+                    checked_at = 0.0
+
     return {
         "current_version": version or UNKNOWN_VERSION,
         "version_source": source,
