@@ -148,7 +148,9 @@ body `{ "action": "apply" | "redeploy", "target_version": "1.0.5", "password?": 
 - 只接受两个动作，构造**固定 argv 列表**（`subprocess.Popen(list, cwd=REPO, start_new_session=True)`，绝不用 `shell=True`、绝不拼接字符串）：
   - `apply` → `["bash", "./deploy.sh", "--update", "--tag", <校验过的版本>]`
   - `redeploy` → `["bash", "./deploy.sh", "--no-pull"]`
-  - 版本先过 `^[0-9][0-9A-Za-z.+-]{0,39}$`，不匹配即 400。
+  - 版本先过 `^[0-9][0-9A-Za-z.-]{0,39}$`，不匹配即 400。字符集里刻意不放 `+`：Docker
+    镜像标签不接受 semver build 元数据，`1.0.5+build.9` 会在 `docker pull` 阶段才失败，
+    与其让升级跑到一半崩，不如在入口就判非法。
 - 收到请求即 fork 子进程 + 立刻 202：响应先落网络，随后后端被重启也不影响任务与状态可读。
 - 状态文件写在自己的卷上（原子 tmp+rename）。进程重启后若发现 `running` 残留 → 判 `aborted`（deploy.sh 自身的镜像回滚负责恢复服务）。
 - 任务超时（默认 30 分钟无输出）由后端判定为 `aborted`，updater 侧不做 kill（避免半路砍掉 compose）。

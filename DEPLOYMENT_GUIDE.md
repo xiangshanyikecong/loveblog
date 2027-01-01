@@ -419,7 +419,8 @@ updater 容器执行：
   updater 直接拒绝启动。
 - 只接受 `apply`（定版升级）与 `redeploy`（只重建容器）两种动作，命令是固定 argv，不经过 shell
   拼接；目标版本必须等于服务端自己从 GitHub 取到的那个版本，且匹配
-  `^[0-9][0-9A-Za-z.+-]{0,39}$`，客户端传什么都不可能被当命令执行。
+  `^[0-9][0-9A-Za-z.-]{0,39}$`（不含 `+`：Docker 镜像标签不接受 semver build 元数据，
+  `1.0.5+build.9` 这类版本号一律当非法处理），客户端传什么都不可能被当命令执行。
 - 同一时刻只允许一个升级任务（Redis 单飞锁，2 小时自动过期）；每次请求都写审计日志
   `system.update.apply`，失败也写。
 - 想停用：`./tools/updater/run.sh down`，或把 `UPDATER_BASE_URL` 清空后再 `./deploy.sh`，
@@ -430,8 +431,8 @@ updater 容器执行：
 | 现象 | 处理 |
 | --- | --- |
 | 页面提示未配置升级器 | `UPDATER_BASE_URL` 为空，或改完配置没重跑 `./deploy.sh`（后端读的是启动时的环境） |
-| 提示无法连接升级器 | `./tools/updater/run.sh status`；常见原因是主栈网络名变了，可 `LOVE_NETWORK=<网络名> ./tools/updater/run.sh up` |
-| 任务长时间停在 running | 超过 30 分钟无更新会被标为已中断；用 `docker compose -p love-updater logs --tail 100 updater` 看真实进度 |
+| 提示无法连接升级器 | `./tools/updater/run.sh status`；run.sh 默认实测主栈网络名（`docker network ls --filter name=love-network`）与主栈 compose 项目名（读 `love-backend-prod` 的 `com.docker.compose.project` 标签，容器不在时退化为网络名去后缀 / 仓库目录名）。主栈跑在别的目录或项目名下时显式覆盖：`LOVE_NETWORK=<网络名> MAIN_COMPOSE_PROJECT=<项目名> ./tools/updater/run.sh up`；网络不存在时先 `./deploy.sh` 拉起主栈，再 `./tools/updater/run.sh up` |
+| 任务长时间停在 running | 超过 30 分钟无更新会被标为已中断；用 `./tools/updater/run.sh status`（最近 20 行）或 `./tools/updater/run.sh logs`（持续跟踪）看真实进度。手写 compose 命令必须在仓库目录带上 updater 自己的文件，否则会读到主栈：`docker compose -p love-updater --env-file .env.production -f docker-compose.updater.yml logs --tail 100 updater` |
 | 升级失败（退出码非 0） | 页面日志尾部就是 `deploy.sh` 的输出；定版部署前会备份 `.env.production.bak.<时间戳>`，把 `IMAGE_TAG` 改回旧值后 `./deploy.sh --no-pull` 即可回到旧镜像 |
 
 ---
