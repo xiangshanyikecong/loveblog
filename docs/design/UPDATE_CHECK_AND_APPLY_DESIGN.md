@@ -161,10 +161,12 @@ body `{ "action": "apply" | "redeploy", "target_version": "1.0.5", "password?": 
 - 失败语义：网络/解析失败只记 `check_status`/`check_error`，**不影响站点任何其它功能**；`UPDATE_CHECK_ENABLED=false` 可完全关闭外联（内网/离线部署）。
 - Release 正文按纯文本渲染（`{{ }}` 插值，不用 `v-html`），避免把 GitHub 侧 markdown 变成 XSS 注入点。
 
-## 8. 同时补掉的两处根因（本轮已实现）
+## 8. 同时补掉的三处根因（本轮已实现）
 
 1. **GitHub Release 缺失**：`deploy.sh --update` 拉的是分支 HEAD tarball，既无版本语义也无 changelog；且仓库此前没有任何创建 Release 的工作流，Releases API 恒为空，"最新版本"根本无从查起。已新增 `.github/workflows/release.yml`：`v*` tag 触发，先校验 `VERSION` 与 tag 一致（不一致直接失败，避免"Release 说 1.0.5、镜像说 1.0.4"），再从 `CHANGELOG.md` 摘对应小节作为正文建 Release（带 `-` 的版本自动标 prerelease）。只引用 `actions/checkout`（SHA 固定）+ runner 自带 `gh`，不引入第三方 Action。
 2. **`deploy.sh` 只能跟主干，不能定版**：`--update` 同步 main/master，且 `.env.production.example` 的 `IMAGE_TAG=latest` 使每次部署都可能顺带漂到最新版（部署指南已把这列为风险）。已新增 `--tag <版本>`：源码按 tag 同步（git `checkout v<ver>` / `archive/refs/tags/v<ver>.tar.gz`），并导出且回写 `IMAGE_TAG=<ver>`，让源码与镜像同版本、后续 `--no-pull` 不再漂回 latest。回写只替换 `IMAGE_TAG=` 那一行（其余逐行原样保留，凭据行的值一律不动，遵循既有"保留原始值"约定），改前先存 `.env.production.bak.<时间戳>`；版本号在进入 git/docker/argv 之前先过同一条字符集校验。
+
+3. **`deploy.sh` 自更新会把自己覆盖掉**：bash 边读边执行，源码同步把脚本正文换掉后，剩余部分仍按旧字节偏移读取。`rsync` 是改名替换（旧 inode 仍打开，安全）；没有 rsync 时回退的 `cp -a` 原地截断重写同一个 inode，脚本变短即错位。一键升级正是无人值守跑这条路径，因此凡是 `--update` 的运行先把脚本复制成临时副本、由副本继续执行（`LOVE_DEPLOY_REEXEC` 防二次分阶段，`LOVE_REPO_DIR` 把真实仓库目录传回 `SCRIPT_DIR`，cron 写入的 `$SCRIPT_DIR/deploy.sh` 仍指向仓库内文件）；复制失败只警告、不阻断部署。
 
 配套：`docker-publish.yml` 新增"计算版本号"步骤，把 tag 对应的版本经 `APP_VERSION` 构建参数烤进后端镜像（非 tag 触发写 `unknown`，绝不用 `latest` 冒充版本号）。至此版本链路闭合：`VERSION` → Release + 镜像标签 → 运行时 `APP_VERSION` → 后台比对。
 
@@ -184,7 +186,7 @@ body `{ "action": "apply" | "redeploy", "target_version": "1.0.5", "password?": 
 - updater `tools/updater/selfcheck.py`（38 项，本机全部通过）：argv 白名单与非法动作/非法版本（含 `; && $() `` ` 与前导 v）拒绝、`/healthz` 免鉴权但字段只有 `ok`、缺/错令牌的 GET+POST 全 401 且不落任何任务状态、非法任务 id 400、未知任务 404、单飞 409、遗留 running 改判 aborted、令牌过短与缺 `deploy.sh` 时拒绝启动。
 - 后端全量回归：`pytest -q` → 419 passed / 5 skipped（新增功能未破坏任何既有用例）。
 - 前端：`npx vitest run`（20 files / 266 tests 通过，含 `locales/parity.test.js` 三语键一致）、`eslint`、`stylelint`、`vite build` 均通过。
-- `deploy.sh`：`bash -n` 通过；`--help`、`--tag`（缺值 / 非法值）、未知参数四条分支实测；`IMAGE_TAG` 回写在"已存在该键 / 缺该键且文件无尾换行 / 有注释行与重复行"三种情形下逐一验证（仅目标行变化）。
+- `deploy.sh`：`bash -n` 通过；`--help`、`--tag`（缺值 / 非法值）、未知参数四条分支实测；`IMAGE_TAG` 回写在"已存在该键 / 缺该键且文件无尾换行 / 有注释行与重复行"三种情形下逐一验证（仅目标行变化）；源码地址选择在"默认 main+master / `BRANCH` 覆盖 / `--tag` 只取 tag"三种输入下逐一实测。自更新覆盖脚本一项做了对照实跑（临时目录 + 真实下载上游源码包 + 无 rsync 走 `cp -a`）：跳过副本时脚本在 line 723 报 `syntax error near unexpected token '('`（本地 976 行被上游 857 行覆盖后错位），启用副本后同一场景正常走到 `.env` 检查。
 - 工作流：`release.yml`、`docker-publish.yml` 均通过 YAML 解析；标签→版本推导（`refs/tags/v1.0.5` → `1.0.5`，其余 → `unknown`）与 CHANGELOG 小节抽取（现有版本抽到内容、缺失版本返回空）本地实跑确认。
 
 未在本机验证（受环境限制，需在部署机或 CI 上确认）：
