@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.5.1] - 2027-01-01
+
 ### Fixed
 
 - 一起听上游镜像（`netease-api/`）的依赖漏洞：`ws` 8.23.1 → 8.23.4、`node-forge`
