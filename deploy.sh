@@ -13,6 +13,11 @@ set -euo pipefail  # 遇错即退；未定义变量视为错误；管道任一�
 
 # 无论从哪里调用，都以脚本所在目录作为 Compose 项目根目录。
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+SELF_SCRIPT="${SCRIPT_DIR}/$(basename -- "${BASH_SOURCE[0]}")"
+if [ -n "${LOVE_REPO_DIR:-}" ]; then
+    # 自更新场景下本脚本正从临时副本执行，仓库目录由父进程传进来
+    SCRIPT_DIR="$LOVE_REPO_DIR"
+fi
 cd -- "$SCRIPT_DIR"
 
 # 颜色定义
@@ -97,6 +102,25 @@ if [ -n "$UPDATE_TAG" ]; then
         exit 1
     fi
     AUTO_UPDATE=true
+fi
+
+# 自更新会把 deploy.sh 自己覆盖掉：bash 是"边读边执行"的，脚本正文被换掉之后继续
+# 按旧偏移读下去，行为不可预期（rsync 是改名替换、旧 inode 还在，反而安全；
+# 无 rsync 时走 `cp -a` 会原地截断重写同一个 inode，就会踩到）。后台一键升级是
+# 无人值守跑这条路径的，所以先把当前脚本复制成临时副本、由副本继续执行——磁盘上
+# 的 deploy.sh 之后怎么被覆盖都无所谓。
+if [ "$AUTO_UPDATE" = true ] && [ -z "${LOVE_DEPLOY_REEXEC:-}" ]; then
+    STAGED_SCRIPT="$(mktemp "${TMPDIR:-/tmp}/love-deploy.XXXXXX" 2>/dev/null || true)"
+    if [ -n "$STAGED_SCRIPT" ] && cp -f -- "$SELF_SCRIPT" "$STAGED_SCRIPT" 2>/dev/null; then
+        LOVE_DEPLOY_REEXEC=1
+        LOVE_REPO_DIR="$SCRIPT_DIR"
+        export LOVE_DEPLOY_REEXEC LOVE_REPO_DIR
+        exec bash "$STAGED_SCRIPT" "$@"
+    fi
+    if [ -n "$STAGED_SCRIPT" ]; then
+        rm -f -- "$STAGED_SCRIPT"
+    fi
+    echo -e "${YELLOW}⚠️  警告：无法复制部署脚本，自更新将就地执行原文件${NC}"
 fi
 
 echo "🚀 开始部署 Love Journal..."
