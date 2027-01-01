@@ -4,6 +4,10 @@ FROM alpine:3.22
 # docs/design/UPDATE_CHECK_AND_APPLY_DESIGN.md §6）。工具集刻意保持最小：
 # 只需要跑 deploy.sh 所需的东西——bash、docker CLI 与 compose 插件、git、
 # curl、rsync，以及跑 updater.py 的 python3（纯标准库，无 pip 依赖）。
+# openssl 必须显式装：deploy.sh 用 `command -v openssl` 判断能否核对证书有效期，
+# 缺它会对「还剩 30 天以上」的手动证书直接跳过检查、进入 certbot 续期，
+# 续期失败则升级在主栈重建前中止（此时源码已切换），成功也会把管理员自己
+# 放的证书换成 Let's Encrypt 的。基础镜像带不带它属于上游实现细节，不能赌。
 RUN apk add --no-cache \
         bash \
         docker-cli \
@@ -12,7 +16,15 @@ RUN apk add --no-cache \
         curl \
         rsync \
         tar \
+        openssl \
         python3
+
+# 构建期就把这条隐式依赖钉死：缺任何一样都在镜像产出时失败，而不是等某次
+# 夜间升级跑到证书检查那一步才发现（alpine 的 openssl 由 community 仓库提供，
+# 上面 apk add 写错包名同样会在这里暴露）。
+RUN for tool in bash git curl rsync tar openssl python3 docker; do \
+        command -v "$tool" >/dev/null 2>&1 || { echo "missing tool in image: $tool"; exit 1; }; \
+    done && docker compose version >/dev/null 2>&1
 
 WORKDIR /app
 COPY updater.py entrypoint.sh /app/
