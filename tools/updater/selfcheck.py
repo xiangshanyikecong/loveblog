@@ -509,9 +509,13 @@ def test_terminal_write_failure_keeps_state(workspace: Path) -> None:
 
     此时单飞位已经释放，但磁盘上那条记录还停在 running：后台会一直显示「进行中」，
     管理员既不能再升级也不能重建，只能重启 sidecar 等下一次启动对账把它改判 aborted。
-    所以写失败的终态要留在进程内按 task_id 可查，并安排重试落盘（每次读取顺带再试一次）。
+    所以写失败的终态要留在进程内按 task_id 可查，并安排重试落盘。
+
+    两条补写路径分开验，否则等于什么都没测：
+    ① 卷一直坏时，读取只能靠进程内那份兜底，且读取的补写同样失败——队列不能被骗空；
+    ② 卷恢复后，由后台重试线程自己落盘，**中途不做任何读取**，才算「自动补写」。
     """
-    print("[6c] 终态写失败仍可查询并自动补写")
+    print("[6c] 终态写失败仍可查询，卷恢复后由后台线程补写")
     updater.REPO_DIR = make_stub_repo(workspace / "repo-terminalfail")
     state = workspace / "state-terminalfail"
     state.mkdir(parents=True, exist_ok=True)
@@ -520,6 +524,7 @@ def test_terminal_write_failure_keeps_state(workspace: Path) -> None:
     updater._PENDING_TERMINAL.clear()
 
     task_id = "upd-20270101-150000-ffffff"
+    disk = state / f"{task_id}.json"
     record = {
         "task_id": task_id,
         "action": "redeploy",
@@ -535,13 +540,10 @@ def test_terminal_write_failure_keeps_state(workspace: Path) -> None:
     updater._ACTIVE = {"task_id": task_id}
 
     real_write = updater._write_state
-    real_time = updater.time
-    updater.time = types.SimpleNamespace(
-        sleep=lambda _seconds: None,
-        time=time.time,
-        strftime=time.strftime,
-        gmtime=time.gmtime,
-    )
+    real_retry_seconds = updater.PENDING_RETRY_SECONDS
+    # 后台重试默认 15 秒一次，测试等不起：压到 0.2 秒才能在不读取的前提下等到它自己补写。
+    # 这里不能把 time.sleep 打成空函数，否则重试线程会瞬间耗尽退避次数、真的放弃落盘。
+    updater.PENDING_RETRY_SECONDS = 0.2
     broken = {"on": True}
 
     def _maybe_broken(pending: dict) -> None:
@@ -559,46 +561,75 @@ def test_terminal_write_failure_keeps_state(workspace: Path) -> None:
             self.returncode = 0
             return 0
 
+    def _wait_until(predicate, timeout: float = 8.0) -> bool:
+        """等后台重试线程走到某一步；超时即视为该路径没有生效。"""
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if predicate():
+                return True
+            time.sleep(0.05)
+        return predicate()
+
     updater._write_state = _maybe_broken
     try:
         with contextlib.redirect_stdout(io.StringIO()):
             updater._monitor(_ProcExitsNow(), record)  # type: ignore[arg-type]
+
+        check(
+            "终态写失败进入按 task_id 的待落盘队列",
+            task_id in updater._PENDING_TERMINAL,
+            str(sorted(updater._PENDING_TERMINAL)),
+        )
+        answered = updater._read_state(task_id) or {}
+        check(
+            "写失败后按 task_id 仍读到终态 succeeded（不是 running）",
+            answered.get("state") == "succeeded" and answered.get("exit_code") == 0,
+            str(answered),
+        )
+        check("写失败不影响归还单飞位", updater._ACTIVE is None, str(updater._ACTIVE))
+
+        # 卷还是不可写：读取顺带的补写也会失败，此时若队列被清空就是丢数据。
+        check(
+            "卷仍不可写时读取不会误清待落盘队列",
+            task_id in updater._PENDING_TERMINAL and not disk.exists(),
+            f"pending={sorted(updater._PENDING_TERMINAL)} disk={disk.exists()}",
+        )
+
+        # 卷恢复：只等后台线程，不调用 _read_state，证明补写不依赖有人来查。
+        broken["on"] = False
+        with contextlib.redirect_stdout(io.StringIO()):
+            persisted = _wait_until(lambda: disk.is_file())
+            disk_record = {}
+            if persisted:
+                try:
+                    disk_record = json.loads(disk.read_text("utf-8"))
+                except (OSError, ValueError):
+                    disk_record = {}
+            cleared = _wait_until(lambda: task_id not in updater._PENDING_TERMINAL)
+
+        check("卷恢复后无需读取，后台重试线程自行补写落盘", persisted, f"disk={disk.exists()}")
+        check(
+            "补写落盘的是终态而非遗留 running",
+            disk_record.get("state") == "succeeded" and disk_record.get("exit_code") == 0,
+            str(disk_record),
+        )
+        check(
+            "补写成功后清掉待落盘队列",
+            cleared,
+            f"pending={sorted(updater._PENDING_TERMINAL)}",
+        )
+        after_recovery = updater._read_state(task_id) or {}
+        check(
+            "补写后读取落到磁盘记录，仍是同一终态",
+            after_recovery.get("state") == "succeeded" and after_recovery.get("exit_code") == 0,
+            str(after_recovery),
+        )
     finally:
+        # 全局函数一律在此还原，且早于任何后续用例；重试线程靠队列清空自行退出。
         updater._write_state = real_write
-        updater.time = real_time
-
-    check(
-        "终态写失败进入按 task_id 的待落盘队列",
-        task_id in updater._PENDING_TERMINAL,
-        str(sorted(updater._PENDING_TERMINAL)),
-    )
-    answered = updater._read_state(task_id) or {}
-    check(
-        "写失败后按 task_id 仍读到终态 succeeded（不是 running）",
-        answered.get("state") == "succeeded" and answered.get("exit_code") == 0,
-        str(answered),
-    )
-    check("写失败不影响归还单飞位", updater._ACTIVE is None, str(updater._ACTIVE))
-
-    # 卷恢复：读取顺带重试落盘，之后进程内不必再兜底。
-    broken["on"] = False
-    after_recovery = updater._read_state(task_id) or {}
-    on_disk = state / f"{task_id}.json"
-    disk_state = ""
-    if on_disk.is_file():
-        disk_state = json.loads(on_disk.read_text("utf-8")).get("state", "")
-    check(
-        "状态卷恢复后一次读取即补写成功",
-        on_disk.is_file() and disk_state == "succeeded",
-        f"disk={disk_state!r}",
-    )
-    check(
-        "补写后仍返回同一终态且清掉待落盘队列",
-        after_recovery.get("state") == "succeeded" and task_id not in updater._PENDING_TERMINAL,
-        f"{after_recovery} pending={sorted(updater._PENDING_TERMINAL)}",
-    )
-    updater._PENDING_TERMINAL.clear()
-    updater._ACTIVE = None
+        updater.PENDING_RETRY_SECONDS = real_retry_seconds
+        updater._PENDING_TERMINAL.clear()
+        updater._ACTIVE = None
 
 
 def main() -> int:

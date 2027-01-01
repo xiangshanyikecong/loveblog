@@ -442,7 +442,7 @@ updater 容器执行：
 | --- | --- |
 | 页面提示未配置升级器 | `UPDATER_BASE_URL` 为空，或改完配置没重跑 `./deploy.sh`（后端读的是启动时的环境） |
 | 提示无法连接升级器 | `./tools/updater/run.sh status`；run.sh 默认实测主栈网络名（`docker network ls --filter name=love-network`）与主栈 compose 项目名（读 `love-backend-prod` 的 `com.docker.compose.project` 标签，容器不在时退化为网络名去后缀 / 仓库目录名）。主栈跑在别的目录或项目名下时显式覆盖：`LOVE_NETWORK=<网络名> MAIN_COMPOSE_PROJECT=<项目名> ./tools/updater/run.sh up`；网络不存在时先 `./deploy.sh` 拉起主栈，再 `./tools/updater/run.sh up` |
-| 任务长时间停在 running | 「已中断」不是超时自动判的：只有 sidecar 已经不再返回该任务记录（它中途重启过）且距任务开始超过 30 分钟，后端才改判已中断；sidecar 一直回答 running 时页面就会一直显示进行中，部署进程也不会被自动终止。所以先看后台任务面板的日志尾部与 `task_id`，再用 `./tools/updater/run.sh tasklog <task_id>` 读那次部署的真实输出（`deploy.sh` 的 stdout 在状态卷 `/state/<task_id>.log` 里，不在容器日志里）；`status`（最近 20 行）与 `logs`（持续跟踪）只反映 sidecar 自己有没有在收请求、起进程、写状态。手写 compose 命令必须在仓库目录带上 updater 自己的文件，否则会读到主栈：`docker compose -p love-updater --env-file .env.production -f docker-compose.updater.yml exec updater cat /state/<task_id>.log` |
+| 任务长时间停在 running | 「已中断」不是超时自动判的，两条路径都不看最后一次输出时间：① sidecar 自己重启时，启动对账会**立刻**把状态卷里遗留的 running 改判已中断，没有 30 分钟门槛；② sidecar 不再返回该任务记录（可能重启过，也可能状态卷被清空或换过卷）且距任务开始超过 30 分钟，后端才改判已中断。只要 sidecar 仍回答 running，页面就一直是进行中，部署进程也不会被自动终止。所以先看后台任务面板的日志尾部与 `task_id`，再用 `./tools/updater/run.sh tasklog <task_id>` 读那次部署的真实输出（`deploy.sh` 的 stdout 在状态卷 `/state/<task_id>.log` 里，不在容器日志里）；`status`（最近 20 行）与 `logs`（持续跟踪）只反映 sidecar 自己有没有在收请求、起进程、写状态。手写 compose 命令必须在仓库目录带上 updater 自己的文件，否则会读到主栈：`docker compose -p love-updater --env-file .env.production -f docker-compose.updater.yml exec updater cat /state/<task_id>.log` |
 | 升级失败（退出码非 0） | 页面日志尾部就是 `deploy.sh` 的输出；定版部署前会备份 `.env.production.bak.<时间戳>`，把 `IMAGE_TAG` 改回旧值后 `./deploy.sh --no-pull` 即可回到旧镜像 |
 
 ---
