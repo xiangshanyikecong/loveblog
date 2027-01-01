@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.6] - 2027-01-01
+
+### Fixed
+
+- 一起听上游镜像（`netease-api/`）的依赖漏洞：`ws` 8.23.1 → 8.23.4、`node-forge`
+  1.4.4 → 1.7.0。trivy 在该镜像内共报 17 条 HIGH（`node-forge` 13 条、`ws` 4 条），
+  是 CI `Production image builds` 门禁自 1.0.5 起唯一失败的来源；两者都按 `overrides`
+  抬到已修复版本并重生成锁文件（依赖树仅这两项变化，`registry.npmjs.org` 来源不变），
+  `netease-api/THIRD_PARTY_LICENSES.md` 随之重生成（仅两处版本号变化，许可类型不变）
+
 ## [1.0.5] - 2027-01-01
 
 ### Added

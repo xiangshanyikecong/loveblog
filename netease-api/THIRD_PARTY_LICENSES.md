@@ -178,7 +178,7 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | negotiator | 0.6.3 | MIT | Not declared | jshttp/negotiator |
 | negotiator | 1.1.0 | MIT | Not declared | jshttp/negotiator |
 | netmask | 2.1.1 | MIT | Not declared | <https://github.com/rs/node-netmask> |
-| node-forge | 1.4.4 | (BSD-3-Clause OR GPL-2.0) | Not declared | <https://github.com/digitalbazaar/forge> |
+| node-forge | 1.7.0 | (BSD-3-Clause OR GPL-2.0) | Not declared | <https://github.com/digitalbazaar/forge> |
 | node-windows | 1.0.0-beta.8 | MIT | Not declared | <https://github.com/coreybutler/node-windows> |
 | nwsapi | 2.2.27 | MIT | Not declared | <https://github.com/dperini/nwsapi> |
 | object-inspect | 1.14.0 | MIT | Not declared | ssh://github.com/inspect-js/object-inspect |
@@ -287,7 +287,7 @@ AI-assisted compilation and review limitation: These notices were assembled with
 | wrap-ansi | 7.0.0 | MIT | Not declared | chalk/wrap-ansi |
 | wrap-ansi | 9.0.2 | MIT | Not declared | chalk/wrap-ansi |
 | wrappy | 1.0.2 | ISC | Not declared | <https://github.com/npm/wrappy> |
-| ws | 8.23.1 | MIT | Not declared | <https://github.com/websockets/ws> |
+| ws | 8.23.4 | MIT | Not declared | <https://github.com/websockets/ws> |
 | xml | 1.0.1 | MIT | Not declared | <http://github.com/dylang/node-xml> |
 | xml-name-validator | 5.0.0 | Apache-2.0 | Not declared | jsdom/xml-name-validator |
 | xml2js | 0.6.2 | MIT | Not declared | <https://github.com/Leonidas-from-XIV/node-xml2js> |
@@ -3726,7 +3726,7 @@ SOFTWARE.
 
 ### Text 101
 
-Applies to: node-forge 1.4.4 (LICENSE)
+Applies to: node-forge 1.7.0 (LICENSE)
 
 ```text
 You may use the Forge project under the terms of either the BSD License or the
@@ -5751,7 +5751,7 @@ THIS SOFTWARE.
 
 ### Text 161
 
-Applies to: ws 8.23.1 (LICENSE)
+Applies to: ws 8.23.4 (LICENSE)
 
 ```text
 Copyright (c) 2011 Einar Otto Stangvik <einaros@gmail.com>
