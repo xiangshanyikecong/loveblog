@@ -282,6 +282,12 @@ def _write_cache(
                 {"latest": latest, "checked_at": checked_at},
                 GOOD_KNOWN_TTL_SECONDS,
             )
+        else:
+            # A successful query that legitimately found no release must clear the
+            # long-lived copy too. Otherwise a deleted upstream release keeps being
+            # resurrected for a week: the panel offers an upgrade, and submitting it
+            # fails with no_release_info.
+            _store_delete(RELEASE_GOOD_KEY)
         ttl = settings.update_check_cache_ttl_seconds
     else:
         # Failure entries expire soon so the next poll retries, but they must not
@@ -382,7 +388,12 @@ def build_status(current_version: str | None = None) -> dict:
     cached = read_cache()
     latest = cached.get("latest") if isinstance(cached.get("latest"), dict) else None
     checked_at = float(cached.get("checked_at") or 0.0)
-    if latest is None:
+    # ``check_status == ok`` with no release is a *successful* answer of "the
+    # upstream has no release", not a gap to paper over: resurrecting the
+    # long-lived copy there would advertise an upgrade that fails on submit.
+    # Everything else (never checked, failed entry that already expired) falls
+    # back so the panel keeps showing what was last learned, and when.
+    if latest is None and cached.get("check_status") != STATUS_OK:
         # A failure entry expires quickly so it gets retried; once it is gone the
         # panel must still show the release we last learned about (and when),
         # rather than degrading to "never checked, nothing known".

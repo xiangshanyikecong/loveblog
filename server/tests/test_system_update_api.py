@@ -244,6 +244,53 @@ class UpdateApiTests(unittest.TestCase):
         with patch("app.services.update_check.read_cache", return_value={}):
             self.assertIsNone(checker.build_status("1.0.5")["latest"])
 
+    def test_successful_check_without_release_clears_the_good_copy(self) -> None:
+        """上游把发布删掉之后，不能继续一周都在推荐它。
+
+        RELEASE_GOOD_KEY 的存在意义是「网络抖动别把已知发布抹掉」，所以它活得比失败
+        条目久得多；但也正因为久，一次**成功**且确实没有任何发布的查询必须把它一并清
+        掉。否则后台会长期显示「有新版可升级」，点下去只会拿到 no_release_info。
+        """
+        checker._write_cache(
+            latest={"tag": "v1.0.5", "version": "1.0.5"},
+            check_status=checker.STATUS_OK,
+            check_error=None,
+            checked_at=time.time(),
+        )
+        self.assertIsNotNone(checker._store_get(checker.RELEASE_GOOD_KEY))
+
+        empty = checker._write_cache(
+            latest=None,
+            check_status=checker.STATUS_OK,
+            check_error=None,
+            checked_at=time.time(),
+        )
+        self.assertIsNone(empty["latest"])
+        self.assertIsNone(checker._store_get(checker.RELEASE_GOOD_KEY))
+        # 状态快照同样不能再"替它"补出一个升级：check_status=ok 的空结果是一条有效
+        # 答案（上游确实没发布），不是需要兜底的空缺。
+        snapshot = checker.build_status("1.0.4")
+        self.assertIsNone(snapshot["latest"])
+        self.assertFalse(snapshot["update_available"])
+        self.assertEqual(snapshot["check_status"], checker.STATUS_OK)
+
+        # 但同样的空结果若来自失败条目，仍要回落到最后已知发布（别把抖动当成没发布）。
+        checker._write_cache(
+            latest={"tag": "v1.0.5", "version": "1.0.5"},
+            check_status=checker.STATUS_OK,
+            check_error=None,
+            checked_at=time.time(),
+        )
+        checker._write_cache(
+            latest=None,
+            check_status=checker.STATUS_UNREACHABLE,
+            check_error="boom",
+            checked_at=time.time(),
+        )
+        with patch("app.services.update_check.read_cache", return_value={}):
+            after_outage = checker.build_status("1.0.4")
+        self.assertEqual((after_outage["latest"] or {}).get("version"), "1.0.5")
+
     # ── State endpoint ──────────────────────────────────────────────────────
     def test_state_requires_authentication(self) -> None:
         app.dependency_overrides.pop(get_current_user, None)
