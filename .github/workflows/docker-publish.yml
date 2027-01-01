@@ -82,6 +82,19 @@ jobs:
             # 手动触发时用提交短 SHA 标记，避免污染 latest
             type=sha,enable=${{ github.event_name == 'workflow_dispatch' }}
 
+      # 后端镜像需要知道"自己是哪个版本"：server/Dockerfile 的 ARG APP_VERSION 会被
+      # 烤进镜像，运行时由 app/core/version.py 读出来，作为管理后台「检查更新」里的
+      # 当前版本（见 docs/design/UPDATE_CHECK_AND_APPLY_DESIGN.md §4）。手动触发时
+      # 并没有版本号，写 unknown——宁可显示"版本未知"，也不要谎称自己是某个版本，
+      # 那会让"有新版本可升级"的判断整个失真。
+      - name: 计算版本号（构建期注入镜像）
+        id: appversion
+        run: |
+          case "$GITHUB_REF" in
+            refs/tags/v*) echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT" ;;
+            *) echo "value=unknown" >> "$GITHUB_OUTPUT" ;;
+          esac
+
       - name: 构建并推送
         # docker/build-push-action v6.19.2
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
@@ -92,6 +105,11 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: ${{ matrix.build-args }}
+          # APP_VERSION 只有后端 Dockerfile 声明了这个 ARG，另两个镜像传了会得到
+          # "build arg not consumed" 的噪音，故按镜像名条件注入。空行会被
+          # build-push-action 过滤掉，不影响解析。
+          build-args: |
+            ${{ matrix.name == 'backend' && format('APP_VERSION={0}', steps.appversion.outputs.value) || '' }}
+            ${{ matrix.build-args }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

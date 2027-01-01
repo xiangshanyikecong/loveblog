@@ -1,0 +1,97 @@
+# 为推送的 v* 标签创建 GitHub Release，供站内「检查更新」读取
+# （背景见 docs/design/UPDATE_CHECK_AND_APPLY_DESIGN.md §6、§8）。
+#
+# 为什么需要它：镜像由 docker-publish.yml 在打 tag 时构建推送，但仓库里此前没有
+# 任何创建 Release 的工作流，Releases API 始终是空的——后台「检查更新」因此只能
+# 显示「无法获取版本信息」，一键升级也就没有可信的目标版本。这个工作流补上
+# 「有镜像但没有 Release」这一环，是当前版本链路的起点。
+#
+# 只用 actions/checkout（SHA 固定，与 docker-publish.yml 引用同一个提交）加上
+# runner 自带的 gh CLI，不引入第三方 Action：本工作流持有 contents: write，
+# 少一个第三方依赖就少一条供应链路径。
+#
+# 发布流程因此收敛成三步：改 VERSION + CHANGELOG → 打 tag 推送 →
+# 本工作流建 Release，docker-publish.yml 出镜像（并把版本号在构建期写进后端镜像）。
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Create GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+
+      # VERSION 是「当前版本」的唯一权威来源（server/app/core/version.py 读它，
+      # 后端镜像在构建期把它烤进 APP_VERSION）。标签与它不一致就说明发版流程走岔了，
+      # 宁可在这里失败，也不要让「Release 说 1.0.5、镜像说 1.0.4」的错配出厂。
+      - name: 校验标签与 VERSION 一致
+        id: check
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "::error::标签 ${GITHUB_REF_NAME} 与 VERSION（${version}）不一致；发布前先更新 VERSION 再打标签"
+            exit 1
+          fi
+          {
+            echo "version=${version}"
+            case "${version}" in
+              *-*) echo "release_flags=--prerelease" ;;
+              *) echo "release_flags=--latest" ;;
+            esac
+          } >> "$GITHUB_OUTPUT"
+          # web/package.json 是 npm 包版本，不参与镜像与升级判定，但漂移会让人误判。
+          pkg="$(node -p 'require("./web/package.json").version' 2>/dev/null || echo unknown)"
+          if [ "$pkg" != "$version" ] && [ "$pkg" != "unknown" ]; then
+            echo "::warning file=web/package.json::web/package.json 版本为 ${pkg}，与 VERSION（${version}）不一致，建议一并对齐"
+          fi
+
+      # 发行说明直接复用 CHANGELOG.md 里对应的小节，避免两处维护同一份更新日志。
+      - name: 组装发行说明
+        run: |
+          set -euo pipefail
+          version="${{ steps.check.outputs.version }}"
+          section="$(awk -v head="## [${version}]" '
+            index($0, head) == 1 { grab = 1; next }
+            grab && /^## \[/ { exit }
+            grab { print }
+          ' CHANGELOG.md | awk 'NF { started = 1 } started { print }' | head -c 60000)"
+          {
+            printf '镜像标签：`%s`（linux/amd64 + linux/arm64，由 Docker Publish 工作流推送）\n\n' "$version"
+            printf '部署/升级：`./deploy.sh --update --tag %s`，或在管理后台「系统更新」页一键升级。\n\n' "$version"
+            if [ -n "$section" ]; then
+              printf '## 更新内容\n\n%s\n' "$section"
+            else
+              printf '## 更新内容\n\nCHANGELOG.md 中没有 `%s` 小节，本次说明为空；请查看提交记录。\n' "$version"
+            fi
+          } > release-notes.md
+          cat release-notes.md
+
+      # 同一标签被强推重发时 Release 已存在：改成更新说明，而不是让工作流报错。
+      - name: 创建或更新 Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_FLAGS: ${{ steps.check.outputs.release_flags }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          # RELEASE_FLAGS 只有一个标记（--prerelease 或 --latest），按空格拆成数组；
+          # 为空时用 ${arr[@]+"${arr[@]}"} 展开，避免 set -u 下空数组报错。
+          extra=(${RELEASE_FLAGS:-})
+          flags=(--title "$tag" --notes-file release-notes.md)
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" "${flags[@]}" ${extra[@]+"${extra[@]}"}
+          else
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" "${flags[@]}" ${extra[@]+"${extra[@]}"}
+          fi
+          # 只打印来确认标签与预发布标记写对了。字段名必须是 gh 的真实字段：
+          # prerelease/htmlUrl 都不存在，写错会让这一步"看起来成功"却没校验任何东西。
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName,isPrerelease,url

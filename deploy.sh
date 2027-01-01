@@ -13,6 +13,11 @@ set -euo pipefail  # 遇错即退；未定义变量视为错误；管道任一�
 
 # 无论从哪里调用，都以脚本所在目录作为 Compose 项目根目录。
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+SELF_SCRIPT="${SCRIPT_DIR}/$(basename -- "${BASH_SOURCE[0]}")"
+if [ -n "${LOVE_REPO_DIR:-}" ]; then
+    # 自更新场景下本脚本正从临时副本执行，仓库目录由父进程传进来
+    SCRIPT_DIR="$LOVE_REPO_DIR"
+fi
 cd -- "$SCRIPT_DIR"
 
 # 颜色定义
@@ -30,7 +35,16 @@ AUTO_UPDATE=false
 RENEW_SSL_ONLY=false
 BUILD_ON_SERVER=false
 NO_PULL=false
-for arg in "$@"; do
+# --tag 指定要升级到的版本（如 1.0.5 或 v1.0.5）。不设时 --update 仍跟主干分支。
+# 有了它，源码与镜像才能一起钉在同一版本上——后台"一键升级"就是走这条路径
+# （见 docs/design/UPDATE_CHECK_AND_APPLY_DESIGN.md §8）。
+UPDATE_TAG=""
+UPDATE_TAG_GIVEN=false
+ARGS=("$@")
+index=0
+while [ $index -lt ${#ARGS[@]} ]; do
+    arg="${ARGS[$index]}"
+    index=$((index + 1))
     case "$arg" in
         --update|-u)
             AUTO_UPDATE=true
@@ -44,11 +58,26 @@ for arg in "$@"; do
         --renew-ssl)
             RENEW_SSL_ONLY=true
             ;;
+        --tag)
+            if [ $index -ge ${#ARGS[@]} ]; then
+                echo -e "${RED}❌ 错误：--tag 需要一个版本号参数${NC}"
+                exit 1
+            fi
+            UPDATE_TAG="${ARGS[$index]}"
+            UPDATE_TAG_GIVEN=true
+            index=$((index + 1))
+            ;;
+        --tag=*)
+            UPDATE_TAG="${arg#--tag=}"
+            UPDATE_TAG_GIVEN=true
+            ;;
         --help|-h)
             echo "用法: ./deploy.sh [选项]"
             echo ""
             echo "选项："
             echo "  --update, -u     更新到 GitHub 最新版本后再部署（无需 Git，自动下载源码包）"
+            echo "  --tag <版本>     与 --update 搭配：只同步/拉取该版本（如 1.0.5），"
+            echo "                   并把 IMAGE_TAG 固定为该版本，避免源码与镜像版本错配"
             echo "  --build, -b      在本服务器上构建应用镜像（默认拉取 GHCR 预构建镜像，更快更稳）"
             echo "  --no-pull        不拉取也不构建镜像，用本地已有镜像重建容器（只应用环境变量等配置变更）"
             echo "  --renew-ssl      仅检查并续期 SSL 证书（供 cron 定时任务调用）"
@@ -57,11 +86,60 @@ for arg in "$@"; do
             ;;
         *)
             echo -e "${RED}❌ 未知参数: $arg${NC}"
-            echo "用法: ./deploy.sh [--update|-u] [--build|-b] [--no-pull]"
+            echo "用法: ./deploy.sh [--update|-u] [--tag <版本>] [--build|-b] [--no-pull]"
             exit 1
             ;;
     esac
 done
+
+# 版本号会同时用作 git tag、GHCR 镜像标签和写回 .env.production 的值，因此只允许
+# 在 git ref、docker tag 与 KEY=VALUE 三种语境下都无歧义的字符（拒绝空格、斜杠、
+# 分号、反引号、$、.. 等；也拒绝 semver 的 +build 元数据——它在 docker tag 里根本
+# 不合法，等到拉镜像那步才失败就晚了）。校验放在最前面，任何后续步骤都不用再担心
+# 它的形状。
+if [ "$UPDATE_TAG_GIVEN" = true ] && [ -z "${UPDATE_TAG// /}" ]; then
+    echo -e "${RED}❌ 错误：--tag 后面是空值${NC}"
+    echo "   要跟随主干分支就别用 --tag（直接 ./deploy.sh --update）；要定版就写清楚版本号"
+    exit 1
+fi
+if [ -n "$UPDATE_TAG" ]; then
+    UPDATE_TAG="${UPDATE_TAG#v}"
+    if printf '%s' "$UPDATE_TAG" | grep -Eq '^[0-9][0-9A-Za-z.-]{0,39}$'; then
+        :
+    else
+        echo -e "${RED}❌ 错误：--tag 版本号不合法：$UPDATE_TAG${NC}"
+        echo "   只接受以数字开头、由数字/字母/.- 组成且不超过 40 位的版本号（前缀 v 可省略）"
+        exit 1
+    fi
+    AUTO_UPDATE=true
+fi
+
+# 自更新会把 deploy.sh 自己覆盖掉：bash 是"边读边执行"的，脚本正文被换掉之后继续
+# 按旧偏移读下去，行为不可预期（rsync 是改名替换、旧 inode 还在，反而安全；
+# 无 rsync 时走 `cp -a` 会原地截断重写同一个 inode，就会踩到）。后台一键升级是
+# 无人值守跑这条路径的，所以先把当前脚本复制成临时副本、由副本继续执行——磁盘上
+# 的 deploy.sh 之后怎么被覆盖都无所谓。
+if [ "$AUTO_UPDATE" = true ] && [ -z "${LOVE_DEPLOY_REEXEC:-}" ]; then
+    STAGED_SCRIPT="$(mktemp "${TMPDIR:-/tmp}/love-deploy.XXXXXX" 2>/dev/null || true)"
+    if [ -n "$STAGED_SCRIPT" ] && cp -f -- "$SELF_SCRIPT" "$STAGED_SCRIPT" 2>/dev/null; then
+        LOVE_DEPLOY_REEXEC=1
+        LOVE_REPO_DIR="$SCRIPT_DIR"
+        export LOVE_DEPLOY_REEXEC LOVE_REPO_DIR
+        exec bash "$STAGED_SCRIPT" "$@"
+    fi
+    if [ -n "$STAGED_SCRIPT" ]; then
+        rm -f -- "$STAGED_SCRIPT"
+    fi
+    echo -e "${YELLOW}⚠️  警告：无法复制部署脚本，自更新将就地执行原文件${NC}"
+fi
+
+if [ "${LOVE_DEPLOY_REEXEC:-}" = 1 ]; then
+    # 我们现在正跑在那份临时副本里。就地 unlink 是安全的：bash 通过已经打开的文件
+    # 描述符继续读取，删除目录项不会让它失效（与"原地改写内容"是两回事）。
+    # 放在父进程这边删不掉（exec 之后没有回程），只能由副本自己收尾，否则每次自更新
+    # 都会在 /tmp 里留一份含仓库路径的脚本副本。
+    rm -f -- "${BASH_SOURCE[0]}" 2>/dev/null || true
+fi
 
 echo "🚀 开始部署 Love Journal..."
 
@@ -71,11 +149,49 @@ if [ "$AUTO_UPDATE" = true ]; then
 
     if [ -d ".git" ] && command -v git &> /dev/null; then
         # 方式一：Git（适合从仓库克隆的贡献者/用户）
-        if ! git pull --ff-only; then
-            echo -e "${RED}❌ 错误：Git 更新失败（可能存在本地修改或分支分叉），请处理后再试${NC}"
-            exit 1
+        if [ -n "$UPDATE_TAG" ]; then
+            # 定版升级：切到该版本的 tag（detached HEAD）。仓库里本地改动仅限
+            # 被 gitignore 的用户数据，切换不会覆盖它们。
+            # 必须写全 refs/tags/ 并显式 --detach：本地恰好存在同名分支（比如有人
+            # 建了个叫 v1.0.5 的分支）时，`git checkout v1.0.5` 会检出**分支**而不是
+            # 标签——命令照样成功，源码却是分支内容，而脚本随后仍把 IMAGE_TAG 定成
+            # 1.0.5，等于源码与镜像对不上。
+            git fetch --tags --force
+            if ! git checkout --detach "refs/tags/v$UPDATE_TAG"; then
+                echo -e "${RED}❌ 错误：找不到标签 v$UPDATE_TAG，无法定版更新${NC}"
+                echo "   可用 ./deploy.sh --update 不带 --tag 更新到主干最新版本"
+                exit 1
+            fi
+            echo -e "${GREEN}✅ 代码已定版到 v$UPDATE_TAG${NC}"
+        else
+            # 不带 --tag 的更新必须在分支上进行：一次 --tag 定版会把仓库留在 detached
+            # HEAD，此时 `git pull --ff-only` 没有上游可快进、必然失败，而报错信息
+            # ("There is no tracking information...") 完全指不到真正的原因。
+            if ! git symbolic-ref -q HEAD; then
+                echo "   检测到 detached HEAD（此前 --tag 定版留下的），先切回分支再更新"
+                RECOVER_BRANCH=""
+                for candidate in ${BRANCH:-main master}; do
+                    if git show-ref --verify --quiet "refs/heads/${candidate}"; then
+                        RECOVER_BRANCH="$candidate"
+                        break
+                    fi
+                done
+                if [ -z "$RECOVER_BRANCH" ]; then
+                    echo -e "${RED}❌ 错误：仓库处于 detached HEAD，且本地没有 main/master 分支可回退${NC}"
+                    echo "   请手动 git checkout <分支> 后重试，或继续定版：./deploy.sh --update --tag <版本>"
+                    exit 1
+                fi
+                if ! git checkout "$RECOVER_BRANCH"; then
+                    echo -e "${RED}❌ 错误：切回分支 ${RECOVER_BRANCH} 失败（可能存在本地修改）${NC}"
+                    exit 1
+                fi
+            fi
+            if ! git pull --ff-only; then
+                echo -e "${RED}❌ 错误：Git 更新失败（可能存在本地修改或分支分叉），请处理后再试${NC}"
+                exit 1
+            fi
+            echo -e "${GREEN}✅ 代码已通过 Git 更新到最新版本${NC}"
         fi
-        echo -e "${GREEN}✅ 代码已通过 Git 更新到最新版本${NC}"
     else
         # 方式二：下载源码包（适合未安装 Git 或直接下载发行版的普通用户）
         # GitHub tarball 仅包含源码，不含任何用户数据（.env.production、上传文件、
@@ -121,11 +237,21 @@ if [ "$AUTO_UPDATE" = true ]; then
         TMP_DIR="$(mktemp -d)"
         trap 'rm -rf "$TMP_DIR"' EXIT
 
-        # 下载源码包：默认依次尝试 main / master，可用 BRANCH 指定分支
+        # 下载源码包：指定 --tag 时只取该 tag 的源码（避免源码跑到镜像版本之前）；
+        # 否则按分支取：默认依次尝试 main / master，可用 BRANCH 指定分支
+        SOURCES=()
+        if [ -n "$UPDATE_TAG" ]; then
+            SOURCES=("tag v$UPDATE_TAG|${GIT_REPO_URL%.git}/archive/refs/tags/v${UPDATE_TAG}.tar.gz")
+        else
+            for branch in ${BRANCH:-main master}; do
+                SOURCES+=("branch ${branch}|${GIT_REPO_URL%.git}/archive/refs/heads/${branch}.tar.gz")
+            done
+        fi
         download_ok=false
-        for branch in ${BRANCH:-main master}; do
-            TARBALL_URL="${GIT_REPO_URL%.git}/archive/refs/heads/${branch}.tar.gz"
-            echo "   正在从 GitHub 下载源码包（${branch}）..."
+        for entry in "${SOURCES[@]}"; do
+            SOURCE_LABEL="${entry%%|*}"
+            TARBALL_URL="${entry#*|}"
+            echo "   正在从 GitHub 下载源码包（${SOURCE_LABEL}）..."
             if command -v curl &> /dev/null; then
                 if curl -fsSL --connect-timeout 15 --retry 3 --retry-delay 2 "$TARBALL_URL" -o "$TMP_DIR/loveblog.tar.gz" 2>/dev/null; then
                     download_ok=true
@@ -140,7 +266,11 @@ if [ "$AUTO_UPDATE" = true ]; then
         done
 
         if [ "$download_ok" != "true" ] || [ ! -s "$TMP_DIR/loveblog.tar.gz" ]; then
-            echo -e "${RED}❌ 错误：下载源码包失败，请检查网络连接（或设置 GIT_REPO_URL / BRANCH 使用镜像、fork）${NC}"
+            if [ -n "$UPDATE_TAG" ]; then
+                echo -e "${RED}❌ 错误：下载 v$UPDATE_TAG 源码包失败（该版本可能不存在，或网络不通）${NC}"
+            else
+                echo -e "${RED}❌ 错误：下载源码包失败，请检查网络连接（或设置 GIT_REPO_URL / BRANCH 使用镜像、fork）${NC}"
+            fi
             exit 1
         fi
 
@@ -216,6 +346,15 @@ fi
 # 后续所有 compose 操作都必须经由该变量，否则 cron 续期等路径会漏掉覆写。
 PROD_COMPOSE_FILES="-f docker-compose.prod.yml"
 
+# 服务器本地构建时把源码 VERSION 作为镜像里的 APP_VERSION（compose 的构建参数）。
+# 不能拿 IMAGE_TAG 顶替：它的默认值是 latest，描述的是镜像标签而不是程序版本，
+# 自构建的实例因此只会报告 unknown，后台的"当前版本"与升级提示都失去依据。
+# GHCR 预构建镜像由 docker-publish.yml 用 git tag 注入，不走这条路。
+if [ -f "VERSION" ]; then
+    APP_VERSION_BUILD="$(head -n 1 "VERSION" | tr -d ' \t\r\n')"
+    export APP_VERSION_BUILD
+fi
+
 # 加载环境变量。逐行读取可保留密码中的空格/特殊字符，也不会把值当 shell
 # 命令执行（旧的 export $(... | xargs) 两者都做不到）。
 # 兼容 Windows 编辑器保存的 CRLF 与 UTF-8 BOM。
@@ -243,6 +382,53 @@ while IFS= read -r line || [ -n "$line" ]; do
     fi
     export "$key=$value"
 done < .env.production
+
+# 定版升级：把 IMAGE_TAG 钉成目标版本，让上面同步的源码与要拉的镜像是同一个版本。
+# 必须写回 .env.production：compose 的变量插值读的是这个文件，只 export 到当前
+# shell 在不同 compose 版本下不保证覆盖它。除这一行外文件内容逐行原样保留（口令等
+# 值一字不改），写前先备份以便回滚。
+if [ -n "$UPDATE_TAG" ]; then
+    IMAGE_TAG="$UPDATE_TAG"
+    export IMAGE_TAG
+    ENV_BACKUP=".env.production.bak.$(date +%Y%m%d-%H%M%S)"
+    if cp -p .env.production "$ENV_BACKUP"; then
+        echo "   已备份 .env.production 到 $ENV_BACKUP"
+    else
+        echo -e "${RED}❌ 错误：无法备份 .env.production，中止定版部署${NC}"
+        exit 1
+    fi
+    # 临时文件必须 0600 且与目标同目录（同文件系统才能原子 mv）：这个文件里是数据库
+    # 口令与 JWT 密钥，用默认 umask 重定向出来的 0644 中间态，对同机任何进程都是
+    # 明文可读的凭据。
+    if ! ENV_TMP="$(umask 077; mktemp ".env.production.tmp.XXXXXX" 2>/dev/null)"; then
+        echo -e "${RED}❌ 错误：无法创建临时文件，中止定版部署（未改动 .env.production）${NC}"
+        exit 1
+    fi
+    ENV_OWNER="$(stat -c '%u:%g' .env.production 2>/dev/null || true)"
+    if awk -v tag="$UPDATE_TAG" '
+        BEGIN { found = 0 }
+        /^[[:space:]]*IMAGE_TAG[[:space:]]*=/ {
+            if (!found) { print "IMAGE_TAG=" tag; found = 1 }
+            next
+        }
+        { print }
+        END { if (!found) print "IMAGE_TAG=" tag }
+    ' .env.production > "$ENV_TMP"; then
+        mv -f "$ENV_TMP" .env.production
+        # mv 换的是 inode，属主会变成执行者（定版常由 root 跑）。把原属主还回去，
+        # 否则以普通用户部署的人下次就写不动自己的配置文件了。
+        if [ -n "$ENV_OWNER" ]; then
+            chown "$ENV_OWNER" .env.production 2>/dev/null || true
+        fi
+        chmod 600 .env.production 2>/dev/null || true
+        echo "   已将 IMAGE_TAG 固定为 $UPDATE_TAG"
+    else
+        rm -f -- "$ENV_TMP"
+        echo -e "${RED}❌ 错误：写入 .env.production 失败，已从 $ENV_BACKUP 恢复${NC}"
+        cp -p "$ENV_BACKUP" .env.production
+        exit 1
+    fi
+fi
 
 # 检查必需的环境变量
 REQUIRED_VARS=("POSTGRES_PASSWORD" "REDIS_PASSWORD" "JWT_SECRET_KEY" "COOKIE_VAULT_KEY" "CORS_ORIGINS" "BOOTSTRAP_SETUP_TOKEN" "DOMAIN" "COOKIE_SECURE")

@@ -1799,3 +1799,21 @@ export async function revokeAllLoginDevices() {
   const { data } = await api.delete("/v1/auth/devices");
   return data; // { revoked: number }
 }
+
+// ── System update (检查更新与一键升级) ────────────────────────────────────────
+export async function fetchUpdateState() {
+  const { data } = await api.get("/v1/system/update/state");
+  return data; // { current_version, version_source, updater_available, latest, task, ... }
+}
+
+// 429 时把原始 error 抛出去：调用方需要从 error.response.data.next_check_after_seconds
+// 里读出冷却秒数并给出友好提示，parseError 只负责其余情况。
+export async function checkForUpdates(force = true) {
+  const { data } = await api.post("/v1/system/update/check", { force });
+  return data; // 同 fetchUpdateState 的结构
+}
+
+export async function applySystemUpdate(payload) {
+  const { data } = await api.post("/v1/system/update/apply", payload);
+  return data; // { task_id, state: "queued" }
+}

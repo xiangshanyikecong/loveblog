@@ -99,7 +99,8 @@ const navGroups = computed(() => [
       { to: "/admin", label: t("adminLayout.siteSettings"), exact: true },
       { to: "/admin/accounts", label: t("adminLayout.accounts") },
       { to: "/admin/security", label: t("adminLayout.security") },
-      { to: "/admin/storage", label: t("adminLayout.storage") }
+      { to: "/admin/storage", label: t("adminLayout.storage") },
+      { to: "/admin/update", label: t("adminLayout.update") }
     ]
   },
   {

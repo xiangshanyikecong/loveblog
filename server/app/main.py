@@ -33,6 +33,7 @@ from app.core.config import settings
 from app.core.rate_limit import limiter
 from app.core.security import get_password_hash
 from app.core.startup_checks import validate_schema_contracts, validate_startup_configuration
+from app.core.version import app_version
 from app.db.base import Base
 from app.db.session import SessionLocal, engine, get_db
 from jose import jwt, JWTError
@@ -735,6 +736,19 @@ async def _app_lifespan(_app: FastAPI):
                 logger.exception("Retention cleanup tick failed.")
             await asyncio.sleep(24 * 3600)
 
+    async def update_check_loop() -> None:
+        # Periodic upstream release lookup so the admin panel has an answer
+        # before anyone clicks "check". Best-effort by construction: the service
+        # swallows every network/parse failure into check_status.
+        from app.services.update_check import refresh as refresh_update_cache
+
+        while True:
+            try:
+                await asyncio.to_thread(refresh_update_cache, False)
+            except Exception:
+                logger.exception("Update check tick failed.")
+            await asyncio.sleep(6 * 3600)
+
     background_tasks = [
         asyncio.create_task(auto_backup_loop(), name="auto-backup-scheduler"),
         asyncio.create_task(
@@ -748,6 +762,7 @@ async def _app_lifespan(_app: FastAPI):
         asyncio.create_task(auto_pause_loop(), name="listen-auto-pause"),
         asyncio.create_task(health_monitor_loop(), name="health-monitor"),
         asyncio.create_task(retention_cleanup_loop(), name="retention-cleanup"),
+        asyncio.create_task(update_check_loop(), name="update-check"),
     ]
     logger.info(
         "Started notification scheduler (interval=%ss, days_ahead=%s)",
@@ -843,6 +858,8 @@ def create_app() -> FastAPI:
         redoc_url="/redoc" if docs_enabled else None,
         openapi_url="/openapi.json" if docs_enabled else None,
         lifespan=_app_lifespan,
+        # Shown in the dev-only interactive docs; production keeps them off.
+        version=app_version(),
     )
 
     # Configure rate limiter: one shared instance drives both the global

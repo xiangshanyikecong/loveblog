@@ -7,9 +7,10 @@
 3. [详细步骤](#详细步骤)
 4. [SSL/HTTPS 配置](#sslhttps-配置)
 5. [备份与恢复](#备份与恢复)
-6. [监控与维护](#监控与维护)
-7. [推送通知（可选）](#推送通知可选)
-8. [常见问题](#常见问题)
+6. [版本升级（检查更新与一键升级）](#版本升级检查更新与一键升级)
+7. [监控与维护](#监控与维护)
+8. [推送通知（可选）](#推送通知可选)
+9. [常见问题](#常见问题)
 
 ---
 
@@ -352,6 +353,97 @@ cat backup_20240101.sql | docker-compose -f docker-compose.prod.yml exec -T post
 # 恢复上传文件
 tar -xzf uploads_backup_20240101.tar.gz -C server/
 ```
+
+---
+
+## 版本升级（检查更新与一键升级）
+
+管理后台多了一个「系统更新」页（`/admin/update`）：显示当前版本、上游最新版本与更新说明，
+可选择一键升级或只重建容器。设计取舍见
+[docs/design/UPDATE_CHECK_AND_APPLY_DESIGN.md](docs/design/UPDATE_CHECK_AND_APPLY_DESIGN.md)。
+
+### 检查更新（默认开启，不需要额外服务）
+
+- 版本来源是 GitHub Releases API。结果缓存 6 小时；手动点「检查更新」的最小间隔 5 分钟，
+  超频会在页面上倒计时。上游访问不通时保留上一次结果并显示「无法获取版本信息」，
+  不会把已知的版本抹掉。
+- 内网部署或不想外网访问：在 `.env.production` 里设 `UPDATE_CHECK_ENABLED=false`。
+- 私有仓库，或匿名限流（60 次/小时/IP）不够用：填 `UPDATE_GITHUB_TOKEN`，
+  用一个只读的 fine-grained token（只需 Contents: Read-only）。
+- 页面显示「当前版本未知」是正常的：只有由 GitHub Actions 按 `v*` 标签构建的镜像才带版本号，
+  服务器本地构建（`./deploy.sh --build`）或 `IMAGE_TAG=latest` 时装的是 `latest`，无法判定新旧。
+- 前提：上游得先有 Release。推送 `v*` 标签时 `.github/workflows/release.yml` 会自动创建
+  Release（说明取自 `CHANGELOG.md` 对应小节）；标签必须与 `VERSION` 文件一致，否则该工作流会失败。
+
+### 不用一键升级时（默认，最保守）
+
+页面上会给出可以直接复制的命令，在服务器上执行即可：
+
+```bash
+# 定版升级：源码与镜像一起钉到同一版本，并把 IMAGE_TAG 写回 .env.production
+./deploy.sh --update --tag 1.0.5
+
+# 不带 --tag 则跟主干分支（源码可能比镜像新，版本判定会继续失真，不建议长期使用）
+./deploy.sh --update
+```
+
+### 启用一键升级（需要多跑一个特权 sidecar）
+
+后端容器是无特权、根文件系统只读的，本身无法重启自己的容器，所以升级动作交给一个独立的
+updater 容器执行：
+
+```bash
+# 1. 构建并启动 updater（自动探测主栈网络；缺 UPDATER_TOKEN 时生成一个并写入
+#    .env.production，同时把 UPDATER_BASE_URL 设为 http://love-updater:8090）
+./tools/updater/run.sh install
+
+# 2. 让后端读到这两个变量（会重建 backend 容器）
+./deploy.sh
+
+# 其余常用命令
+./tools/updater/run.sh status   # sidecar 自身状态与日志
+./tools/updater/run.sh logs     # 持续跟踪 sidecar 自身日志
+./tools/updater/run.sh tasklog <task_id>   # 某次部署的真实输出（deploy.sh 的 stdout）
+./tools/updater/run.sh token    # 查看当前令牌（仅本机排障）
+./tools/updater/run.sh down     # 停用（状态卷保留）
+```
+
+注意 `status` / `logs` 看的是 updater 容器自己的日志（收请求、起进程、写状态），
+`deploy.sh` 的输出被重定向进状态卷里的 `/state/<task_id>.log`，要用 `tasklog` 或后台
+「系统更新」页的任务面板看部署进度——只看容器日志会误以为"什么都没发生"。
+
+之后在「系统更新」页点「立即升级」，需要再验证一次身份：已启用两步验证就填动态码或恢复码，
+否则填账号口令。升级期间页面会持续轮询（后端必然会被重启），完成后给出提示与日志尾部。
+
+安全边界（改动这些之前请先读设计文档）：
+
+- updater 属于独立 compose 项目 `love-updater`，不在主栈里：主栈部署用 `--remove-orphans`，
+  若它属于主栈，升级过程中会被自己删掉。
+- 它挂载 `/var/run/docker.sock`（等价宿主机 root），因此**不发布任何宿主端口**，只在
+  `love-network` 内网可达；调用方必须带 Bearer 令牌，服务端做常量时间比较，令牌短于 16 位时
+  updater 直接拒绝启动。
+- 只接受 `apply`（定版升级）与 `redeploy`（只重建容器）两种动作，命令是固定 argv，不经过 shell
+  拼接；目标版本必须等于服务端自己从 GitHub 取到的那个版本，且匹配
+  `^[0-9][0-9A-Za-z.-]{0,39}$`（不含 `+`：Docker 镜像标签不接受 semver build 元数据，
+  `1.0.5+build.9` 这类版本号一律当非法处理），客户端传什么都不可能被当命令执行。
+- 同一时刻只允许一个升级任务（Redis 单飞锁，2 小时自动过期）。审计日志 `system.update.apply`
+  记的是**请求侧**：谁在什么时候请求了哪个版本、二次验证是否通过、请求被接受还是被拒（含被拒
+  原因），失败也写；部署本身的成功/失败不另写审计记录，它的唯一权威记录是 updater 状态文件与
+  `tasklog` 里那份 `deploy.sh` 输出（后端在升级过程中会被重启，无法保证自己有机会写终态）。
+- 任务状态优先存 Redis；Redis 不可用时回退到后端进程内存，那份回退记录**撑不过后端重启**，
+  而一键升级必然重启后端——所以站点没起 Redis 时，升级期间刷新页面可能显示"任务记录已丢失"
+  而不是进度，此时用 `run.sh tasklog <task_id>` 看真实进度，别以为任务被中断了。
+- 想停用：`./tools/updater/run.sh down`，或把 `UPDATER_BASE_URL` 清空后再 `./deploy.sh`，
+  页面会退回「只显示手动命令」的形态。
+
+### 排障
+
+| 现象 | 处理 |
+| --- | --- |
+| 页面提示未配置升级器 | `UPDATER_BASE_URL` 为空，或改完配置没重跑 `./deploy.sh`（后端读的是启动时的环境） |
+| 提示无法连接升级器 | `./tools/updater/run.sh status`；run.sh 默认实测主栈网络名（`docker network ls --filter name=love-network`）与主栈 compose 项目名（读 `love-backend-prod` 的 `com.docker.compose.project` 标签，容器不在时退化为网络名去后缀 / 仓库目录名）。主栈跑在别的目录或项目名下时显式覆盖：`LOVE_NETWORK=<网络名> MAIN_COMPOSE_PROJECT=<项目名> ./tools/updater/run.sh up`；网络不存在时先 `./deploy.sh` 拉起主栈，再 `./tools/updater/run.sh up` |
+| 任务长时间停在 running | 「已中断」不是超时自动判的，两条路径都不看最后一次输出时间：① sidecar 自己重启时，启动对账会**立刻**把状态卷里遗留的 running 改判已中断，没有 30 分钟门槛；② sidecar 不再返回该任务记录（可能重启过，也可能状态卷被清空或换过卷）且距任务开始超过 30 分钟，后端才改判已中断。只要 sidecar 仍回答 running，页面就一直是进行中，部署进程也不会被自动终止。所以先看后台任务面板的日志尾部与 `task_id`，再用 `./tools/updater/run.sh tasklog <task_id>` 读那次部署的真实输出（`deploy.sh` 的 stdout 在状态卷 `/state/<task_id>.log` 里，不在容器日志里）；`status`（最近 20 行）与 `logs`（持续跟踪）只反映 sidecar 自己有没有在收请求、起进程、写状态。手写 compose 命令必须在仓库目录带上 updater 自己的文件，否则会读到主栈：`docker compose -p love-updater --env-file .env.production -f docker-compose.updater.yml exec updater cat /state/<task_id>.log` |
+| 升级失败（退出码非 0） | 页面日志尾部就是 `deploy.sh` 的输出；定版部署前会备份 `.env.production.bak.<时间戳>`，把 `IMAGE_TAG` 改回旧值后 `./deploy.sh --no-pull` 即可回到旧镜像 |
 
 ---
 
@@ -802,10 +894,15 @@ sudo zypper refresh && sudo zypper update -y
 # Arch Linux
 sudo pacman -Syu --noconfirm
 
-# 更新 Docker 镜像
+# 更新应用（推荐：定版升级，源码与镜像同一版本，见「版本升级」一节）
+./deploy.sh --update --tag 1.0.5
+
+# 只换镜像、不动源码时的等价命令
 docker-compose --env-file .env.production -f docker-compose.prod.yml pull
 docker-compose --env-file .env.production -f docker-compose.prod.yml up -d
 ```
+
+应用自身的新版本可以在管理后台「系统更新」页查看（需要已登录），该页也会给出上面这条命令。
 
 ### 3. 限制 API 文档访问
 编辑 `nginx/conf.d/love-journal.conf`，添加 IP 白名单：

@@ -331,6 +331,19 @@ RUNTIME_FILES=(
     "nginx/snippets/security-headers.conf"
 )
 
+# 一键升级 sidecar（可选功能，见部署指南「版本升级」一节）。不并入 RUNTIME_FILES：
+# 不含该功能的旧分支源码包里没有这些文件，主栈安装不该因此失败（与
+# docker-compose.legacy-docker.yml 同样的处理）；RUNTIME_FILES 校验的是必需文件。
+UPDATER_FILES=(
+    "docker-compose.updater.yml"
+    "tools/updater/run.sh"
+    "tools/updater/entrypoint.sh"
+    "tools/updater/updater.py"
+    "tools/updater/Dockerfile"
+)
+# 可选诊断脚本：updater 镜像只 COPY updater.py，缺它不影响构建与升级
+UPDATER_OPTIONAL_FILES=("tools/updater/selfcheck.py")
+
 have_local_runtime_files() {
     local f
     for f in "${RUNTIME_FILES[@]}"; do
@@ -371,6 +384,25 @@ else
         cp -f "$SRC_DIR/docker-compose.legacy-docker.yml" "$INSTALL_DIR/"
     fi
     chmod +x "$INSTALL_DIR/deploy.sh"
+
+    # 一键升级 sidecar：源码包里有就一并分发，重复执行本脚本即可为旧安装补齐
+    # （cp -f 只覆盖这些仓库源码，不触碰 .env.production 与任何用户数据）。
+    if [ -f "$SRC_DIR/docker-compose.updater.yml" ] && [ -f "$SRC_DIR/tools/updater/run.sh" ]; then
+        mkdir -p "$INSTALL_DIR/tools/updater"
+        for f in "${UPDATER_FILES[@]}"; do
+            cp -f "$SRC_DIR/$f" "$INSTALL_DIR/$f"
+        done
+        for f in "${UPDATER_OPTIONAL_FILES[@]}"; do
+            if [ -f "$SRC_DIR/$f" ]; then
+                cp -f "$SRC_DIR/$f" "$INSTALL_DIR/$f"
+            fi
+        done
+        # 与 deploy.sh 一致补上可执行位（源码包里的权限位不一定带 x）
+        chmod +x "$INSTALL_DIR/tools/updater/run.sh"
+    else
+        echo -e "${YELLOW}⚠️  源码包不含一键升级文件（tools/updater/、docker-compose.updater.yml），已跳过${NC}"
+        echo "   主栈不受影响；要启用后台「一键升级」请改用包含该功能的分支（BRANCH=<分支>）"
+    fi
 fi
 cd "$INSTALL_DIR"
 echo -e "${GREEN}✅ 运行文件已就绪：$INSTALL_DIR${NC}"

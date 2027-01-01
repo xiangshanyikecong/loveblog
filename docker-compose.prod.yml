@@ -100,6 +100,14 @@ services:
     build:
       context: ./server
       dockerfile: Dockerfile
+      args:
+        # 本地构建时把源码 VERSION 烤进镜像作为版本号（deploy.sh 读取 VERSION 后
+        # 导出 APP_VERSION_BUILD）。不要直接用 IMAGE_TAG：它默认是 latest、描述的是
+        # 镜像标签，自构建的实例因此只会报告 unknown。GHCR 预构建镜像由
+        # docker-publish.yml 用 git tag 注入，因此不要在下面的 environment 里
+        # 再传 APP_VERSION：compose 的 ${APP_VERSION:-} 会用空串覆盖镜像内已烘焙
+        # 的值，把"知道自己是 1.0.5"变成"unknown"。
+        APP_VERSION: ${APP_VERSION_BUILD:-${IMAGE_TAG:-unknown}}
     image: ghcr.io/xiangshanyikecong/loveblog-backend:${IMAGE_TAG:-latest}
     container_name: love-backend-prod
     restart: always
@@ -167,6 +175,21 @@ services:
       WEB_PUSH_SUBJECT: ${WEB_PUSH_SUBJECT:-mailto:noreply@example.com}
       FCM_PUSH_ENABLED: ${FCM_PUSH_ENABLED:-false}
       FCM_SERVICE_ACCOUNT_JSON: ${FCM_SERVICE_ACCOUNT_JSON:-}
+      # 检查更新与一键升级（docs/design/UPDATE_CHECK_AND_APPLY_DESIGN.md）。
+      # 版本检查只是拉一次 GitHub Releases，失败不影响任何功能；
+      # UPDATER_BASE_URL 为空时后台只显示手动命令，不显示升级按钮。
+      UPDATE_CHECK_ENABLED: ${UPDATE_CHECK_ENABLED:-true}
+      UPDATE_REPO_SLUG: ${UPDATE_REPO_SLUG:-xiangshanyikecong/loveblog}
+      # 自建 GitHub API 镜像 / 企业版地址时覆盖；留空回落到 api.github.com。
+      UPDATE_GITHUB_API_BASE: ${UPDATE_GITHUB_API_BASE:-}
+      UPDATE_GITHUB_TOKEN: ${UPDATE_GITHUB_TOKEN:-}
+      UPDATE_INCLUDE_PRERELEASES: ${UPDATE_INCLUDE_PRERELEASES:-true}
+      UPDATE_CHECK_CACHE_TTL_SECONDS: ${UPDATE_CHECK_CACHE_TTL_SECONDS:-21600}
+      UPDATE_CHECK_MIN_INTERVAL_SECONDS: ${UPDATE_CHECK_MIN_INTERVAL_SECONDS:-300}
+      UPDATE_CHECK_TIMEOUT_SECONDS: ${UPDATE_CHECK_TIMEOUT_SECONDS:-8}
+      UPDATER_BASE_URL: ${UPDATER_BASE_URL:-}
+      UPDATER_TOKEN: ${UPDATER_TOKEN:-}
+      UPDATER_TIMEOUT_SECONDS: ${UPDATER_TIMEOUT_SECONDS:-10}
     volumes:
       - ./server/uploads:/app/uploads  # 持久化上传文件
       - ./server/backups:/app/backups  # 持久化备份文件
