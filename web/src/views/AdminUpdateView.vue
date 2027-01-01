@@ -293,6 +293,9 @@ const factorError = ref("");
 
 // 202 之后后端可能当场被重启，state 里短时间取不到任务，用本地快照把任务卡片撑住。
 const localTask = ref(null);
+// 确认框弹出那一刻的目标版本快照：表单打开期间用户仍可点「检查更新」，
+// latest 会跟着变，提交必须按用户真正确认过的那个版本发出去。
+const pendingTarget = ref("");
 
 let pollTimer = null;
 let cooldownTimer = null;
@@ -302,8 +305,25 @@ let firstFailureAt = 0;
 let unmounted = false;
 
 // ── 派生数据 ────────────────────────────────────────────────────────────────
+// 一条 state 响应可能是在提交新任务之前发出、却在提交响应之后才返回的，它讲的是上一个
+// 任务（服务端只保留一条任务记录）。所以 task_id 对不上的响应没有资格判定本地任务，
+// 否则旧任务的终态会把新任务的轮询提前结束，页面还停在旧任务上。
+// 展示与轮询判定必须用同一个选择结果，这里一次性给出：current 是要处理的任务，
+// serverIsTracked 表示服务端确实在讲这个任务（可以拿它覆盖本地快照）。
+function matchTrackedTask(payload) {
+  const serverTask = payload?.task ?? null;
+  const local = localTask.value;
+  if (!serverTask) return { current: local, serverIsTracked: false };
+  if (!local) return { current: serverTask, serverIsTracked: true };
+  const serverId = String(serverTask.task_id || "");
+  const localId = String(local.task_id || "");
+  // 任一侧缺 task_id 时无从比对（apply 响应一定带 task_id，这里只是兜底），按同一任务处理。
+  if (serverId && localId && serverId !== localId) return { current: local, serverIsTracked: false };
+  return { current: serverTask, serverIsTracked: true };
+}
+
 const latest = computed(() => state.value?.latest ?? null);
-const task = computed(() => state.value?.task ?? localTask.value);
+const task = computed(() => matchTrackedTask(state.value).current);
 const taskIsRunning = computed(() => RUNNING_STATES.has(task.value?.state));
 const updaterAvailable = computed(() => state.value?.updater_available === true);
 const updateAvailable = computed(() => state.value?.update_available === true);
@@ -537,22 +557,30 @@ function scheduleRetry() {
 
 // 返回 true 表示任务已经可以定论（成功 / 失败），不必再轮询。
 function resolveTaskOutcome(payload) {
-  const serverTask = payload?.task ?? null;
-  if (serverTask && localTask.value && serverTask.task_id && serverTask.task_id === localTask.value.task_id) {
-    localTask.value = null;
-  }
-  const current = serverTask ?? localTask.value;
+  const { current, serverIsTracked } = matchTrackedTask(payload);
+  // 服务端讲的就是这个任务时让服务端记录接管：它带最终状态与退出码，本地快照该退场了。
+  if (serverIsTracked) localTask.value = null;
   if (!current) return true;
 
-  // 后端被重启后，Redis 之外的兜底路径可能取不回任务记录；
-  // 版本已经等于目标版本就是最硬的成功证据。
+  // 后端重启完了不等于 deploy.sh 跑完了：此时服务端任务可能仍是 running，要优先等它进
+  // 终态，才拿得到退出码，也不会让本地任务一直挂在执行中把按钮锁死。只有服务端确实没有
+  // 这条任务记录（被重启等方式丢掉）时，"版本已等于目标版本"才当最硬的成功证据兜底。
   const version = String(payload?.current_version || "");
   if (
+    !serverIsTracked &&
     version &&
     current.target_version &&
     version === current.target_version &&
-    (current.state === "running" || current.state === "queued")
+    RUNNING_STATES.has(current.state)
   ) {
+    // 兜底判定也必须结束本地任务，否则 taskIsRunning 永远为真，升级/重建按钮只能靠刷新页面解开。
+    localTask.value = {
+      ...current,
+      state: "succeeded",
+      exit_code: null,
+      message: "",
+      updated_at: new Date().toISOString(),
+    };
     completedNotice.value = t("adminUpdate.doneByVersion", { version: current.target_version });
     return true;
   }
@@ -675,11 +703,20 @@ async function onCheck() {
 // ── 升级 / 重建 ─────────────────────────────────────────────────────────────
 async function startAction(action) {
   actionError.value = "";
+  // 目标版本在这里一次性定格：确认框与二次验证表单都可能被拉长，期间用户点「检查更新」
+  // 会让 latest 变成别的版本，绝不能把没确认过的版本提交上去。
+  const target = action === "apply" ? String(latest.value?.version || "") : "";
+  if (action === "apply" && !target) {
+    actionError.value = t("adminUpdate.errNoReleaseInfo");
+    return;
+  }
+  pendingTarget.value = target;
   const message =
     action === "redeploy"
       ? t("adminUpdate.confirmRedeploy")
-      : t("adminUpdate.confirmApply", { version: latest.value?.version || "" });
+      : t("adminUpdate.confirmApply", { version: target });
   if (!(await confirmDialog(message, { danger: true, confirmText: t("adminUpdate.confirmRun") }))) {
+    pendingTarget.value = "";
     return;
   }
   factor.action = action;
@@ -694,6 +731,7 @@ function closeFactor() {
   factor.open = false;
   factor.value = "";
   factorError.value = "";
+  pendingTarget.value = "";
 }
 
 function cancelFactor() {
@@ -701,12 +739,15 @@ function cancelFactor() {
   closeFactor();
 }
 
-function describeApplyError(error) {
+function applyErrorCode(error) {
   const detail = error?.response?.data?.detail;
-  const code =
-    detail && typeof detail === "object" ? String(detail.code || "") : String(detail || "");
-  const key = APPLY_ERROR_KEYS[code];
+  return detail && typeof detail === "object" ? String(detail.code || "") : String(detail || "");
+}
+
+function describeApplyError(error) {
+  const key = APPLY_ERROR_KEYS[applyErrorCode(error)];
   if (key) return t(`adminUpdate.${key}`);
+  const detail = error?.response?.data?.detail;
   if (detail && typeof detail === "object" && detail.message) return String(detail.message);
   return parseError(error);
 }
@@ -720,11 +761,17 @@ async function submitFactor() {
         : t("adminUpdate.factorNeedPassword");
     return;
   }
+  const action = factor.action;
+  // 只提交确认那一刻定格的快照版本；服务端若已换了最新版本，会按它自己的比对结果拒绝。
+  const target = action === "apply" ? pendingTarget.value : "";
+  if (action === "apply" && !target) {
+    factorError.value = t("adminUpdate.errNoReleaseInfo");
+    return;
+  }
   submitting.value = true;
   actionError.value = "";
-  const action = factor.action;
   const payload = { action };
-  if (action === "apply") payload.target_version = latest.value?.version || "";
+  if (action === "apply") payload.target_version = target;
   if (secondFactor.value === "totp") payload.totp = value;
   else payload.password = value;
 
@@ -750,7 +797,14 @@ async function submitFactor() {
     ensurePolling();
     loadState({ silent: true });
   } catch (error) {
-    factorError.value = describeApplyError(error);
+    if (action === "apply" && applyErrorCode(error) === "invalid_target") {
+      // 目标版本被服务端换掉了：把界面重新对齐到服务端缓存的最新版本，让用户重新确认。
+      closeFactor();
+      actionError.value = t("adminUpdate.errTargetChanged");
+      loadState({ silent: true });
+    } else {
+      factorError.value = describeApplyError(error);
+    }
   } finally {
     submitting.value = false;
   }

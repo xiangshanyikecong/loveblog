@@ -1782,6 +1782,7 @@
     "errSecondFactorRequired": "这次操作需要二次验证，请填写动态码或密码。",
     "errSecondFactorInvalid": "二次验证没有通过，请确认动态码或密码后重试。",
     "errInvalidTarget": "目标版本没有被服务端接受，请先重新检查更新。",
+    "errTargetChanged": "可升级的目标版本已经变化，这次操作没有执行，请重新确认后再试。",
     "errNoReleaseInfo": "还没有获取到上游版本信息，请先点「检查更新」。",
     "errUpdateInProgress": "已经有升级任务在执行，请等它结束。",
     "errUpdaterNotConfigured": "服务器上没有部署 updater 容器，无法一键升级。",

@@ -2304,6 +2304,7 @@
     "errSecondFactorRequired": "This action requires second-factor verification; enter the code or password.",
     "errSecondFactorInvalid": "Second-factor verification failed. Check the code or password and try again.",
     "errInvalidTarget": "The server rejected the target version. Check for updates again first.",
+    "errTargetChanged": "The target version changed, so nothing was run. Please confirm again and retry.",
     "errNoReleaseInfo": "No upstream version information is cached yet. Run Check for updates first.",
     "errUpdateInProgress": "An update task is already running; wait for it to finish.",
     "errUpdaterNotConfigured": "No updater container is deployed, so one-click upgrade is unavailable.",
