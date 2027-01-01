@@ -92,4 +92,6 @@ jobs:
           else
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" "${flags[@]}" ${extra[@]+"${extra[@]}"}
           fi
-          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName,prerelease,htmlUrl
+          # 只打印来确认标签与预发布标记写对了。字段名必须是 gh 的真实字段：
+          # prerelease/htmlUrl 都不存在，写错会让这一步"看起来成功"却没校验任何东西。
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName,isPrerelease,url
