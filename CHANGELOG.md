@@ -7,8 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.5] - 2027-01-01
+
 ### Added
 
+- 检查更新与后台一键升级（服务端 + Web 部署实例）：后台新增「系统更新」页，接口为
+  `/v1/system/update/state|check|apply`。当前版本取自 `APP_VERSION`（构建期注入），
+  回落到仓库 `VERSION`；上游版本取自 GitHub Releases（默认 6 小时缓存、强制检查最小
+  间隔 300 秒、外联失败时沿用上次结果并标注 stale），`UPDATE_CHECK_ENABLED=false`
+  可完全关闭外联。`/health` 仍不含版本信息，避免匿名泄露
+- 升级执行侧独立 compose 项目 `love-updater`（`tools/updater/`）：后端容器无特权且
+  rootfs 只读，因此升级动作交给它执行——动作只有 apply/redeploy 两种、版本号先过
+  白名单校验再拼进固定 argv、Bearer 令牌常量时间比较、单飞锁、全程审计日志；
+  任务 fork 后立即返回 202，状态存 Redis 以扛住后端自身被重启，重启遗留的 running
+  记录会被改判 aborted
+- `deploy.sh --update --tag <版本>`：源码切到 `v<版本>` 标签，并把 `IMAGE_TAG` 固定为
+  同一版本（写回 `.env.production` 前先备份），消除「源码跟主干、镜像跟 latest」的
+  版本错配；版本号不合法时在任何动作之前即退出
+- `.github/workflows/release.yml`：在 `v*` 标签上校验标签与 `VERSION` 一致，并以
+  `CHANGELOG.md` 对应小节创建 GitHub Release（含 `-` 的预发布标签自动 `--prerelease`）；
+  `docker-publish.yml` 通过构建参数 `APP_VERSION` 把版本号注入镜像
+- 回归门槛：后端新增 24 项用例覆盖鉴权、限频与目标版本比对；`tools/updater/selfcheck.py`
+  38 项自检无需 docker 即可运行（argv 白名单、越权请求 401 且不留下任务记录、
+  并发 409、启动守卫）
+- 部署文档新增「版本升级（检查更新与一键升级）」章节，含手动升级路径、sidecar 启用
+  步骤、安全边界与排障对照表
 - 小屋·见面计划（`/v1/cottage/meetups`）：下次见面倒计时、机票/车次行程段记录、
   一键添加接站提醒，并可关联心愿单作为「见面愿望清单」；同步纳入 v6 备份导出/恢复
 - 时区感知与勿扰时段：用户可设置 IANA 时区与本地勿扰窗口

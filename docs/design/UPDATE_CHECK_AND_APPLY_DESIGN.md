@@ -8,12 +8,16 @@
 
 版本号目前散落四处且互相不一致，且没有任何一处被"消费"：
 
-| 位置 | 当前值 | 是否被读取 |
+| 位置 | 设计时取值 | 是否被读取 |
 | --- | --- | --- |
 | `VERSION`（根） | `1.0.4-beta.5` | 否，全仓无引用 |
 | `web/package.json:3` | `1.0.4-beta.4` | 仅 npm 元数据 |
 | `README.md:7` | `1.0.4-beta.4` | 文档文本 |
 | `Android/app/build.gradle.kts:20-21` | `1.0.0` / `1` | 仅 `BuildConfig` |
+
+> 上表是本设计动工时的快照。四处漂移已由 §8 收口：`VERSION` 是唯一权威来源，
+> `web/package.json` 随发布对齐，`README.md` 中的版本文本已删除，Android 端仍按
+> 自身 `versionName` 节奏走（本功能不覆盖客户端）。
 
 其它事实：
 
