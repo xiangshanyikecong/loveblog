@@ -70,6 +70,12 @@ VERSION_RE = re.compile(r"^[0-9][0-9A-Za-z.-]{0,39}$")
 
 _STATE_LOCK = threading.Lock()
 _ACTIVE: dict | None = None
+# 终态但写不进状态卷的任务：按 task_id 保留一份可查的终态并周期性重试落盘。
+# 只留终态、按 id 建索引，是为了让"部署已结束却永远显示 running"不再需要重启容器
+# 才能恢复（重启对账会把遗留 running 改判 aborted，但那是下一次启动才发生的事）。
+_PENDING_TERMINAL: dict[str, dict] = {}
+PENDING_RETRY_SECONDS = 15
+PENDING_RETRY_LIMIT = 40
 
 
 class Rejected(Exception):
@@ -109,6 +115,13 @@ def _write_state(record: dict) -> None:
 
 
 def _read_state(task_id: str) -> dict | None:
+    # 终态写不进盘时（只读卷、磁盘满）进程内仍留一份：磁盘上那份要么根本没落成，
+    # 要么还停在 running。让进程内的终态说话，并借每次读取再试一次持久化——管理员
+    # 刷新后台页面就是在帮忙重试，不必重启容器把遗留记录改判成 aborted。
+    pending = _PENDING_TERMINAL.get(task_id)
+    if pending is not None:
+        _flush_pending(task_id)
+        return dict(pending)
     path = _state_path(task_id)
     try:
         if not path.is_file():
@@ -117,6 +130,56 @@ def _read_state(task_id: str) -> dict | None:
     except (OSError, ValueError):
         return None
     return payload if isinstance(payload, dict) else None
+
+
+def _flush_pending(task_id: str) -> None:
+    """Re-persist a terminal record the state volume previously refused (no-op if none)."""
+    if task_id not in _PENDING_TERMINAL:
+        return
+    with _STATE_LOCK:
+        record = _PENDING_TERMINAL.get(task_id)
+        if record is None:
+            return
+        try:
+            _write_state(record)
+        except OSError:
+            return
+        _PENDING_TERMINAL.pop(task_id, None)
+
+
+def _remember_terminal(record: dict) -> None:
+    """Persist the terminal record, keeping it queryable in memory when that fails.
+
+    The single-flight slot is already free at this point, so a failed write must not
+    turn into "the panel says running forever": the reader path answers from
+    ``_PENDING_TERMINAL`` and a bounded retry thread keeps trying the volume.
+    """
+    task_id = record["task_id"]
+    try:
+        _write_state(record)
+    except OSError as exc:
+        _PENDING_TERMINAL[task_id] = dict(record)
+        print(f"terminal state write failed for {task_id}: {exc!r}\n", end="", flush=True)
+        _schedule_terminal_retry(task_id)
+        return
+    _PENDING_TERMINAL.pop(task_id, None)
+
+
+def _schedule_terminal_retry(task_id: str) -> None:
+    """Bounded backoff — a read-only/full/busy volume normally recovers on its own."""
+
+    def _worker() -> None:
+        for _attempt in range(PENDING_RETRY_LIMIT):
+            time.sleep(PENDING_RETRY_SECONDS)
+            if task_id not in _PENDING_TERMINAL:
+                return
+            _flush_pending(task_id)
+            if task_id not in _PENDING_TERMINAL:
+                print(f"terminal state persisted for {task_id} after retry\n", end="", flush=True)
+                return
+        print(f"giving up persisting terminal state for {task_id}\n", end="", flush=True)
+
+    threading.Thread(target=_worker, daemon=True).start()
 
 
 def _tail(task_id: str) -> list[str]:
@@ -186,12 +249,9 @@ def _monitor(proc: subprocess.Popen, record: dict) -> None:
         # in between the two.
         if _ACTIVE and _ACTIVE.get("task_id") == task_id:
             _ACTIVE = None
-        try:
-            _write_state(record)
-        except OSError as exc:
-            # The slot is already free; a reader will fall back to the in-process
-            # record. Never let a failed write kill the thread before that cleanup.
-            print(f"terminal state write failed for {task_id}: {exc!r}\n", end="", flush=True)
+        # Never let a failed write kill the thread before that cleanup; the terminal
+        # record itself stays queryable (see _remember_terminal) if the volume is down.
+        _remember_terminal(record)
 
 
 def _start(task_id: str, action: str, target_version: str) -> dict:
@@ -205,6 +265,9 @@ def _start(task_id: str, action: str, target_version: str) -> dict:
     with _STATE_LOCK:
         if _ACTIVE is not None:
             raise Rejected(409, "a task is already running")
+        # A reused task id must not inherit an earlier run's in-memory terminal state,
+        # otherwise the fresh "running" record would be answered with the old result.
+        _PENDING_TERMINAL.pop(task_id, None)
         record = {
             "task_id": task_id,
             "action": action,
@@ -245,7 +308,10 @@ def _start(task_id: str, action: str, target_version: str) -> dict:
     except OSError as exc:
         with _STATE_LOCK:
             record.update({"state": "failed", "updated_at": _now_iso(), "message": str(exc)[:500]})
-            _write_state(record)
+            # Same rule as the monitor: a state volume that refuses writes must not
+            # abort the cleanup below, or the single-flight slot stays occupied
+            # forever and every later request answers 409 while nothing runs.
+            _remember_terminal(record)
             if _ACTIVE and _ACTIVE.get("task_id") == task_id:
                 _ACTIVE = None
         raise Rejected(500, f"failed to start deploy: {exc}") from exc

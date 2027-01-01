@@ -26,7 +26,8 @@
 4. 启动守卫：令牌过短、REPO_DIR 里没有 deploy.sh 时拒绝启动。
 5. 重启对账：上次遗留的 running 记录会被改判 aborted（否则后台会永远显示"进行中"）。
 6. 端到端（有 bash 才跑）：用桩 deploy.sh 走一遍 fork → 日志 → 终态。
-7. 状态卷抖动：写状态失败不能弄死监控线程——它是唯一会归还单飞位的地方。
+7. 状态卷抖动：写状态失败不能弄死监控线程（它是唯一会归还单飞位的地方），终态写不进
+   盘时也要按 task_id 可查并在卷恢复后自动补写。
 
 用法（仓库根目录）：
     python tools/updater/selfcheck.py
@@ -503,6 +504,103 @@ def test_monitor_survives_state_write_error(workspace: Path) -> None:
     updater._ACTIVE = None
 
 
+def test_terminal_write_failure_keeps_state(workspace: Path) -> None:
+    """终态写不进状态卷时，任务必须仍可查、并在卷恢复后自动补写。
+
+    此时单飞位已经释放，但磁盘上那条记录还停在 running：后台会一直显示「进行中」，
+    管理员既不能再升级也不能重建，只能重启 sidecar 等下一次启动对账把它改判 aborted。
+    所以写失败的终态要留在进程内按 task_id 可查，并安排重试落盘（每次读取顺带再试一次）。
+    """
+    print("[6c] 终态写失败仍可查询并自动补写")
+    updater.REPO_DIR = make_stub_repo(workspace / "repo-terminalfail")
+    state = workspace / "state-terminalfail"
+    state.mkdir(parents=True, exist_ok=True)
+    updater.STATE_DIR = state
+    updater._ACTIVE = None
+    updater._PENDING_TERMINAL.clear()
+
+    task_id = "upd-20270101-150000-ffffff"
+    record = {
+        "task_id": task_id,
+        "action": "redeploy",
+        "target_version": "",
+        "state": "running",
+        "started_at": time.time(),
+        "started_at_iso": updater._now_iso(),
+        "updated_at": updater._now_iso(),
+        "exit_code": None,
+        "message": "starting",
+        "command": "bash ./deploy.sh --no-pull",
+    }
+    updater._ACTIVE = {"task_id": task_id}
+
+    real_write = updater._write_state
+    real_time = updater.time
+    updater.time = types.SimpleNamespace(
+        sleep=lambda _seconds: None,
+        time=time.time,
+        strftime=time.strftime,
+        gmtime=time.gmtime,
+    )
+    broken = {"on": True}
+
+    def _maybe_broken(pending: dict) -> None:
+        if broken["on"]:
+            raise OSError("simulated full state volume")
+        real_write(pending)
+
+    class _ProcExitsNow:
+        """poll() 立刻返回退出码 0：只走终态那一次写入，不掺入周期性写入。"""
+
+        def __init__(self) -> None:
+            self.returncode: int | None = None
+
+        def poll(self) -> int | None:
+            self.returncode = 0
+            return 0
+
+    updater._write_state = _maybe_broken
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            updater._monitor(_ProcExitsNow(), record)  # type: ignore[arg-type]
+    finally:
+        updater._write_state = real_write
+        updater.time = real_time
+
+    check(
+        "终态写失败进入按 task_id 的待落盘队列",
+        task_id in updater._PENDING_TERMINAL,
+        str(sorted(updater._PENDING_TERMINAL)),
+    )
+    answered = updater._read_state(task_id) or {}
+    check(
+        "写失败后按 task_id 仍读到终态 succeeded（不是 running）",
+        answered.get("state") == "succeeded" and answered.get("exit_code") == 0,
+        str(answered),
+    )
+    check("写失败不影响归还单飞位", updater._ACTIVE is None, str(updater._ACTIVE))
+
+    # 卷恢复：读取顺带重试落盘，之后进程内不必再兜底。
+    broken["on"] = False
+    after_recovery = updater._read_state(task_id) or {}
+    on_disk = state / f"{task_id}.json"
+    disk_state = ""
+    if on_disk.is_file():
+        disk_state = json.loads(on_disk.read_text("utf-8")).get("state", "")
+    check(
+        "状态卷恢复后一次读取即补写成功",
+        on_disk.is_file() and disk_state == "succeeded",
+        f"disk={disk_state!r}",
+    )
+    check(
+        "补写后仍返回同一终态且清掉待落盘队列",
+        after_recovery.get("state") == "succeeded" and task_id not in updater._PENDING_TERMINAL,
+        f"{after_recovery} pending={sorted(updater._PENDING_TERMINAL)}",
+    )
+    updater._PENDING_TERMINAL.clear()
+    updater._ACTIVE = None
+
+
 def main() -> int:
     workspace = Path(tempfile.mkdtemp(prefix="love-updater-selfcheck-"))
     try:
@@ -514,6 +612,7 @@ def main() -> int:
         test_startup_guards(workspace)
         test_end_to_end(workspace)
         test_monitor_survives_state_write_error(workspace)
+        test_terminal_write_failure_keeps_state(workspace)
     finally:
         shutil.rmtree(workspace, ignore_errors=True)
 
