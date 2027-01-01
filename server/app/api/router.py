@@ -36,6 +36,7 @@ from app.api.v1.search import router as search_router
 from app.api.v1.security import router as security_router
 from app.api.v1.settings import router as settings_router
 from app.api.v1.storage import router as storage_router
+from app.api.v1.system_update import router as system_update_router
 from app.api.v1.timeline import router as timeline_router
 from app.api.v1.totp import router as totp_router
 from app.api.v1.uploads import router as uploads_router
@@ -120,3 +121,4 @@ api_router.include_router(recycle_bin_router, prefix="/v1")
 api_router.include_router(storage_router, prefix="/v1")
 api_router.include_router(totp_router, prefix="/v1")
 api_router.include_router(devices_router, prefix="/v1")
+api_router.include_router(system_update_router, prefix="/v1")

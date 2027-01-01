@@ -122,6 +122,35 @@ class Settings(BaseSettings):
     fcm_service_account_file: str = ""
     fcm_service_account_json: str = ""
 
+    # Update checking (see docs/design/UPDATE_CHECK_AND_APPLY_DESIGN.md).
+    # The instance compares its own version against GitHub Releases of
+    # ``update_repo_slug``. Everything degrades to "unknown" when GitHub is
+    # unreachable, and ``update_check_enabled=false`` turns the outbound call
+    # off entirely for intranet/air-gapped installs.
+    update_check_enabled: bool = True
+    update_repo_slug: str = "xiangshanyikecong/loveblog"
+    update_github_api_base: str = "https://api.github.com"
+    # Optional: anonymous GitHub API callers get 60 requests/hour per IP, which
+    # a 6-hour background poll stays well under. Set a fine-grained token only
+    # to raise that ceiling — it is never required and never sent anywhere but
+    # ``update_github_api_base``.
+    update_github_token: str = ""
+    # This project ships ``-beta.N`` releases, so hiding pre-releases would mean
+    # never notifying anyone.
+    update_include_prereleases: bool = True
+    update_check_cache_ttl_seconds: int = 6 * 3600
+    update_check_min_interval_seconds: int = 300
+    update_check_timeout_seconds: int = 8
+
+    # One-click upgrade is executed by the privileged sidecar container
+    # (docker-compose.updater.yml) — never by this process, which runs as a
+    # non-root user on a read-only root filesystem without a docker socket.
+    # Empty base URL simply means "no updater installed": the admin panel shows
+    # the manual command instead of an upgrade button.
+    updater_base_url: str = ""
+    updater_token: str = ""
+    updater_timeout_seconds: int = 10
+
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
     @field_validator("cookie_secure", mode="before")
@@ -138,6 +167,25 @@ class Settings(BaseSettings):
             normalized = value.strip().lower()
             if normalized == "":
                 return None
+            if normalized in {"1", "true", "yes", "on"}:
+                return True
+            if normalized in {"0", "false", "no", "off"}:
+                return False
+        return value
+
+    @field_validator("update_check_enabled", "update_include_prereleases", mode="before")
+    @classmethod
+    def _coerce_update_flags(cls, value, info):
+        """Treat an empty env value as the field default (True).
+
+        Same compose-interpolation hazard as ``cookie_secure``: ``${X:-}`` yields
+        "" which pydantic cannot parse as bool, and an update-check toggle must
+        never be able to crash startup.
+        """
+        if isinstance(value, str):
+            normalized = value.strip().lower()
+            if normalized == "":
+                return cls.model_fields[info.field_name].default
             if normalized in {"1", "true", "yes", "on"}:
                 return True
             if normalized in {"0", "false", "no", "off"}:

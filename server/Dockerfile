@@ -10,6 +10,13 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 
+# 版本号在构建期注入（GHCR 镜像由 docker-publish.yml 用 git tag 传入，服务器本地
+# 构建由 compose 用 IMAGE_TAG 传入）。运行时由 app/core/version.py 读取，作为
+# "检查更新"里"当前版本"的唯一来源——不要在别处再写一个字面版本号，那正是
+# VERSION / web/package.json / README 三处此前互相漂移的原因。
+ARG APP_VERSION=unknown
+ENV APP_VERSION=${APP_VERSION}
+
 COPY requirements.lock /app/requirements.lock
 RUN pip install --no-cache-dir -r /app/requirements.lock
 

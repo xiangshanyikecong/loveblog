@@ -1,0 +1,342 @@
+#!/usr/bin/env python3
+# Love Journal - a private journal + blog + real-time interaction platform for couples.
+# Copyright (C) 2026 Love Journal Contributors
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published
+# by the Free Software Foundation, version 3 of the License.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Self-check for the updater sidecar — runs on any host, needs no docker.
+
+这个脚本是 updater 的回归门槛（设计文档 §10）。它检查的是"这个进程能不能被越权
+驱动"，而不是它能不能真的部署：
+
+1. argv 白名单：两个动作 → 固定 argv；其它动作、非法版本号一律拒绝。
+2. 鉴权：除无内容的 /healthz 外，缺令牌/错令牌的请求全部 401，且不产生任何子进程。
+3. 单飞：已有任务时 POST 直接 409。
+4. 启动守卫：令牌过短、REPO_DIR 里没有 deploy.sh 时拒绝启动。
+5. 重启对账：上次遗留的 running 记录会被改判 aborted（否则后台会永远显示"进行中"）。
+6. 端到端（有 bash 才跑）：用桩 deploy.sh 走一遍 fork → 日志 → 终态。
+
+用法（仓库根目录）：
+    python tools/updater/selfcheck.py
+退出码非 0 即表示有不通过项，可直接放进 CI。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+# Windows 控制台默认是 GBK，中文与符号会直接抛 UnicodeEncodeError；自检输出统一 UTF-8。
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
+import updater  # noqa: E402  （就在同目录，必须先把目录加进 sys.path）
+
+TOKEN = "self-check-token-0123456789abcdef"
+FAILURES: list[str] = []
+CHECKS = 0
+
+
+def check(label: str, condition: bool, detail: str = "") -> None:
+    global CHECKS
+    CHECKS += 1
+    if condition:
+        print(f"  ok   {label}")
+    else:
+        FAILURES.append(label)
+        print(f"  FAIL {label} {detail}")
+
+
+def request(
+    base: str,
+    method: str,
+    path: str,
+    *,
+    token: str | None = TOKEN,
+    body: dict | None = None,
+) -> tuple[int, dict]:
+    """Return (status, json) — HTTP error responses are results, not exceptions."""
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    req = urllib.request.Request(base + path, data=data, method=method)
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    if data:
+        req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            payload = json.loads(resp.read().decode("utf-8") or "{}")
+            return resp.status, payload
+    except urllib.error.HTTPError as exc:
+        raw = exc.read().decode("utf-8", "replace")
+        try:
+            payload = json.loads(raw or "{}")
+        except ValueError:
+            payload = {"raw": raw[:200]}
+        return exc.code, payload
+
+
+def make_stub_repo(path: Path) -> Path:
+    """桩仓库：updater 要求 REPO_DIR 下存在 deploy.sh，单飞与端到端两项都依赖它。
+
+    桩脚本只打印两行再正常退出——它替代的是真实 deploy.sh 的"跑很久、可能失败"，
+    验证的是 updater 的 fork/日志/终态与拒并发，而不是部署本身。
+    """
+    path.mkdir(parents=True, exist_ok=True)
+    (path / "deploy.sh").write_text(
+        "#!/usr/bin/env bash\n"
+        'echo "step one"\n'
+        'echo "step two"\n'
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+def bash_works() -> bool:
+    """真要有个 POSIX bash 才算数：Windows 上的 bash.exe 可能只是 WSL 安装提示桩。"""
+    if not shutil.which("bash"):
+        return False
+    try:
+        probe = subprocess.run(
+            ["bash", "-c", "printf ok"], capture_output=True, text=True, timeout=20
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return probe.returncode == 0 and "ok" in (probe.stdout or "")
+
+
+def test_argv_whitelist() -> None:
+    print("[1] argv 白名单")
+    check(
+        "apply → 固定 argv（含 --update --tag）",
+        updater.build_command("apply", "1.0.5")
+        == ["bash", "./deploy.sh", "--update", "--tag", "1.0.5"],
+    )
+    check(
+        "redeploy → 固定 argv（--no-pull）",
+        updater.build_command("redeploy", "") == ["bash", "./deploy.sh", "--no-pull"],
+    )
+    for bad_action in ("exec", "rm", "", "APPLY"):
+        try:
+            updater.build_command(bad_action, "1.0.5")
+            check(f"拒绝未知动作 {bad_action!r}", False, "(竟然接受了)")
+        except updater.Rejected as exc:
+            check(f"拒绝未知动作 {bad_action!r}", exc.status_code == 400)
+    for bad_version in (
+        "",
+        "1.0; rm -rf /",
+        "1.0 && id",
+        "../etc/passwd",
+        "1.0\nrm",
+        "v1.0.5",  # 前缀 v 已在入口剥离，这里必须已经是裸版本
+        "a1.0",
+        "1.0`id`",
+        "1.0$(id)",
+        "1" * 60,
+    ):
+        try:
+            updater.build_command("apply", bad_version)
+            check(f"拒绝非法版本 {bad_version!r}", False, "(竟然接受了)")
+        except updater.Rejected as exc:
+            check(f"拒绝非法版本 {bad_version!r}", exc.status_code == 400)
+    for good in ("1.0.5", "1.0.4-beta.5", "1.0.4+build.9"):
+        try:
+            check(f"接受合法版本 {good!r}", updater.build_command("apply", good)[-1] == good)
+        except updater.Rejected as exc:
+            check(f"接受合法版本 {good!r}", False, str(exc))
+
+
+def test_http_surface(workspace: Path) -> None:
+    print("[2] HTTP 面：鉴权与输入校验")
+    updater.TOKEN = TOKEN
+    updater.REPO_DIR = workspace
+    updater.STATE_DIR = workspace / "state"
+    updater.STATE_DIR.mkdir(parents=True, exist_ok=True)
+    updater._ACTIVE = None
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), updater.Handler)
+    base = f"http://127.0.0.1:{server.server_port}"
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        status, payload = request(base, "GET", "/healthz", token=None)
+        check("/healthz 免鉴权可用", status == 200 and payload.get("ok") is True, str(payload))
+        check(
+            "/healthz 不泄露版本与路径",
+            set(payload) == {"ok"},
+            f"字段={sorted(payload)}",
+        )
+        for token in (None, "", "wrong-token-0123456789"):
+            status, _ = request(base, "GET", "/v1/tasks/upd-20270101-120000-abcdef", token=token)
+            check(f"缺/错令牌的 GET → 401（token={token!r}）", status == 401, f"实际 {status}")
+            status, _ = request(base, "POST", "/v1/tasks", token=token, body={"task_id": "upd-20270101-120000-abcdef", "action": "redeploy"})
+            check(f"缺/错令牌的 POST → 401（token={token!r}）", status == 401, f"实际 {status}")
+        # 未鉴权的 POST 绝不能留下任务记录（即"没有偷偷执行"的凭据）
+        check(
+            "未授权 POST 未产生任何任务状态",
+            not list(updater.STATE_DIR.glob("*.json")),
+            str(list(updater.STATE_DIR.glob("*.json"))),
+        )
+        status, _ = request(base, "GET", "/v1/tasks/../etc/passwd", token=TOKEN)
+        check("非法任务 id → 400", status == 400, f"实际 {status}")
+        status, _ = request(base, "GET", "/v1/tasks/upd-20270101-120000-abcdef", token=TOKEN)
+        check("未知任务 → 404", status == 404, f"实际 {status}")
+        status, _ = request(base, "GET", "/v1/secrets", token=TOKEN)
+        check("未定义路径 → 404", status == 404, f"实际 {status}")
+        status, payload = request(base, "POST", "/v1/tasks", token=TOKEN, body={"task_id": "short", "action": "redeploy"})
+        check("过短任务 id → 400", status == 400, f"{status} {payload}")
+        status, payload = request(base, "POST", "/v1/tasks", token=TOKEN, body={"task_id": "upd-20270101-120000-abcdef", "action": "exec"})
+        check("未知动作 → 400 且不落状态", status == 400 and not list(updater.STATE_DIR.glob("*.json")), f"{status} {payload}")
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_single_flight(workspace: Path) -> None:
+    print("[3] 单飞锁")
+    updater.REPO_DIR = make_stub_repo(workspace / "repo-lock")
+    updater.STATE_DIR = workspace / "state-lock"
+    updater.STATE_DIR.mkdir(parents=True, exist_ok=True)
+    updater._ACTIVE = {"task_id": "upd-20270101-111111-aaaaaa"}
+    server = ThreadingHTTPServer(("127.0.0.1", 0), updater.Handler)
+    base = f"http://127.0.0.1:{server.server_port}"
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        status, payload = request(
+            base,
+            "POST",
+            "/v1/tasks",
+            body={"task_id": "upd-20270101-120000-abcdef", "action": "redeploy"},
+        )
+        check("已有任务在跑 → 409", status == 409, f"{status} {payload}")
+        check("409 时未覆盖既有记录", not list(updater.STATE_DIR.glob("*.json")))
+    finally:
+        updater._ACTIVE = None
+        server.shutdown()
+        server.server_close()
+
+
+def test_reconcile(workspace: Path) -> None:
+    print("[4] 重启对账")
+    updater.STATE_DIR = workspace / "state-reconcile"
+    updater.STATE_DIR.mkdir(parents=True, exist_ok=True)
+    state_dir = updater.STATE_DIR
+    stale = {
+        "task_id": "upd-20270101-101010-bbbbbb",
+        "state": "running",
+        "action": "apply",
+        "target_version": "1.0.5",
+    }
+    (state_dir / "upd-20270101-101010-bbbbbb.json").write_text(
+        json.dumps(stale), encoding="utf-8"
+    )
+    updater._reconcile_leftovers()
+    after = json.loads((state_dir / "upd-20270101-101010-bbbbbb.json").read_text("utf-8"))
+    check("遗留 running → 改判 aborted", after.get("state") == "aborted", str(after))
+    (state_dir / "upd-20270101-101010-bbbbbb.json").unlink()
+
+
+def test_startup_guards(workspace: Path) -> None:
+    print("[5] 启动守卫")
+    env = dict(os.environ, UPDATER_TOKEN="too-short", UPDATER_PORT="0")
+    proc = subprocess.run(
+        [sys.executable, str(HERE / "updater.py")],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env=env,
+    )
+    check("令牌过短 → 拒绝启动", proc.returncode == 1 and "UPDATER_TOKEN" in proc.stderr, proc.stderr[:200])
+
+    empty_repo = workspace / "empty-repo"
+    empty_repo.mkdir(exist_ok=True)
+    env = dict(os.environ, UPDATER_TOKEN=TOKEN, REPO_DIR=str(empty_repo), UPDATER_PORT="0")
+    proc = subprocess.run(
+        [sys.executable, str(HERE / "updater.py")],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env=env,
+    )
+    check(
+        "REPO_DIR 没有 deploy.sh → 拒绝启动",
+        proc.returncode == 1 and "deploy.sh" in proc.stderr,
+        proc.stderr[:200],
+    )
+
+
+def test_end_to_end(workspace: Path) -> None:
+    print("[6] 端到端（需要可用的 bash）")
+    if not bash_works():
+        print("     skip 本机没有可用的 POSIX bash，跳过真实 fork 验证")
+        return
+    repo = make_stub_repo(workspace / "repo-e2e")
+    updater.REPO_DIR = repo
+    updater.STATE_DIR = workspace / "state-e2e"
+    updater.STATE_DIR.mkdir(parents=True, exist_ok=True)
+    updater._ACTIVE = None
+
+    task_id = "upd-20270101-130000-cccccc"
+    record = updater._start(task_id, "apply", "1.0.5")
+    check("_start 立即返回 running（202 语义）", record["state"] == "running")
+    deadline = time.time() + 60
+    final: dict = {}
+    while time.time() < deadline:
+        final = updater._read_state(task_id) or {}
+        if final.get("state") in ("succeeded", "failed"):
+            break
+        time.sleep(0.2)
+    check("任务走到终态 succeeded", final.get("state") == "succeeded", str(final))
+    check("退出码为 0", final.get("exit_code") == 0, str(final.get("exit_code")))
+    tail = updater._tail(task_id)
+    check("日志尾部抓到 deploy.sh 输出", tail[-2:] == ["step one", "step two"], str(tail))
+    check("命令记录里没有 shell 元字符", "&&" not in final.get("command", "") and "$" not in final.get("command", ""))
+    check("任务结束后释放单飞位", updater._ACTIVE is None)
+
+
+def main() -> int:
+    workspace = Path(tempfile.mkdtemp(prefix="love-updater-selfcheck-"))
+    try:
+        test_argv_whitelist()
+        test_http_surface(workspace)
+        test_single_flight(workspace)
+        test_reconcile(workspace)
+        test_startup_guards(workspace)
+        test_end_to_end(workspace)
+    finally:
+        shutil.rmtree(workspace, ignore_errors=True)
+
+    if FAILURES:
+        print(f"\n❌ {len(FAILURES)}/{CHECKS} 项未通过：")
+        for label in FAILURES:
+            print(f"   - {label}")
+        return 1
+    print(f"\n✅ updater 自检通过（{CHECKS} 项）")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

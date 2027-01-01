@@ -411,6 +411,11 @@ const router = createRouter({
           path: "storage",
           name: "admin-storage",
           component: () => import("../views/AdminStorageView.vue")
+        },
+        {
+          path: "update",
+          name: "admin-update",
+          component: () => import("../views/AdminUpdateView.vue")
         }
       ]
     }

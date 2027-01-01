@@ -30,7 +30,15 @@ AUTO_UPDATE=false
 RENEW_SSL_ONLY=false
 BUILD_ON_SERVER=false
 NO_PULL=false
-for arg in "$@"; do
+# --tag 指定要升级到的版本（如 1.0.5 或 v1.0.5）。不设时 --update 仍跟主干分支。
+# 有了它，源码与镜像才能一起钉在同一版本上——后台"一键升级"就是走这条路径
+# （见 docs/design/UPDATE_CHECK_AND_APPLY_DESIGN.md §8）。
+UPDATE_TAG=""
+ARGS=("$@")
+index=0
+while [ $index -lt ${#ARGS[@]} ]; do
+    arg="${ARGS[$index]}"
+    index=$((index + 1))
     case "$arg" in
         --update|-u)
             AUTO_UPDATE=true
@@ -44,11 +52,24 @@ for arg in "$@"; do
         --renew-ssl)
             RENEW_SSL_ONLY=true
             ;;
+        --tag)
+            if [ $index -ge ${#ARGS[@]} ]; then
+                echo -e "${RED}❌ 错误：--tag 需要一个版本号参数${NC}"
+                exit 1
+            fi
+            UPDATE_TAG="${ARGS[$index]}"
+            index=$((index + 1))
+            ;;
+        --tag=*)
+            UPDATE_TAG="${arg#--tag=}"
+            ;;
         --help|-h)
             echo "用法: ./deploy.sh [选项]"
             echo ""
             echo "选项："
             echo "  --update, -u     更新到 GitHub 最新版本后再部署（无需 Git，自动下载源码包）"
+            echo "  --tag <版本>     与 --update 搭配：只同步/拉取该版本（如 1.0.5），"
+            echo "                   并把 IMAGE_TAG 固定为该版本，避免源码与镜像版本错配"
             echo "  --build, -b      在本服务器上构建应用镜像（默认拉取 GHCR 预构建镜像，更快更稳）"
             echo "  --no-pull        不拉取也不构建镜像，用本地已有镜像重建容器（只应用环境变量等配置变更）"
             echo "  --renew-ssl      仅检查并续期 SSL 证书（供 cron 定时任务调用）"
@@ -57,11 +78,26 @@ for arg in "$@"; do
             ;;
         *)
             echo -e "${RED}❌ 未知参数: $arg${NC}"
-            echo "用法: ./deploy.sh [--update|-u] [--build|-b] [--no-pull]"
+            echo "用法: ./deploy.sh [--update|-u] [--tag <版本>] [--build|-b] [--no-pull]"
             exit 1
             ;;
     esac
 done
+
+# 版本号会同时用作 git tag、GHCR 镜像标签和写回 .env.production 的值，因此只允许
+# 在 git ref、docker tag 与 KEY=VALUE 三种语境下都无歧义的字符（拒绝空格、斜杠、
+# 分号、反引号、$、.. 等）。校验放在最前面，任何后续步骤都不用再担心它的形状。
+if [ -n "$UPDATE_TAG" ]; then
+    UPDATE_TAG="${UPDATE_TAG#v}"
+    if printf '%s' "$UPDATE_TAG" | grep -Eq '^[0-9][0-9A-Za-z.+-]{0,39}$'; then
+        :
+    else
+        echo -e "${RED}❌ 错误：--tag 版本号不合法：$UPDATE_TAG${NC}"
+        echo "   只接受以数字开头、由数字/字母/.+- 组成且不超过 40 位的版本号（前缀 v 可省略）"
+        exit 1
+    fi
+    AUTO_UPDATE=true
+fi
 
 echo "🚀 开始部署 Love Journal..."
 
@@ -71,11 +107,22 @@ if [ "$AUTO_UPDATE" = true ]; then
 
     if [ -d ".git" ] && command -v git &> /dev/null; then
         # 方式一：Git（适合从仓库克隆的贡献者/用户）
-        if ! git pull --ff-only; then
+        if [ -n "$UPDATE_TAG" ]; then
+            # 定版升级：切到该版本的 tag（detached HEAD）。仓库里本地改动仅限
+            # 被 gitignore 的用户数据，切换不会覆盖它们。
+            git fetch --tags --force
+            if ! git checkout "v$UPDATE_TAG"; then
+                echo -e "${RED}❌ 错误：找不到标签 v$UPDATE_TAG，无法定版更新${NC}"
+                echo "   可用 ./deploy.sh --update 不带 --tag 更新到主干最新版本"
+                exit 1
+            fi
+            echo -e "${GREEN}✅ 代码已定版到 v$UPDATE_TAG${NC}"
+        elif ! git pull --ff-only; then
             echo -e "${RED}❌ 错误：Git 更新失败（可能存在本地修改或分支分叉），请处理后再试${NC}"
             exit 1
+        else
+            echo -e "${GREEN}✅ 代码已通过 Git 更新到最新版本${NC}"
         fi
-        echo -e "${GREEN}✅ 代码已通过 Git 更新到最新版本${NC}"
     else
         # 方式二：下载源码包（适合未安装 Git 或直接下载发行版的普通用户）
         # GitHub tarball 仅包含源码，不含任何用户数据（.env.production、上传文件、
@@ -121,11 +168,21 @@ if [ "$AUTO_UPDATE" = true ]; then
         TMP_DIR="$(mktemp -d)"
         trap 'rm -rf "$TMP_DIR"' EXIT
 
-        # 下载源码包：默认依次尝试 main / master，可用 BRANCH 指定分支
+        # 下载源码包：指定 --tag 时只取该 tag 的源码（避免源码跑到镜像版本之前）；
+        # 否则按分支取：默认依次尝试 main / master，可用 BRANCH 指定分支
+        SOURCES=()
+        if [ -n "$UPDATE_TAG" ]; then
+            SOURCES=("tag v$UPDATE_TAG|${GIT_REPO_URL%.git}/archive/refs/tags/v${UPDATE_TAG}.tar.gz")
+        else
+            for branch in ${BRANCH:-main master}; do
+                SOURCES+=("branch ${branch}|${GIT_REPO_URL%.git}/archive/refs/heads/${branch}.tar.gz")
+            done
+        fi
         download_ok=false
-        for branch in ${BRANCH:-main master}; do
-            TARBALL_URL="${GIT_REPO_URL%.git}/archive/refs/heads/${branch}.tar.gz"
-            echo "   正在从 GitHub 下载源码包（${branch}）..."
+        for entry in "${SOURCES[@]}"; do
+            SOURCE_LABEL="${entry%%|*}"
+            TARBALL_URL="${entry#*|}"
+            echo "   正在从 GitHub 下载源码包（${SOURCE_LABEL}）..."
             if command -v curl &> /dev/null; then
                 if curl -fsSL --connect-timeout 15 --retry 3 --retry-delay 2 "$TARBALL_URL" -o "$TMP_DIR/loveblog.tar.gz" 2>/dev/null; then
                     download_ok=true
@@ -140,7 +197,11 @@ if [ "$AUTO_UPDATE" = true ]; then
         done
 
         if [ "$download_ok" != "true" ] || [ ! -s "$TMP_DIR/loveblog.tar.gz" ]; then
-            echo -e "${RED}❌ 错误：下载源码包失败，请检查网络连接（或设置 GIT_REPO_URL / BRANCH 使用镜像、fork）${NC}"
+            if [ -n "$UPDATE_TAG" ]; then
+                echo -e "${RED}❌ 错误：下载 v$UPDATE_TAG 源码包失败（该版本可能不存在，或网络不通）${NC}"
+            else
+                echo -e "${RED}❌ 错误：下载源码包失败，请检查网络连接（或设置 GIT_REPO_URL / BRANCH 使用镜像、fork）${NC}"
+            fi
             exit 1
         fi
 
@@ -243,6 +304,40 @@ while IFS= read -r line || [ -n "$line" ]; do
     fi
     export "$key=$value"
 done < .env.production
+
+# 定版升级：把 IMAGE_TAG 钉成目标版本，让上面同步的源码与要拉的镜像是同一个版本。
+# 必须写回 .env.production：compose 的变量插值读的是这个文件，只 export 到当前
+# shell 在不同 compose 版本下不保证覆盖它。除这一行外文件内容逐行原样保留（口令等
+# 值一字不改），写前先备份以便回滚。
+if [ -n "$UPDATE_TAG" ]; then
+    IMAGE_TAG="$UPDATE_TAG"
+    export IMAGE_TAG
+    ENV_BACKUP=".env.production.bak.$(date +%Y%m%d-%H%M%S)"
+    if cp -p .env.production "$ENV_BACKUP"; then
+        echo "   已备份 .env.production 到 $ENV_BACKUP"
+    else
+        echo -e "${RED}❌ 错误：无法备份 .env.production，中止定版部署${NC}"
+        exit 1
+    fi
+    if awk -v tag="$UPDATE_TAG" '
+        BEGIN { found = 0 }
+        /^[[:space:]]*IMAGE_TAG[[:space:]]*=/ {
+            if (!found) { print "IMAGE_TAG=" tag; found = 1 }
+            next
+        }
+        { print }
+        END { if (!found) print "IMAGE_TAG=" tag }
+    ' .env.production > .env.production.tmp; then
+        mv .env.production.tmp .env.production
+        chmod 600 .env.production 2>/dev/null || true
+        echo "   已将 IMAGE_TAG 固定为 $UPDATE_TAG"
+    else
+        rm -f .env.production.tmp
+        echo -e "${RED}❌ 错误：写入 .env.production 失败，已从 $ENV_BACKUP 恢复${NC}"
+        cp -p "$ENV_BACKUP" .env.production
+        exit 1
+    fi
+fi
 
 # 检查必需的环境变量
 REQUIRED_VARS=("POSTGRES_PASSWORD" "REDIS_PASSWORD" "JWT_SECRET_KEY" "COOKIE_VAULT_KEY" "CORS_ORIGINS" "BOOTSTRAP_SETUP_TOKEN" "DOMAIN" "COOKIE_SECURE")
