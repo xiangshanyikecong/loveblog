@@ -192,7 +192,13 @@ def test_http_surface(workspace: Path) -> None:
         for token in (None, "", "wrong-token-0123456789"):
             status, _ = request(base, "GET", "/v1/tasks/upd-20270101-120000-abcdef", token=token)
             check(f"缺/错令牌的 GET → 401（token={token!r}）", status == 401, f"实际 {status}")
-            status, _ = request(base, "POST", "/v1/tasks", token=token, body={"task_id": "upd-20270101-120000-abcdef", "action": "redeploy"})
+            status, _ = request(
+                base,
+                "POST",
+                "/v1/tasks",
+                token=token,
+                body={"task_id": "upd-20270101-120000-abcdef", "action": "redeploy"},
+            )
             check(f"缺/错令牌的 POST → 401（token={token!r}）", status == 401, f"实际 {status}")
         # 未鉴权的 POST 绝不能留下任务记录（即"没有偷偷执行"的凭据）
         check(
@@ -206,9 +212,17 @@ def test_http_surface(workspace: Path) -> None:
         check("未知任务 → 404", status == 404, f"实际 {status}")
         status, _ = request(base, "GET", "/v1/secrets", token=TOKEN)
         check("未定义路径 → 404", status == 404, f"实际 {status}")
-        status, payload = request(base, "POST", "/v1/tasks", token=TOKEN, body={"task_id": "short", "action": "redeploy"})
+        status, payload = request(
+            base, "POST", "/v1/tasks", token=TOKEN, body={"task_id": "short", "action": "redeploy"}
+        )
         check("过短任务 id → 400", status == 400, f"{status} {payload}")
-        status, payload = request(base, "POST", "/v1/tasks", token=TOKEN, body={"task_id": "upd-20270101-120000-abcdef", "action": "exec"})
+        status, payload = request(
+            base,
+            "POST",
+            "/v1/tasks",
+            token=TOKEN,
+            body={"task_id": "upd-20270101-120000-abcdef", "action": "exec"},
+        )
         check("未知动作 → 400 且不落状态", status == 400 and not list(updater.STATE_DIR.glob("*.json")), f"{status} {payload}")
     finally:
         server.shutdown()
