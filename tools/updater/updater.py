@@ -159,7 +159,14 @@ def _monitor(proc: subprocess.Popen, record: dict) -> None:
                     "message": _message_from_tail(tail),
                 }
             )
-            _write_state(record)
+            # A transient state-volume error must not end the monitor: the deploy
+            # is still running, and only this thread frees the single-flight slot.
+            # Dying here would keep every later request at 409 until the sidecar
+            # restarts, even after the deploy finished and the volume recovered.
+            try:
+                _write_state(record)
+            except OSError as exc:
+                print(f"state write failed for {task_id}: {exc!r}\n", end="", flush=True)
     exit_code = proc.returncode
     with _STATE_LOCK:
         global _ACTIVE
@@ -179,7 +186,12 @@ def _monitor(proc: subprocess.Popen, record: dict) -> None:
         # in between the two.
         if _ACTIVE and _ACTIVE.get("task_id") == task_id:
             _ACTIVE = None
-        _write_state(record)
+        try:
+            _write_state(record)
+        except OSError as exc:
+            # The slot is already free; a reader will fall back to the in-process
+            # record. Never let a failed write kill the thread before that cleanup.
+            print(f"terminal state write failed for {task_id}: {exc!r}\n", end="", flush=True)
 
 
 def _start(task_id: str, action: str, target_version: str) -> dict:

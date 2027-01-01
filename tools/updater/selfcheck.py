@@ -26,6 +26,7 @@
 4. 启动守卫：令牌过短、REPO_DIR 里没有 deploy.sh 时拒绝启动。
 5. 重启对账：上次遗留的 running 记录会被改判 aborted（否则后台会永远显示"进行中"）。
 6. 端到端（有 bash 才跑）：用桩 deploy.sh 走一遍 fork → 日志 → 终态。
+7. 状态卷抖动：写状态失败不能弄死监控线程——它是唯一会归还单飞位的地方。
 
 用法（仓库根目录）：
     python tools/updater/selfcheck.py
@@ -34,6 +35,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -42,6 +45,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
@@ -410,6 +414,95 @@ def test_end_to_end(workspace: Path) -> None:
         updater.build_command = original_build_command
 
 
+def test_monitor_survives_state_write_error(workspace: Path) -> None:
+    """状态卷临时写不进去时，监控线程必须活到终态并归还单飞位。
+
+    _monitor 是唯一会清空 _ACTIVE 的线程（重启对账只在容器启动时跑一次）。如果轮询
+    中的某次写状态抛异常就让它退出——只读卷、磁盘满、卷被别的容器占着——部署其实还
+    在跑、也会自己跑完，但之后每一次升级请求都会拿到 409，直到 sidecar 重启。这里把
+    前两次写状态强制失败，要求任务仍然走到 succeeded、单飞位仍然被释放，且失败被
+    记到 sidecar 自己的输出里（容器日志能看到）。
+    """
+    print("[6b] 状态写入失败不能弄死监控线程")
+    updater.REPO_DIR = make_stub_repo(workspace / "repo-monitorfail")
+    updater.STATE_DIR = workspace / "state-monitorfail"
+    updater.STATE_DIR.mkdir(parents=True, exist_ok=True)
+    updater._ACTIVE = None
+
+    task_id = "upd-20270101-140000-eeeeee"
+    record = {
+        "task_id": task_id,
+        "action": "apply",
+        "target_version": "1.0.5",
+        "state": "running",
+        "started_at": time.time(),
+        "started_at_iso": updater._now_iso(),
+        "updated_at": updater._now_iso(),
+        "exit_code": None,
+        "message": "starting",
+        "command": "bash ./deploy.sh --update --tag 1.0.5",
+    }
+    updater._ACTIVE = {"task_id": task_id}
+
+    real_write = updater._write_state
+    failing = {"left": 2}
+
+    def _flaky_write(pending: dict) -> None:
+        if failing["left"] > 0:
+            failing["left"] -= 1
+            raise OSError("simulated read-only state volume")
+        real_write(pending)
+
+    class _FakeProc:
+        """两次「还在跑」再退出码 0：逼出两轮轮询写入 + 一次终态写入。"""
+
+        def __init__(self) -> None:
+            self.polls: list[int | None] = [None, None, 0]
+            self.returncode: int | None = None
+
+        def poll(self) -> int | None:
+            value = self.polls.pop(0) if self.polls else None
+            self.returncode = value
+            return value
+
+    # 换掉 updater 命名空间里的 time（不是全局 time 模块）：轮询间隔 5 秒 × 2 轮
+    # 会让自检白等 10 秒，而这里要验证的是异常处理，不是 sleep。
+    real_time = updater.time
+    updater.time = types.SimpleNamespace(
+        sleep=lambda _seconds: None,
+        time=time.time,
+        strftime=time.strftime,
+        gmtime=time.gmtime,
+    )
+    updater._write_state = _flaky_write
+    captured = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(captured):
+            updater._monitor(_FakeProc(), record)  # type: ignore[arg-type]
+    finally:
+        updater._write_state = real_write
+        updater.time = real_time
+
+    check(
+        "写状态确实失败过（否则这条用例什么都没测）",
+        failing["left"] == 0,
+        f"剩余失败配额 {failing['left']}",
+    )
+    final = updater._read_state(task_id) or {}
+    check(
+        "两次写失败后监控线程仍走完终态 succeeded",
+        final.get("state") == "succeeded" and final.get("exit_code") == 0,
+        str(final),
+    )
+    check("监控线程结束后释放单飞位", updater._ACTIVE is None, str(updater._ACTIVE))
+    check(
+        "写失败记进 sidecar 自身输出（容器日志可见）",
+        "state write failed" in captured.getvalue(),
+        captured.getvalue()[:160],
+    )
+    updater._ACTIVE = None
+
+
 def main() -> int:
     workspace = Path(tempfile.mkdtemp(prefix="love-updater-selfcheck-"))
     try:
@@ -420,6 +513,7 @@ def main() -> int:
         test_reconcile(workspace)
         test_startup_guards(workspace)
         test_end_to_end(workspace)
+        test_monitor_survives_state_write_error(workspace)
     finally:
         shutil.rmtree(workspace, ignore_errors=True)
 
