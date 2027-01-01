@@ -18,18 +18,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   可完全关闭外联。`/health` 仍不含版本信息，避免匿名泄露
 - 升级执行侧独立 compose 项目 `love-updater`（`tools/updater/`）：后端容器无特权且
   rootfs 只读，因此升级动作交给它执行——动作只有 apply/redeploy 两种、版本号先过
-  白名单校验再拼进固定 argv、Bearer 令牌常量时间比较、单飞锁、全程审计日志；
-  任务 fork 后立即返回 202，状态存 Redis 以扛住后端自身被重启，重启遗留的 running
-  记录会被改判 aborted
+  白名单校验再拼进固定 argv、Bearer 令牌常量时间比较、单飞锁（按持有者条件释放）、
+  全程审计日志；任务 fork 后立即返回 202，状态存 Redis 以扛住后端自身被重启，重启遗留的
+  running 记录会被改判 aborted。`tools/updater/run.sh` 实测主栈的 compose 项目名与
+  宿主机仓库路径并注入容器（项目名错了会让 compose 把主栈判成孤儿栈，挂载路径不同则
+  会让主栈挂到宿主机不存在的目录）
 - `deploy.sh --update --tag <版本>`：源码切到 `v<版本>` 标签，并把 `IMAGE_TAG` 固定为
   同一版本（写回 `.env.production` 前先备份），消除「源码跟主干、镜像跟 latest」的
   版本错配；版本号不合法时在任何动作之前即退出
 - `.github/workflows/release.yml`：在 `v*` 标签上校验标签与 `VERSION` 一致，并以
   `CHANGELOG.md` 对应小节创建 GitHub Release（含 `-` 的预发布标签自动 `--prerelease`）；
   `docker-publish.yml` 通过构建参数 `APP_VERSION` 把版本号注入镜像
-- 回归门槛：后端新增 24 项用例覆盖鉴权、限频与目标版本比对；`tools/updater/selfcheck.py`
-  38 项自检无需 docker 即可运行（argv 白名单、越权请求 401 且不留下任务记录、
-  并发 409、启动守卫）
+- 回归门槛：后端新增 31 项用例覆盖鉴权、限频、目标版本比对与任务状态一致性；
+  `tools/updater/selfcheck.py` 50 项自检无需 docker 即可运行（argv 白名单、越权请求
+  401 且不留下任务记录、并发 409、启动守卫、启动失败释放单飞位、未捕获异常只回
+  JSON 500）
+- `install-docker.sh` 一并分发 `tools/updater/` 与 `docker-compose.updater.yml`
+  （旧分支源码包里没有这些文件时只提示跳过，不阻断主栈安装）
 - 部署文档新增「版本升级（检查更新与一键升级）」章节，含手动升级路径、sidecar 启用
   步骤、安全边界与排障对照表
 - 小屋·见面计划（`/v1/cottage/meetups`）：下次见面倒计时、机票/车次行程段记录、
