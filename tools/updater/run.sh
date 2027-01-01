@@ -41,10 +41,11 @@ else
     die "未找到 docker compose（可用 install-docker.sh 补全）"
 fi
 
-# 读取 .env.production 里的一个键。语义与 deploy.sh 保持一致：键两端空白裁剪，
-# 值原样保留（只去行尾 CR 与成对引号），绝不为了整洁裁剪凭据。
+# 读取 .env.production 里的一个键。语义与 compose --env-file / deploy.sh 一致：
+# 同名键以**最后一次**出现为准，键两端空白裁剪，值原样保留（只去行尾 CR 与成对
+# 引号），绝不为了整洁裁剪凭据。
 read_env_value() {
-    local key="$1" line value
+    local key="$1" line value found=0 picked=""
     while IFS= read -r line || [ -n "$line" ]; do
         line="${line%$'\r'}"
         [[ "$line" =~ ^[[:space:]]*# ]] && continue
@@ -57,10 +58,43 @@ read_env_value() {
         if [[ "$value" == \"*\" && "$value" == *\" ]] || [[ "$value" == \'*\' && "$value" == *\' ]]; then
             value="${value:1:${#value}-2}"
         fi
-        printf '%s' "$value"
-        return 0
+        found=1
+        picked="$value"
     done < "$ENV_FILE"
-    return 1
+    [ "$found" = 1 ] || return 1
+    printf '%s' "$picked"
+}
+
+# 就地写入/更新一个键：只替换首次出现、删掉重复项，其余行（含口令）原样保留。
+# 必须就地改：追加会在文件里留下同名多行，读到的与 compose 用的可能不是同一份。
+write_env_value() {
+    local key="$1" value="$2" tmp owner
+    # 同目录 + mktemp + umask 077：这个文件里存的是令牌，默认 umask 出来的 0644
+    # 中间态对本机其它进程就是明文可读；同目录还保证 mv 是同文件系统内的原子替换。
+    tmp="$(umask 077; mktemp "$ENV_FILE.tmp.XXXXXX" 2>/dev/null)" || die "无法创建临时文件"
+    owner="$(stat -c '%u:%g' "$ENV_FILE" 2>/dev/null || true)"
+    if ! awk -v key="$key" -v value="$value" '
+        BEGIN { found = 0 }
+        $0 ~ "^[[:space:]]*" key "[[:space:]]*=" {
+            if (!found) { print key "=" value; found = 1 }
+            next
+        }
+        { print }
+        END { if (!found) print key "=" value }
+    ' "$ENV_FILE" > "$tmp"; then
+        rm -f -- "$tmp"
+        die "写入 $key 失败"
+    fi
+    chmod 600 "$tmp" 2>/dev/null || true
+    if ! mv -f "$tmp" "$ENV_FILE"; then
+        rm -f -- "$tmp"
+        die "写入 $key 失败（mv）"
+    fi
+    # mv 换 inode 会把属主换成执行者；还回原属主，免得普通用户以后写不动自己的配置。
+    if [ -n "$owner" ]; then
+        chown "$owner" "$ENV_FILE" 2>/dev/null || true
+    fi
+    chmod 600 "$ENV_FILE" 2>/dev/null || true
 }
 
 ensure_token() {
@@ -69,26 +103,25 @@ ensure_token() {
         printf '%s' "$token"
         return 0
     fi
-    info "🔑 .env.production 中没有 UPDATER_TOKEN，生成一个 32 字节随机令牌并追加"
+    # 提示必须走 stderr：本函数的 stdout 就是要交给调用方的令牌本身。
+    info "🔑 .env.production 中没有 UPDATER_TOKEN，生成一个 32 字节随机令牌并写入" >&2
     if command -v openssl &> /dev/null; then
         token="$(openssl rand -hex 32)"
     else
         token="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
     fi
     [ -n "$token" ] || die "令牌生成失败（openssl 与 /dev/urandom 都不可用）"
-    # 只追加新行，不重写既有内容；文件缺尾换行时先补一个。
-    if [ -s "$ENV_FILE" ] && [ -n "$(tail -c 1 "$ENV_FILE")" ]; then
-        echo "" >> "$ENV_FILE"
+    # 只追加新行会留下多行同名键；能就地替换就就地替换（含把空值补上）。
+    if [ ! -f "$ENV_FILE" ]; then
+        : > "$ENV_FILE"
     fi
-    echo "UPDATER_TOKEN=$token" >> "$ENV_FILE"
-    chmod 600 "$ENV_FILE" 2>/dev/null || true
+    write_env_value UPDATER_TOKEN "$token"
     printf '%s' "$token"
 }
 
 # updater 在主栈网络里的固定地址。留空时后端只会显示手动命令、不显示升级按钮，
 # 所以启用 sidecar 就应当把它填上——写回 .env.production 而不是只提示用户去改，
-# 否则"一键升级"总卡在这一步。写法与 deploy.sh 定版部署一致：逐行复制，只动这一
-# 个键，其余内容（含口令）原样保留。
+# 否则"一键升级"总卡在这一步。
 UPDATER_URL="http://love-updater:8090"
 
 ensure_base_url() {
@@ -98,20 +131,7 @@ ensure_base_url() {
         return 0
     fi
     info "🔧 将 UPDATER_BASE_URL 写入 .env.production（原值：${current:-空}）"
-    if ! awk -v url="$UPDATER_URL" '
-        BEGIN { found = 0 }
-        /^[[:space:]]*UPDATER_BASE_URL[[:space:]]*=/ {
-            if (!found) { print "UPDATER_BASE_URL=" url; found = 1 }
-            next
-        }
-        { print }
-        END { if (!found) print "UPDATER_BASE_URL=" url }
-    ' "$ENV_FILE" > "$ENV_FILE.tmp"; then
-        rm -f "$ENV_FILE.tmp"
-        die "写入 UPDATER_BASE_URL 失败"
-    fi
-    mv "$ENV_FILE.tmp" "$ENV_FILE"
-    chmod 600 "$ENV_FILE" 2>/dev/null || true
+    write_env_value UPDATER_BASE_URL "$UPDATER_URL"
 }
 
 detect_network() {
@@ -124,12 +144,38 @@ detect_network() {
     printf '%s' "$found"
 }
 
+# 主栈的 compose 项目名。deploy.sh 不传 -p，项目名取自"运行时所在目录名"，而
+# updater 容器里仓库挂在别处（见 docker-compose.updater.yml 顶部说明）——项目名
+# 错了，compose 会把主栈当成另一套栈：既重建不到原容器，--remove-orphans 还可能
+# 把它们当孤儿删掉。因此必须显式测出来并传给容器环境。
+detect_project() {
+    local labeled net
+    labeled="$(docker inspect --format '{{ index .Config.Labels "com.docker.compose.project" }}' \
+        love-backend-prod 2>/dev/null || true)"
+    case "$labeled" in
+        "" | "<no value>") ;;
+        *)
+            printf '%s' "$labeled"
+            return 0
+            ;;
+    esac
+    # 主栈容器不在了（例如刚 down）：compose 给未命名网络生成的名字是
+    # "<项目名>_love-network"，剥掉后缀即为项目名。
+    net="${LOVE_NETWORK:-}"
+    if [ "${net%_love-network}" != "$net" ] && [ -n "${net%_love-network}" ]; then
+        printf '%s' "${net%_love-network}"
+        return 0
+    fi
+    basename "$REPO_DIR"
+}
+
 CMD="${1:-install}"
 
 if [ "$CMD" = "token" ]; then
     [ -f "$ENV_FILE" ] || die "缺少 $ENV_FILE"
-    read_env_value UPDATER_TOKEN || die "UPDATER_TOKEN 未配置"
-    echo ""
+    current_token="$(read_env_value UPDATER_TOKEN || true)"
+    [ -n "${current_token// }" ] || die "UPDATER_TOKEN 未配置（先跑 ./tools/updater/run.sh install 生成）"
+    printf '%s\n' "$current_token"
     exit 0
 fi
 
@@ -138,12 +184,24 @@ fi
 
 export UPDATER_TOKEN
 UPDATER_TOKEN="$(ensure_token)"
+# 允许运维显式覆盖（例如主栈跑在别的机器/项目名下）；没给才实测。
+if [ -z "${LOVE_NETWORK:-}" ]; then
+    LOVE_NETWORK="$(detect_network)"
+fi
 export LOVE_NETWORK
-LOVE_NETWORK="$(detect_network)"
-export REPO_HOST_DIR="$REPO_DIR"
+if [ -z "${MAIN_COMPOSE_PROJECT:-}" ]; then
+    MAIN_COMPOSE_PROJECT="$(detect_project)"
+fi
+export MAIN_COMPOSE_PROJECT
+# 关键：把宿主机仓库目录原样挂进容器的**同一路径**。主栈的 bind mount 写的是
+# ./server/uploads 这类相对路径，由 dockerd 在宿主机上解析；容器里换成 /repo
+# 就会让主栈挂到宿主机不存在的目录上（数据"看起来空了"）。
+REPO_HOST_DIR="$REPO_DIR"
+export REPO_HOST_DIR
 
 info "🌐 主栈网络: $LOVE_NETWORK"
-info "📁 仓库目录: $REPO_DIR"
+info "🏷️  主栈项目名: $MAIN_COMPOSE_PROJECT"
+info "📁 仓库目录: $REPO_HOST_DIR"
 
 run_compose() {
     (cd "$REPO_DIR" && $COMPOSE -p "$PROJECT" --env-file .env.production -f docker-compose.updater.yml "$@")
@@ -156,7 +214,7 @@ case "$CMD" in
         ok "updater 已启动（内网地址 $UPDATER_URL，未发布任何宿主端口）"
         echo "   主栈 backend 需要下面两个环境变量，后台才会出现「立即升级」按钮："
         echo "     UPDATER_BASE_URL=$UPDATER_URL   （已由本脚本写入 .env.production）"
-        echo "     UPDATER_TOKEN=<见 ./tools/updater/run.sh token>   （缺失时本脚本已生成并追加）"
+        echo "     UPDATER_TOKEN=<见 ./tools/updater/run.sh token>   （缺失时本脚本已生成并写入 .env.production）"
         echo "   之后执行一次 ./deploy.sh 让后端读到它们（会重建 backend 容器）。"
         ;;
     down)

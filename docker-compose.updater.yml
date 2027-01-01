@@ -1,12 +1,14 @@
 # 特权 updater sidecar —— 独立 compose 项目，不属于主栈。
 #
 # 为什么不写进 docker-compose.prod.yml：
-#   1. 主栈用 `up -d --remove-orphans` 部署（deploy.sh:625），updater 若属主栈，
+#   1. 主栈用 `up -d --remove-orphans` 部署（deploy.sh），updater 若属主栈，
 #      升级过程中会被重建甚至删除，任务当场夭折；带 profiles 也一样会被判孤儿。
 #   2. 它挂载 docker.sock，能力等价于宿主机 root，不该和后端/web 同生命周期启动，
 #      更不该被主栈的常规 up 顺带拉起。
 # 因此这里用独立项目名 love-updater，并把主栈网络声明为 external 加入。
-# 启停请用 tools/updater/run.sh（会自动探测主栈网络名与令牌）。
+# 启停请用 tools/updater/run.sh：它会实测主栈网络名、主栈 compose 项目名与仓库
+# 宿主机路径，并把这三样注入本文件（手动 `docker compose -f` 起本文件时，必须由
+# 你自己提供 MAIN_COMPOSE_PROJECT / REPO_HOST_DIR / LOVE_NETWORK，否则直接报错）。
 name: love-updater
 
 services:
@@ -30,7 +32,13 @@ services:
       # 必须与主栈 backend 的 UPDATER_TOKEN 完全一致（两处都从 .env.production
       # 读取，run.sh 会在缺失时生成并写入，避免两边不一致）。
       UPDATER_TOKEN: ${UPDATER_TOKEN}
-      REPO_DIR: /repo
+      # deploy.sh 在容器里会执行 `docker compose ...`，且不带 -p：compose 取"当前
+      # 目录名"当项目名。容器里的目录显然不是宿主机那个仓库目录名，若不显式指定，
+      # 它操作的是一套同名的新栈——原容器既不会被重建，还可能被 --remove-orphans
+      # 当作孤儿删掉。这里把主栈真实项目名传下去，deploy.sh 原样继承。
+      COMPOSE_PROJECT_NAME: ${MAIN_COMPOSE_PROJECT:?主栈 compose 项目名未注入，请用 tools/updater/run.sh 启动}
+      # 见下面 volumes：仓库必须挂在宿主机原路径上，REPO_DIR 就是那个路径。
+      REPO_DIR: ${REPO_HOST_DIR:?仓库的宿主机绝对路径未注入，请用 tools/updater/run.sh 启动}
       STATE_DIR: /state
       UPDATER_PORT: "8090"
     # 不发布任何宿主端口：只在 love-network 内网可达（后端经
@@ -39,7 +47,11 @@ services:
       # 这三项就是"宿主机 root"级别的授权，是功能的最小必需：
       - /var/run/docker.sock:/var/run/docker.sock
       # 仓库工作副本：deploy.sh 在此目录内执行 git/tarball 同步与 compose 调用。
-      - ${REPO_HOST_DIR:-./}:/repo
+      # 挂载点必须与宿主机路径**完全相同**：主栈的 bind mount 用的是
+      # ./server/uploads、./nginx/... 这类相对路径，由 dockerd 在宿主机上解析；
+      # 挂在 /repo 里只会让主栈去挂宿主机上并不存在的 /repo/... （表现是上传目录
+      # "突然空了"、nginx 配置读不到），换项目名也救不了这一条。
+      - ${REPO_HOST_DIR:?仓库的宿主机绝对路径未注入，请用 tools/updater/run.sh 启动}:${REPO_HOST_DIR}
       # 任务状态与 deploy.sh 日志；用命名卷以免污染仓库目录树。
       - updater_state:/state
     networks:

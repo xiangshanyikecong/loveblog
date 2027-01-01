@@ -21,7 +21,8 @@
 
 1. argv 白名单：两个动作 → 固定 argv；其它动作、非法版本号一律拒绝。
 2. 鉴权：除无内容的 /healthz 外，缺令牌/错令牌的请求全部 401，且不产生任何子进程。
-3. 单飞：已有任务时 POST 直接 409。
+   处理链内部异常只回一个干净 500，traceback 只进容器日志。
+3. 单飞：已有任务时 POST 直接 409；fork 之前失败（如日志打不开）必须归还单飞位。
 4. 启动守卫：令牌过短、REPO_DIR 里没有 deploy.sh 时拒绝启动。
 5. 重启对账：上次遗留的 running 记录会被改判 aborted（否则后台会永远显示"进行中"）。
 6. 端到端（有 bash 才跑）：用桩 deploy.sh 走一遍 fork → 日志 → 终态。
@@ -156,6 +157,7 @@ def test_argv_whitelist() -> None:
         "a1.0",
         "1.0`id`",
         "1.0$(id)",
+        "1.0.5+build.9",  # 合法 semver，但 docker tag 不允许 +，而版本号同时是镜像标签
         "1" * 60,
     ):
         try:
@@ -163,7 +165,7 @@ def test_argv_whitelist() -> None:
             check(f"拒绝非法版本 {bad_version!r}", False, "(竟然接受了)")
         except updater.Rejected as exc:
             check(f"拒绝非法版本 {bad_version!r}", exc.status_code == 400)
-    for good in ("1.0.5", "1.0.4-beta.5", "1.0.4+build.9"):
+    for good in ("1.0.5", "1.0.4-beta.5", "1.0.4-rc.1"):
         try:
             check(f"接受合法版本 {good!r}", updater.build_command("apply", good)[-1] == good)
         except updater.Rejected as exc:
@@ -224,6 +226,36 @@ def test_http_surface(workspace: Path) -> None:
             body={"task_id": "upd-20270101-120000-abcdef", "action": "exec"},
         )
         check("未知动作 → 400 且不落状态", status == 400 and not list(updater.STATE_DIR.glob("*.json")), f"{status} {payload}")
+        # 处理链内部炸掉时：对外只给一个干净的 500，traceback 只进容器日志。
+        # （同时验证错误日志真的写出去了——早先这里调用的是不存在的 log_exception，
+        # 结果异常既没日志也没响应。）
+        logged: list[str] = []
+        original_read_state = updater._read_state
+        original_log_error = updater.Handler.log_error
+        updater.Handler.log_error = lambda self, fmt="", *a: logged.append(fmt % a)
+
+        def _boom(_task_id: str) -> dict | None:
+            raise RuntimeError("simulated internal failure")
+
+        updater._read_state = _boom
+        try:
+            status, payload = request(
+                base, "GET", "/v1/tasks/upd-20270101-120000-abcdef", token=TOKEN
+            )
+        finally:
+            updater._read_state = original_read_state
+            updater.Handler.log_error = original_log_error
+        joined = " ".join(logged)
+        check(
+            "内部异常 → JSON 500 且响应体不含细节",
+            status == 500 and set(payload) == {"detail"} and payload.get("detail") == "internal error",
+            f"{status} {payload}",
+        )
+        check(
+            "内部异常的 traceback 记进服务端日志",
+            "simulated internal failure" in joined and "Traceback" in joined,
+            joined[:160],
+        )
     finally:
         server.shutdown()
         server.server_close()
@@ -251,6 +283,35 @@ def test_single_flight(workspace: Path) -> None:
         updater._ACTIVE = None
         server.shutdown()
         server.server_close()
+
+
+def test_startup_failure_releases_slot(workspace: Path) -> None:
+    """打开日志文件失败同样要归还单飞位，否则整个 updater 会永久 409。
+
+    这里用"把日志路径做成一个目录"逼出 OSError，从而不必依赖真实部署：fork 之前
+    的任何一步失败都必须把状态改成 failed 并清空 _ACTIVE。
+    """
+    print("[3b] 启动失败必须释放单飞位")
+    updater.REPO_DIR = make_stub_repo(workspace / "repo-startfail")
+    state = workspace / "state-startfail"
+    state.mkdir(parents=True, exist_ok=True)
+    updater.STATE_DIR = state
+    updater._ACTIVE = None
+    task_id = "upd-20270101-121212-dddddd"
+    (state / f"{task_id}.log").mkdir()  # open("ab") 因此必然失败
+    try:
+        updater._start(task_id, "redeploy", "")
+        check("日志无法打开时 _start 抛 Rejected", False, "(竟然返回成功)")
+    except updater.Rejected as exc:
+        check("日志无法打开时 _start 抛 Rejected(500)", exc.status_code == 500, str(exc))
+    check("启动失败后单飞位已释放", updater._ACTIVE is None, str(updater._ACTIVE))
+    record = updater._read_state(task_id) or {}
+    check(
+        "启动失败写成终态 failed（不是永远 running）",
+        record.get("state") == "failed",
+        str(record),
+    )
+    updater._ACTIVE = None
 
 
 def test_reconcile(workspace: Path) -> None:
@@ -303,32 +364,50 @@ def test_startup_guards(workspace: Path) -> None:
 
 
 def test_end_to_end(workspace: Path) -> None:
-    print("[6] 端到端（需要可用的 bash）")
-    if not bash_works():
-        print("     skip 本机没有可用的 POSIX bash，跳过真实 fork 验证")
-        return
+    print("[6] 端到端（fork → 日志 → 终态 → 释放单飞）")
     repo = make_stub_repo(workspace / "repo-e2e")
     updater.REPO_DIR = repo
     updater.STATE_DIR = workspace / "state-e2e"
     updater.STATE_DIR.mkdir(parents=True, exist_ok=True)
     updater._ACTIVE = None
 
-    task_id = "upd-20270101-130000-cccccc"
-    record = updater._start(task_id, "apply", "1.0.5")
-    check("_start 立即返回 running（202 语义）", record["state"] == "running")
-    deadline = time.time() + 60
-    final: dict = {}
-    while time.time() < deadline:
-        final = updater._read_state(task_id) or {}
-        if final.get("state") in ("succeeded", "failed"):
-            break
-        time.sleep(0.2)
-    check("任务走到终态 succeeded", final.get("state") == "succeeded", str(final))
-    check("退出码为 0", final.get("exit_code") == 0, str(final.get("exit_code")))
-    tail = updater._tail(task_id)
-    check("日志尾部抓到 deploy.sh 输出", tail[-2:] == ["step one", "step two"], str(tail))
-    check("命令记录里没有 shell 元字符", "&&" not in final.get("command", "") and "$" not in final.get("command", ""))
-    check("任务结束后释放单飞位", updater._ACTIVE is None)
+    original_build_command = updater.build_command
+    if not bash_works():
+        # Windows 上的 bash.exe 经常只是 WSL 安装提示桩（见 bash_works）。真 bash
+        # 不可用时改用当前解释器当"桩部署脚本"：跑的是同一套 fork/日志/终态/单飞
+        # 状态机，验证的从来不是部署本身。
+        print("     note 本机无可用 POSIX bash，改用 python 桩命令跑同一状态机")
+
+        def _stub_command(action: str, target_version: str) -> list[str]:
+            return [sys.executable, "-c", "print('step one\\nstep two')"]
+
+        updater.build_command = _stub_command
+    try:
+        task_id = "upd-20270101-130000-cccccc"
+        record = updater._start(task_id, "apply", "1.0.5")
+        check("_start 立即返回 running（202 语义）", record["state"] == "running")
+        deadline = time.time() + 60
+        final: dict = {}
+        while time.time() < deadline:
+            final = updater._read_state(task_id) or {}
+            if final.get("state") in ("succeeded", "failed"):
+                break
+            time.sleep(0.2)
+        check("任务走到终态 succeeded", final.get("state") == "succeeded", str(final))
+        # 与监控线程同步：拿到状态锁意味着它的终态写入与释放单飞位都已结束，否则下面
+        # 两项会读到"文件已是终态、_ACTIVE 还没清"的中间态而偶发误判。
+        with updater._STATE_LOCK:
+            pass
+        check("退出码为 0", final.get("exit_code") == 0, str(final.get("exit_code")))
+        tail = updater._tail(task_id)
+        check("日志尾部抓到部署脚本输出", tail[-2:] == ["step one", "step two"], str(tail))
+        check(
+            "命令记录里没有 shell 元字符",
+            "&&" not in final.get("command", "") and "$" not in final.get("command", ""),
+        )
+        check("任务结束后释放单飞位", updater._ACTIVE is None)
+    finally:
+        updater.build_command = original_build_command
 
 
 def main() -> int:
@@ -337,6 +416,7 @@ def main() -> int:
         test_argv_whitelist()
         test_http_surface(workspace)
         test_single_flight(workspace)
+        test_startup_failure_releases_slot(workspace)
         test_reconcile(workspace)
         test_startup_guards(workspace)
         test_end_to_end(workspace)

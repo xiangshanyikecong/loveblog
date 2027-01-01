@@ -47,6 +47,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -61,10 +62,11 @@ TOKEN = os.environ.get("UPDATER_TOKEN", "").strip()
 PORT = int(os.environ.get("UPDATER_PORT", str(DEFAULT_PORT)))
 
 TASK_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
-# A version/tag segment: digits first, then only characters that are inert both
-# as a git ref and as a docker tag. Anything else (space, slash, semicolon,
-# backtick, dollar, dot-dot…) is rejected before it reaches argv.
-VERSION_RE = re.compile(r"^[0-9][0-9A-Za-z.+-]{0,39}$")
+# A version/tag segment: digits first, then only characters that are inert both as
+# a git ref and as a docker tag (note: '+' is legal semver but illegal in a docker
+# tag, and this version becomes an image tag too). Anything else (space, slash,
+# semicolon, backtick, dollar, dot-dot…) is rejected before it reaches argv.
+VERSION_RE = re.compile(r"^[0-9][0-9A-Za-z.-]{0,39}$")
 
 _STATE_LOCK = threading.Lock()
 _ACTIVE: dict | None = None
@@ -171,9 +173,13 @@ def _monitor(proc: subprocess.Popen, record: dict) -> None:
                 or ("升级完成" if exit_code == 0 else f"deploy.sh 退出码 {exit_code}"),
             }
         )
-        _write_state(record)
+        # Free the slot *before* publishing the terminal state, inside the same
+        # critical section: a reader that can see "succeeded" on disk is then
+        # guaranteed the slot is already free, while no concurrent _start can slip
+        # in between the two.
         if _ACTIVE and _ACTIVE.get("task_id") == task_id:
             _ACTIVE = None
+        _write_state(record)
 
 
 def _start(task_id: str, action: str, target_version: str) -> dict:
@@ -202,12 +208,20 @@ def _start(task_id: str, action: str, target_version: str) -> dict:
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         _write_state(record)
         _ACTIVE = record
+        # Snapshot for the 202 answer: the monitor thread mutates ``record`` in
+        # place, so returning it would let the caller observe a state that has
+        # already moved on (and race with the writer).
+        accepted = dict(record)
 
     # A dedicated file (not a pipe) so the log survives independently of this
     # process, and a new session so restarting this container does not take the
-    # in-flight deployment down with it.
-    log_handle = _log_path(task_id).open("ab", buffering=0)
+    # in-flight deployment down with it. Opening the log can fail too (read-only
+    # /state, disk full, bad path), and that failure must release the single-flight
+    # slot exactly like a failed spawn does — otherwise the updater is wedged:
+    # every later request gets 409 while nothing runs.
+    log_handle = None
     try:
+        log_handle = _log_path(task_id).open("ab", buffering=0)
         proc = subprocess.Popen(
             argv,
             cwd=str(REPO_DIR),
@@ -220,13 +234,15 @@ def _start(task_id: str, action: str, target_version: str) -> dict:
         with _STATE_LOCK:
             record.update({"state": "failed", "updated_at": _now_iso(), "message": str(exc)[:500]})
             _write_state(record)
-            _ACTIVE = None
+            if _ACTIVE and _ACTIVE.get("task_id") == task_id:
+                _ACTIVE = None
         raise Rejected(500, f"failed to start deploy: {exc}") from exc
     finally:
-        log_handle.close()
+        if log_handle is not None:
+            log_handle.close()
 
     threading.Thread(target=_monitor, args=(proc, record), daemon=True).start()
-    return record
+    return accepted
 
 
 def _reconcile_leftovers() -> None:
@@ -268,6 +284,19 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(body)
+
+    def _internal_error(self, exc: BaseException) -> None:
+        """Log server-side, answer with a content-free 500.
+
+        The traceback belongs in the container log (``docker logs love-updater``);
+        a body would hand an attacker file paths and library versions, and this
+        service is reachable by anything on the shared docker network.
+        """
+        self.log_error("unhandled error on %s: %r\n%s", self.path, exc, traceback.format_exc())
+        try:
+            self._send(500, {"detail": "internal error"})
+        except OSError:  # client vanished mid-error — nothing left to report to
+            self.close_connection = True
 
     def _authorized(self) -> bool:
         header = self.headers.get("Authorization", "")
@@ -318,9 +347,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, record)
                 return
             self._send(404, {"detail": "not found"})
-        except Exception:  # never leak a traceback body
-            self.log_exception()
-            self._send(500, {"detail": "internal error"})
+        except Exception as exc:  # never leak a traceback body
+            self._internal_error(exc)
 
     def do_POST(self):  # noqa: N802 - stdlib naming
         try:
@@ -344,9 +372,8 @@ class Handler(BaseHTTPRequestHandler):
             )
         except Rejected as exc:
             self._send(exc.status_code, {"detail": exc.message})
-        except Exception:
-            self.log_exception()
-            self._send(500, {"detail": "internal error"})
+        except Exception as exc:
+            self._internal_error(exc)
 
 
 def main() -> int:
